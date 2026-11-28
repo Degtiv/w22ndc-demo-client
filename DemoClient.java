@@ -1,0 +1,173 @@
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+
+public class DemoClient {
+    public static final String VERSION = "0.0.1";
+    private static final int DEFAULT_PORT = 18180;
+    private static final String JSON = "application/json; charset=utf-8";
+    private static final String CONTENT_SECURITY_POLICY =
+        "default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    private static final Set<String> MISSIONS = Set.of("recon", "assembly");
+    private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
+
+    private record Asset(String contentType, byte[] data) {}
+
+    private final Map<String, Asset> assets;
+    private final Set<String> ownHosts;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+        .followRedirects(HttpClient.Redirect.NEVER).build();
+
+    private DemoClient(int port) throws IOException {
+        ownHosts = Set.of("127.0.0.1:" + port, "localhost:" + port);
+        assets = Map.of(
+            "/", asset("index.html", "text/html; charset=utf-8"),
+            "/client.js", asset("client.js", "text/javascript; charset=utf-8"),
+            "/styles.css", asset("styles.css", "text/css; charset=utf-8")
+        );
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length > 1) {
+            throw new IllegalArgumentException("Usage: java DemoClient.java [port]");
+        }
+        int port = args.length == 0 ? DEFAULT_PORT : Integer.parseInt(args[0]);
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Port must be between 1 and 65535.");
+        }
+        var viewer = new DemoClient(port);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", viewer::handle);
+        server.start();
+        System.out.println("w22ndc demo client " + VERSION + "  http://127.0.0.1:" + port);
+    }
+
+    private void handle(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            String host = exchange.getRequestHeaders().getFirst("Host");
+            if (host == null || !ownHosts.contains(host.toLowerCase(Locale.ROOT))) {
+                error(exchange, 403, "LOCAL_HOST_REQUIRED");
+                return;
+            }
+            if (!exchange.getRequestMethod().equals("GET")) {
+                exchange.getResponseHeaders().set("Allow", "GET");
+                error(exchange, 405, "METHOD_NOT_ALLOWED");
+                return;
+            }
+            String path = exchange.getRequestURI().getPath();
+            if (path.equals("/state")) {
+                forwardPlayerState(exchange, host);
+                return;
+            }
+            Asset asset = assets.get(path);
+            if (asset == null) {
+                error(exchange, 404, "NOT_FOUND");
+                return;
+            }
+            send(exchange, 200, asset.contentType(), asset.data());
+        }
+    }
+
+    private void forwardPlayerState(HttpExchange exchange, String host) throws IOException {
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        if (origin != null && !origin.equalsIgnoreCase("http://" + host)) {
+            error(exchange, 403, "ORIGIN_MISMATCH");
+            return;
+        }
+        String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+        if (authorization == null || !BEARER.matcher(authorization).matches()) {
+            error(exchange, 401, "TOKEN_REQUIRED");
+            return;
+        }
+        URI endpoint;
+        try {
+            endpoint = playerEndpoint(exchange.getRequestURI().getRawQuery());
+        } catch (IllegalArgumentException exception) {
+            error(exchange, 400, "INVALID_CONNECTION");
+            return;
+        }
+        HttpRequest request = HttpRequest.newBuilder(endpoint)
+            .timeout(Duration.ofSeconds(5))
+            .header("Authorization", authorization)
+            .header("Accept", "application/json")
+            .GET().build();
+        HttpResponse<byte[]> response;
+        try {
+            response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (HttpTimeoutException exception) {
+            error(exchange, 504, "GAME_SERVER_TIMEOUT");
+            return;
+        } catch (IOException exception) {
+            error(exchange, 502, "GAME_SERVER_UNAVAILABLE");
+            return;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            error(exchange, 503, "CLIENT_INTERRUPTED");
+            return;
+        }
+        int code = response.statusCode();
+        if (code == 200) {
+            send(exchange, 200, JSON, response.body());
+        } else {
+            error(exchange, code >= 400 && code <= 599 ? code : 502, "GAME_SERVER_RESPONSE");
+        }
+    }
+
+    private static URI playerEndpoint(String rawQuery) {
+        Map<String, String> query = new HashMap<>();
+        for (String field : (rawQuery == null ? "" : rawQuery).split("&")) {
+            String[] pair = field.split("=", 2);
+            if (pair.length != 2 || query.putIfAbsent(pair[0], URLDecoder.decode(pair[1], StandardCharsets.UTF_8)) != null) {
+                throw new IllegalArgumentException();
+            }
+        }
+        String scenario = query.getOrDefault("mission", "");
+        String id = query.getOrDefault("id", "");
+        URI origin = URI.create(query.getOrDefault("server", ""));
+        if (query.size() != 3 || !MISSIONS.contains(scenario) || !UUID.fromString(id).toString().equalsIgnoreCase(id)
+            || origin.getHost() == null || origin.getPort() == 0 || origin.getPort() > 65535 || origin.getUserInfo() != null
+            || origin.getQuery() != null || origin.getFragment() != null
+            || (!origin.getRawPath().isEmpty() && !origin.getRawPath().equals("/"))
+            || !("http".equalsIgnoreCase(origin.getScheme()) || "https".equalsIgnoreCase(origin.getScheme()))) {
+            throw new IllegalArgumentException();
+        }
+        return origin.resolve("/api/v1/" + scenario + "/" + id);
+    }
+
+    private static Asset asset(String name, String contentType) throws IOException {
+        return new Asset(contentType, Files.readAllBytes(Path.of("public", name)));
+    }
+
+    private static void error(HttpExchange exchange, int status, String code) throws IOException {
+        send(exchange, status, JSON, ("{\"error\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void send(HttpExchange exchange, int status, String type, byte[] data) throws IOException {
+        var headers = exchange.getResponseHeaders();
+        headers.set("Content-Type", type);
+        headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+        headers.set("Cache-Control", "no-store");
+        headers.set("X-Content-Type-Options", "nosniff");
+        exchange.sendResponseHeaders(status, data.length);
+        exchange.getResponseBody().write(data);
+    }
+}

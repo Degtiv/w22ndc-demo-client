@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Телеметрия игрока · w22ndc</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/client.js" defer></script>
+</head>
+<body>
+<main>
+    <header class="page-header">
+        <div>
+            <div class="project">W22NDC</div>
+            <h1>Телеметрия игрока</h1>
+        </div>
+        <div id="connection-status" class="status" role="status">Ожидание подключения</div>
+    </header>
+
+    <form id="connection" method="post" autocomplete="off">
+        <label>Адрес сервера
+            <input id="server" name="server" type="url" value="http://127.0.0.1:18080" required>
+        </label>
+        <label>Миссия
+            <select id="scenario" name="mission">
+                <option value="recon">Разведка</option>
+                <option value="assembly">Сбор запчастей</option>
+            </select>
+        </label>
+        <label>ID миссии
+            <input id="mission-id" name="id" placeholder="missionId" spellcheck="false" required>
+        </label>
+        <label>Токен игрока
+            <input id="token" name="token" type="password" placeholder="token" required>
+        </label>
+        <div class="form-actions">
+            <button type="submit">Подключить</button>
+            <button id="disconnect" type="button" disabled>Отключить</button>
+        </div>
+    </form>
+
+    <div class="dashboard">
+        <section class="card map-card" aria-labelledby="map-title">
+            <header class="section-header">
+                <h2 id="map-title">Карта наблюдений</h2>
+                <span id="map-scale">Координаты в метрах</span>
+            </header>
+            <div class="map-field">
+                <canvas id="map" aria-label="Карта объектов из телеметрии игрока"></canvas>
+                <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
+            </div>
+            <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
+        </section>
+        <section class="card state-card" aria-labelledby="state-title">
+            <header class="section-header"><h2 id="state-title">Состояние миссии</h2></header>
+            <div id="state-details"></div>
+            <details id="raw-details" hidden><summary>Ответ API</summary><pre id="raw-state"></pre></details>
+        </section>
+    </div>
+</main>
+</body>
+</html>
