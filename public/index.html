@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Телеметрия игрока · w22ndc</title>
     <link rel="stylesheet" href="/styles.css">
-    <script src="/client.js" defer></script>
+    <script src="/client.js" type="module"></script>
 </head>
 <body>
 <main>
@@ -34,10 +34,49 @@
             <input id="token" name="token" type="password" placeholder="token" required>
         </label>
         <div class="form-actions">
-            <button type="submit">Подключить</button>
+            <button id="new-mission" type="button" class="primary">Новая миссия</button>
+            <button id="demo-mission" type="button">Автопрохождение</button>
+            <button type="submit">Подключить по токену</button>
             <button id="disconnect" type="button" disabled>Отключить</button>
         </div>
     </form>
+
+    <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
+        <header class="section-header">
+            <h2 id="controls-title">Управление миссией</h2>
+            <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
+        </header>
+        <div class="controls-body">
+            <p id="mission-goal" class="notice"></p>
+            <form id="move-order" method="post" class="move-form">
+                <label id="unit-label">Юнит
+                    <select id="order-unit">
+                        <option value="SCOUT">Разведдрон</option>
+                        <option value="COLLECTOR">Сборщик</option>
+                    </select>
+                </label>
+                <label>X, м<input id="target-x" type="number" step="any" required></label>
+                <label>Y, м<input id="target-y" type="number" step="any" required></label>
+                <button id="send-go" type="submit" class="primary">Двигаться</button>
+            </form>
+            <div id="command-row" class="command-row">
+                <button type="button" data-order="REPORT">Передать координаты</button>
+                <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
+                <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
+                <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
+                <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
+                <button id="cancel-orders" type="button">Очистить очередь</button>
+            </div>
+            <div id="stack-controls" hidden class="stack-controls">
+                <label>Стек<select id="source-stack"></select></label>
+                <label>Переложить в<select id="destination-stack"></select></label>
+                <button type="button" data-order="INSPECT">Исследовать верхнюю</button>
+                <button type="button" data-order="LOAD">Загрузить верхнюю</button>
+                <button type="button" data-order="MOVE_PART">Переложить</button>
+            </div>
+            <p id="order-feedback" role="status" class="notice"></p>
+        </div>
+    </section>
 
     <div class="dashboard">
         <section class="card map-card" aria-labelledby="map-title">

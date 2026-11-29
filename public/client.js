@@ -1,3 +1,5 @@
+import { playMission } from "./autoplay.js";
+
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
 const disconnectButton = document.querySelector("#disconnect");
@@ -9,6 +11,23 @@ const legend = document.querySelector("#legend");
 const details = document.querySelector("#state-details");
 const rawDetails = document.querySelector("#raw-details");
 const rawState = document.querySelector("#raw-state");
+const newMissionButton = document.querySelector("#new-mission");
+const demoMissionButton = document.querySelector("#demo-mission");
+const stopDemoButton = document.querySelector("#stop-demo");
+const controls = document.querySelector("#play-controls");
+const missionGoal = document.querySelector("#mission-goal");
+const moveForm = document.querySelector("#move-order");
+const commandRow = document.querySelector("#command-row");
+const unitLabel = document.querySelector("#unit-label");
+const unit = document.querySelector("#order-unit");
+const targetX = document.querySelector("#target-x");
+const targetY = document.querySelector("#target-y");
+const cancelButton = document.querySelector("#cancel-orders");
+const stackControls = document.querySelector("#stack-controls");
+const sourceStack = document.querySelector("#source-stack");
+const destinationStack = document.querySelector("#destination-stack");
+const orderButtons = [...document.querySelectorAll("[data-order]")];
+const orderFeedback = document.querySelector("#order-feedback");
 
 const PART_NAME = {
     HULL: "Корпус", FLIGHT_ENGINE: "Лётный двигатель", POWER_CELL: "Блок питания",
@@ -19,6 +38,13 @@ const STAGE_NAME = {
     ASSEMBLE: "Готово к сборке", COMPLETE: "Дрон собран"
 };
 const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена" };
+const GOAL = {
+    FIND_PILE: "Найдите кучу разведдроном и передайте её координаты.",
+    ORDER_COLLECTOR: "Вызовите сборщика на площадку у базы.",
+    RECOVER_PARTS: "Подведите сборщика к куче, разверните его и доставьте нужные детали на склад.",
+    ASSEMBLE: "Детали на складе. Отправьте приказ на сборку.",
+    COMPLETE: "Дрон собран."
+};
 const MARKER = {
     center: { color: "#81bbef", name: "Главный центр" },
     scout: { color: "#9fe1c6", name: "Разведдрон" },
@@ -31,7 +57,9 @@ const MARKER = {
 const EMPTY_SCENE = { markers: [], walls: [] };
 
 let session = null;
+let creation = null;
 let scene = EMPTY_SCENE;
+let projection = null;
 
 function status(message, tone = "") {
     statusLabel.textContent = message;
@@ -82,6 +110,7 @@ function drawMap() {
     }
     mapEmpty.hidden = extents.length !== 0;
     if (!extents.length) {
+        projection = null;
         mapScale.textContent = "Координаты в метрах";
         return;
     }
@@ -94,6 +123,7 @@ function drawMap() {
         Math.max(1, height - 80) / Math.max(25, bottom - top));
     const minX = (left + right) / 2 - width / (2 * scale);
     const minY = (top + bottom) / 2 - height / (2 * scale);
+    projection = { minX, minY, scale };
     const xAt = x => (x - minX) * scale;
     const yAt = y => (y - minY) * scale;
     const target = 66 / scale;
@@ -184,7 +214,6 @@ function renderState(state, scenario) {
     drawMap();
     rawDetails.hidden = !state;
     rawState.textContent = state ? JSON.stringify(state, null, 2) : "";
-    disconnectButton.disabled = !session && !state;
     if (!state) {
         details.replaceChildren(text("p", "Состояние появится после подключения.", "notice"));
         return;
@@ -242,7 +271,72 @@ function endPolling() {
     }
 }
 
-function failMessage(code) {
+function feedback(message, tone = "") {
+    orderFeedback.textContent = message;
+    orderFeedback.dataset.tone = tone;
+}
+
+function updateStackChoices(stacks) {
+    for (const select of [sourceStack, destinationStack]) {
+        const choices = stacks.map(stack => String(stack.index));
+        if (choices.join(",") === [...select.options].map(option => option.value).join(",")) continue;
+        const previous = select.value;
+        select.replaceChildren(...choices.map(value => new Option(value, value)));
+        if (choices.includes(previous)) select.value = previous;
+        else if (select === destinationStack && choices.length) select.value = choices.at(-1);
+    }
+}
+
+function updateControls() {
+    const state = session?.latest;
+    const assembly = session?.scenario === "assembly";
+    const actor = assembly ? state : state?.drone;
+    const running = state?.phase === "RUNNING" && state.centerOnline;
+    const showCommands = running && !session.demo;
+    const manual = showCommands && !session.sending && (assembly || state.droneLinked);
+    const stacks = assembly ? state?.stacks ?? [] : [];
+    controls.hidden = !state;
+    stopDemoButton.hidden = !session?.demo;
+    unitLabel.hidden = !assembly;
+    moveForm.hidden = commandRow.hidden = !showCommands;
+    stackControls.hidden = !showCommands || !stacks.length;
+    disconnectButton.disabled = !session && !creation;
+    newMissionButton.disabled = demoMissionButton.disabled = !!creation;
+    canvas.dataset.target = String(!!manual);
+    unit.options[1].disabled = !state?.collector;
+    if (unit.options[1].disabled) unit.value = "SCOUT";
+    for (const element of moveForm.elements) element.disabled = !manual;
+    cancelButton.disabled = !manual || !(actor?.active || actor?.pending.length);
+    if (!state) return;
+
+    missionGoal.textContent = state.phase === "FAILED" ? "Связь с главным центром потеряна."
+        : assembly ? GOAL[state.stage] ?? ""
+        : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
+            : "Найдите кучу и передайте её координаты главному центру.";
+    updateStackChoices(stacks);
+    sourceStack.disabled = destinationStack.disabled = !manual;
+    const selected = stacks.find(stack => String(stack.index) === sourceStack.value);
+    const eligible = {
+        REPORT: assembly ? state.visiblePile : state.drone?.visibleParts,
+        DEPLOY_COLLECTOR: !state.collector,
+        FACE_PILE: state.collector && state.reportedPile,
+        UNLOAD: state.cargo?.length,
+        ASSEMBLE: state.missing?.length === 0,
+        INSPECT: selected?.count,
+        LOAD: selected?.inspectedTop,
+        MOVE_PART: selected?.count && sourceStack.value !== destinationStack.value
+    };
+    for (const button of orderButtons) {
+        button.hidden = button.hasAttribute("data-assembly") && !assembly;
+        button.disabled = !manual || !eligible[button.dataset.order];
+    }
+}
+
+function failMessage(code, reason) {
+    if (reason === "NO_LINK") return "Дрон вне зоны связи";
+    if (reason === "MISSION_ENDED") return "Миссия уже завершена";
+    if (reason === "ORDER_QUEUE_FULL" || reason === "INBOX_FULL") return "Очередь приказов заполнена";
+    if (reason === "INVALID_ORDER") return "Сервер отклонил параметры приказа";
     if (code === 401) return "Токен игрока отклонён";
     if (code === 404) return "Миссия не найдена. Проверьте ID и тип.";
     if (code === 400) return "Проверьте адрес сервера и ID миссии";
@@ -250,62 +344,222 @@ function failMessage(code) {
     return "Игровой сервер временно недоступен";
 }
 
+async function gameRequest(path, connection, method = "GET", order) {
+    const query = { server: connection.server, mission: connection.scenario };
+    const headers = {};
+    if (connection.id) {
+        query.id = connection.id;
+        headers.Authorization = "Bearer " + connection.token;
+    }
+    if (order) headers["Content-Type"] = "application/json";
+    const response = await fetch(path + "?" + new URLSearchParams(query), {
+        method, headers, signal: connection.controller.signal, cache: "no-store",
+        body: order ? JSON.stringify(order) : undefined
+    });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        const error = new Error(failMessage(response.status, body.error));
+        error.status = response.status;
+        throw error;
+    }
+    return response.status === 204 ? null : response.json();
+}
+
+function showSnapshot(current, state) {
+    current.latest = state;
+    renderState(state, current.scenario);
+    updateControls();
+}
+
 async function poll(current) {
     let nextDelay = 500;
     try {
-        const query = new URLSearchParams({ server: current.server, mission: current.scenario, id: current.id });
-        const response = await fetch("/state?" + query, {
-            signal: current.controller.signal,
-            headers: { Authorization: "Bearer " + current.token },
-            cache: "no-store"
-        });
+        const state = await gameRequest("/state", current);
         if (session !== current) return;
-        if (!response.ok) {
-            if (response.status < 500 && response.status !== 429) endPolling();
-            renderState(null, current.scenario);
-            status(failMessage(response.status), "error");
-            nextDelay = 2000;
-        } else {
-            const state = await response.json();
-            if (session !== current) return;
-            if (!state || !Object.hasOwn(PHASE_NAME, state.phase) || !Number.isSafeInteger(state.tick)) {
-                endPolling();
-                renderState(null, current.scenario);
-                status("По этому адресу получен ответ другого API", "error");
-                return;
-            }
-            renderState(state, current.scenario);
-            if (state.phase !== "RUNNING") endPolling();
-            status(state.phase === "RUNNING" ? "Подключено" : "Миссия завершена", "live");
+        if (!state || !Object.hasOwn(PHASE_NAME, state.phase) || !Number.isSafeInteger(state.tick)) {
+            endPolling();
+            showSnapshot(current, null);
+            status("По этому адресу получен ответ другого API", "error");
+            return;
         }
-    } catch {
+        showSnapshot(current, state);
+        status(state.phase === "RUNNING" ? "Подключено" : "Миссия завершена", "live");
+        if (state.phase !== "RUNNING") return;
+        if (current.demo && !current.demo.started) {
+            current.demo.started = true;
+            void runDemo(current, current.demo);
+        }
+    } catch (error) {
         if (session !== current) return;
-        renderState(null, current.scenario);
-        status("Телеметрия временно недоступна. Повторяем запрос.", "error");
+        const retry = !error.status || error.status >= 500 || error.status === 429;
+        if (!retry) endPolling();
+        showSnapshot(current, null);
+        status(retry ? "Телеметрия временно недоступна. Повторяем запрос." : error.message, "error");
         nextDelay = 2000;
     }
     if (session === current) current.timer = setTimeout(() => poll(current), nextDelay);
 }
 
+function beginSession(connection, auto = false) {
+    endPolling();
+    session = { ...connection, controller: new AbortController(), demo: auto ? {} : null };
+    moveForm.reset();
+    feedback("");
+    showSnapshot(session, null);
+    status("Подключение…");
+    void poll(session);
+}
+
+async function createMission(auto) {
+    if (creation || !form.elements.server.reportValidity()) return;
+    endPolling();
+    const request = {
+        server: form.elements.server.value.trim(), scenario: form.elements.mission.value, controller: new AbortController()
+    };
+    creation = request;
+    renderState(null);
+    updateControls();
+    status("Создаём миссию…");
+    try {
+        const mission = await gameRequest("/missions", request, "POST");
+        if (creation !== request) return;
+        if (typeof mission?.missionId !== "string" || typeof mission?.token !== "string") {
+            throw new Error("Сервер не вернул данные новой миссии");
+        }
+        form.elements.id.value = mission.missionId;
+        form.elements.token.value = mission.token;
+        form.elements.mission.value = request.scenario;
+        beginSession({ server: request.server, scenario: request.scenario, id: mission.missionId, token: mission.token }, auto);
+    } catch (error) {
+        if (creation === request) {
+            status(error.status === 404 ? "На этом сервере выбранная миссия недоступна" : error.message, "error");
+        }
+    } finally {
+        if (creation === request) creation = null;
+        updateControls();
+    }
+}
+
+function cancelCreation() {
+    creation?.controller.abort();
+    creation = null;
+}
+
+async function sendManual(order) {
+    const current = session;
+    if (!current?.latest || current.sending || current.demo) return;
+    current.sending = true;
+    updateControls();
+    try {
+        const receipt = await gameRequest("/orders", current, order ? "POST" : "DELETE", order);
+        if (session !== current) return;
+        feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
+    } catch (error) {
+        if (session === current) feedback(error.message, "error");
+    } finally {
+        current.sending = false;
+        updateControls();
+    }
+}
+
+function latestOutcome(current) {
+    return current.scenario === "assembly" ? current.latest?.lastOutcome : current.latest?.drone?.lastOutcome;
+}
+
+async function runDemo(current, demo) {
+    const active = () => session === current && current.demo === demo;
+    const checkActive = () => {
+        if (!active()) throw new Error("Автопрохождение остановлено");
+    };
+    try {
+        await playMission(current.scenario, {
+            state() {
+                checkActive();
+                if (!current.latest) throw new Error("Телеметрия недоступна");
+                return current.latest;
+            },
+            async command(order) {
+                checkActive();
+                const { orderId } = await gameRequest("/orders", current, "POST", order);
+                const deadline = Date.now() + 30000;
+                while (Date.now() < deadline) {
+                    checkActive();
+                    const result = latestOutcome(current);
+                    if (result?.orderId === orderId) return result.outcome;
+                    if (current.latest && (current.latest.phase !== "RUNNING" || result?.orderId > orderId)) {
+                        throw new Error("Результат приказа не получен. Проверьте состояние миссии.");
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+                throw new Error("Время ожидания результата приказа истекло");
+            },
+            progress(message) { if (active()) feedback(message); }
+        });
+        if (active()) feedback("Автопрохождение завершено");
+    } catch (error) {
+        if (active()) feedback(error.message, "error");
+    } finally {
+        if (active()) {
+            current.demo = null;
+            updateControls();
+        }
+    }
+}
+
 form.addEventListener("submit", event => {
     event.preventDefault();
-    endPolling();
+    cancelCreation();
     const values = new FormData(form);
-    session = {
+    beginSession({
         server: values.get("server").trim(), scenario: values.get("mission"),
-        id: values.get("id").trim(), token: values.get("token").trim(), controller: new AbortController()
-    };
-    renderState(null, session.scenario);
-    status("Подключение…");
-    poll(session);
+        id: values.get("id").trim(), token: values.get("token").trim()
+    });
 });
 
+newMissionButton.addEventListener("click", () => createMission(false));
+demoMissionButton.addEventListener("click", () => createMission(true));
 disconnectButton.addEventListener("click", () => {
+    cancelCreation();
     endPolling();
     document.querySelector("#token").value = "";
     renderState(null);
+    updateControls();
     status("Отключено");
+});
+
+moveForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
+    const order = session?.scenario === "assembly" ? { type: "GO", unit: unit.value, target } : { type: "GO", target };
+    void sendManual(order);
+});
+
+for (const button of orderButtons) {
+    button.addEventListener("click", () => {
+        const type = button.dataset.order;
+        const order = { type };
+        if (["INSPECT", "LOAD", "MOVE_PART"].includes(type)) order.stack = Number(sourceStack.value);
+        if (type === "MOVE_PART") order.toStack = Number(destinationStack.value);
+        void sendManual(order);
+    });
+}
+
+sourceStack.addEventListener("change", updateControls);
+destinationStack.addEventListener("change", updateControls);
+cancelButton.addEventListener("click", () => sendManual());
+stopDemoButton.addEventListener("click", () => {
+    if (!session?.demo) return;
+    session.demo = null;
+    feedback("Автопрохождение остановлено. Можно продолжить вручную.");
+    updateControls();
+});
+canvas.addEventListener("click", event => {
+    if (!projection || canvas.dataset.target !== "true") return;
+    const bounds = canvas.getBoundingClientRect();
+    targetX.value = (projection.minX + (event.clientX - bounds.left) / projection.scale).toFixed(1);
+    targetY.value = (projection.minY + (event.clientY - bounds.top) / projection.scale).toFixed(1);
 });
 
 new ResizeObserver(drawMap).observe(canvas);
 renderState(null);
+updateControls();

@@ -21,8 +21,9 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.1";
+    public static final String VERSION = "0.0.2";
     private static final int DEFAULT_PORT = 18180;
+    private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -30,6 +31,20 @@ public class DemoClient {
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
 
     private record Asset(String contentType, byte[] data) {}
+
+    private enum Operation {
+        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE");
+
+        private final String methods;
+
+        Operation(String methods) {
+            this.methods = methods;
+        }
+
+        boolean accepts(String method) {
+            return this == ORDERS ? method.equals("POST") || method.equals("DELETE") : methods.equals(method);
+        }
+    }
 
     private final Map<String, Asset> assets;
     private final Set<String> ownHosts;
@@ -41,6 +56,7 @@ public class DemoClient {
         assets = Map.of(
             "/", asset("index.html", "text/html; charset=utf-8"),
             "/client.js", asset("client.js", "text/javascript; charset=utf-8"),
+            "/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8"),
             "/styles.css", asset("styles.css", "text/css; charset=utf-8")
         );
     }
@@ -68,14 +84,20 @@ public class DemoClient {
                 error(exchange, 403, "LOCAL_HOST_REQUIRED");
                 return;
             }
+            String path = exchange.getRequestURI().getPath();
+            Operation operation = switch (path) {
+                case "/state" -> Operation.STATE;
+                case "/missions" -> Operation.CREATE;
+                case "/orders" -> Operation.ORDERS;
+                default -> null;
+            };
+            if (operation != null) {
+                forwardGameRequest(exchange, host, operation);
+                return;
+            }
             if (!exchange.getRequestMethod().equals("GET")) {
                 exchange.getResponseHeaders().set("Allow", "GET");
                 error(exchange, 405, "METHOD_NOT_ALLOWED");
-                return;
-            }
-            String path = exchange.getRequestURI().getPath();
-            if (path.equals("/state")) {
-                forwardPlayerState(exchange, host);
                 return;
             }
             Asset asset = assets.get(path);
@@ -87,32 +109,54 @@ public class DemoClient {
         }
     }
 
-    private void forwardPlayerState(HttpExchange exchange, String host) throws IOException {
+    private void forwardGameRequest(HttpExchange exchange, String host, Operation operation) throws IOException {
+        String method = exchange.getRequestMethod();
+        if (!operation.accepts(method)) {
+            exchange.getResponseHeaders().set("Allow", operation.methods);
+            error(exchange, 405, "METHOD_NOT_ALLOWED");
+            return;
+        }
         String origin = exchange.getRequestHeaders().getFirst("Origin");
-        if (origin != null && !origin.equalsIgnoreCase("http://" + host)) {
+        if (origin == null ? operation != Operation.STATE : !origin.equalsIgnoreCase("http://" + host)) {
             error(exchange, 403, "ORIGIN_MISMATCH");
             return;
         }
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-        if (authorization == null || !BEARER.matcher(authorization).matches()) {
+        if (operation != Operation.CREATE && (authorization == null || !BEARER.matcher(authorization).matches())) {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
         }
         URI endpoint;
         try {
-            endpoint = playerEndpoint(exchange.getRequestURI().getRawQuery());
+            endpoint = playerEndpoint(exchange.getRequestURI().getRawQuery(), operation);
         } catch (IllegalArgumentException exception) {
             error(exchange, 400, "INVALID_CONNECTION");
             return;
         }
-        HttpRequest request = HttpRequest.newBuilder(endpoint)
+        var request = HttpRequest.newBuilder(endpoint)
             .timeout(Duration.ofSeconds(5))
-            .header("Authorization", authorization)
-            .header("Accept", "application/json")
-            .GET().build();
+            .header("Accept", "application/json");
+        if (operation != Operation.CREATE) {
+            request.header("Authorization", authorization);
+        }
+        var body = HttpRequest.BodyPublishers.noBody();
+        if (operation == Operation.ORDERS && method.equals("POST")) {
+            String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+            if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
+                error(exchange, 415, "JSON_REQUIRED");
+                return;
+            }
+            byte[] order = exchange.getRequestBody().readNBytes(MAX_ORDER_BYTES + 1);
+            if (order.length > MAX_ORDER_BYTES) {
+                error(exchange, 413, "ORDER_TOO_LARGE");
+                return;
+            }
+            body = HttpRequest.BodyPublishers.ofByteArray(order);
+            request.header("Content-Type", JSON);
+        }
         HttpResponse<byte[]> response;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            response = http.send(request.method(method, body).build(), HttpResponse.BodyHandlers.ofByteArray());
         } catch (HttpTimeoutException exception) {
             error(exchange, 504, "GAME_SERVER_TIMEOUT");
             return;
@@ -125,14 +169,17 @@ public class DemoClient {
             return;
         }
         int code = response.statusCode();
-        if (code == 200) {
-            send(exchange, 200, JSON, response.body());
+        if (code == 204) {
+            send(exchange, code, JSON, response.body());
+        } else if ((code >= 200 && code < 300 || code >= 400 && code < 600)
+                && response.headers().firstValue("Content-Type").orElse("").startsWith("application/json")) {
+            send(exchange, code, JSON, response.body());
         } else {
             error(exchange, code >= 400 && code <= 599 ? code : 502, "GAME_SERVER_RESPONSE");
         }
     }
 
-    private static URI playerEndpoint(String rawQuery) {
+    private static URI playerEndpoint(String rawQuery, Operation operation) {
         Map<String, String> query = new HashMap<>();
         for (String field : (rawQuery == null ? "" : rawQuery).split("&")) {
             String[] pair = field.split("=", 2);
@@ -143,14 +190,21 @@ public class DemoClient {
         String scenario = query.getOrDefault("mission", "");
         String id = query.getOrDefault("id", "");
         URI origin = URI.create(query.getOrDefault("server", ""));
-        if (query.size() != 3 || !MISSIONS.contains(scenario) || !UUID.fromString(id).toString().equalsIgnoreCase(id)
+        boolean validFields = operation == Operation.CREATE ? query.size() == 2
+            : query.size() == 3 && UUID.fromString(id).toString().equalsIgnoreCase(id);
+        if (!validFields || !MISSIONS.contains(scenario)
             || origin.getHost() == null || origin.getPort() == 0 || origin.getPort() > 65535 || origin.getUserInfo() != null
             || origin.getQuery() != null || origin.getFragment() != null
             || (!origin.getRawPath().isEmpty() && !origin.getRawPath().equals("/"))
             || !("http".equalsIgnoreCase(origin.getScheme()) || "https".equalsIgnoreCase(origin.getScheme()))) {
             throw new IllegalArgumentException();
         }
-        return origin.resolve("/api/v1/" + scenario + "/" + id);
+        String mission = "/api/v1/" + scenario;
+        return origin.resolve(switch (operation) {
+            case CREATE -> mission;
+            case STATE -> mission + "/" + id;
+            case ORDERS -> mission + "/" + id + "/orders";
+        });
     }
 
     private static Asset asset(String name, String contentType) throws IOException {
@@ -167,7 +221,11 @@ public class DemoClient {
         headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
         headers.set("Cache-Control", "no-store");
         headers.set("X-Content-Type-Options", "nosniff");
-        exchange.sendResponseHeaders(status, data.length);
-        exchange.getResponseBody().write(data);
+        if (status == 204) {
+            exchange.sendResponseHeaders(status, -1);
+        } else {
+            exchange.sendResponseHeaders(status, data.length);
+            exchange.getResponseBody().write(data);
+        }
     }
 }
