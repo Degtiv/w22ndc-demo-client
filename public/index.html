@@ -60,7 +60,9 @@
                 </label>
                 <label>X, м<input id="target-x" type="number" step="any" required></label>
                 <label>Y, м<input id="target-y" type="number" step="any" required></label>
+                <label id="altitude-label" hidden>Z, м<input id="target-z" type="number" min="0" step="any"></label>
                 <button id="send-go" type="submit" class="primary">Двигаться</button>
+                <button id="change-altitude" type="button" hidden>Только высота</button>
             </form>
             <div id="command-row" class="command-row">
                 <button type="button" data-order="REPORT">Передать координаты</button>

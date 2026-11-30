@@ -23,6 +23,9 @@ const unitLabel = document.querySelector("#unit-label");
 const unit = document.querySelector("#order-unit");
 const targetX = document.querySelector("#target-x");
 const targetY = document.querySelector("#target-y");
+const targetZ = document.querySelector("#target-z");
+const altitudeLabel = document.querySelector("#altitude-label");
+const altitudeButton = document.querySelector("#change-altitude");
 const cancelButton = document.querySelector("#cancel-orders");
 const pileControls = document.querySelector("#pile-controls");
 const sourcePile = document.querySelector("#source-pile");
@@ -95,6 +98,17 @@ function validPoint(point) {
 
 function position(point) {
     return validPoint(point) ? `${point.x.toFixed(1)}, ${point.y.toFixed(1)} м` : "—";
+}
+
+function selectedFlyer(state) {
+    if (session?.scenario === "recon") return state?.drone;
+    if (unit.value === "COLLECTOR" || !state) return null;
+    if (unit.value === "COMBAT") return state.assembledDrone;
+    return { position: state.scout, altitudeMeters: state.scoutAltitudeMeters };
+}
+
+function goOrder(target) {
+    return session?.scenario === "recon" ? { type: "GO", target } : { type: "GO", unit: unit.value, target };
 }
 
 function selectedHeading(collector) {
@@ -193,10 +207,15 @@ function drawMap() {
     }
     context.stroke();
 
-    context.fillStyle = MARKER.wall.color;
     for (const wall of scene.walls) {
+        context.fillStyle = MARKER.wall.color;
         context.fillRect(xAt(wall.x - wall.width / 2), yAt(wall.y - wall.height / 2),
             wall.width * scale, wall.height * scale);
+        if (Number.isFinite(wall.heightMeters)) {
+            context.fillStyle = "#edf5f1";
+            const label = `${wall.heightMeters} м`;
+            context.fillText(label, xAt(wall.x) - context.measureText(label).width / 2, yAt(wall.y) + 4);
+        }
     }
     const collector = scene.markers.find(marker => marker.kind === "collector");
     const wagons = scene.markers.filter(marker => marker.kind === "wagon");
@@ -307,9 +326,11 @@ function renderState(state, scenario) {
     if (assembly) {
         rows.push(["Этап", STAGE_NAME[state.stage] ?? state.stage],
             ["Разведдрон", position(state.scout)], ["Сборщик", position(state.collector)]);
+        if (Number.isFinite(state.scoutAltitudeMeters)) rows.push(["Высота разведдрона", `${state.scoutAltitudeMeters.toFixed(1)} м`]);
     } else {
         rows.push(["Разведдрон", state.droneLinked ? position(state.drone?.position) : "Вне связи"],
             ["Видимые препятствия", state.drone?.visibleWalls.length ?? "—"]);
+        if (Number.isFinite(state.drone?.altitudeMeters)) rows.push(["Высота", `${state.drone.altitudeMeters.toFixed(1)} м`]);
     }
     rows.push(["Куча в поле зрения", position(observed)], ["Передано центру", position(reported)],
         ["Текущий приказ", orderName(actor?.active)], ["В очереди", actor?.pending.length ?? "—"],
@@ -336,10 +357,12 @@ function renderState(state, scenario) {
         }
         if (state.assembledDrone) {
             const drone = state.assembledDrone;
-            details.append(text("h3", "Собранный дрон"), stateRows([
+            const droneRows = [
                 ["Позиция", position(drone.position)], ["Масса", `${drone.build.massKg} кг`],
                 ["Подъёмная сила", `${drone.build.liftNewtons} Н`], ["Детали", partNames(drone.build.parts)]
-            ]));
+            ];
+            if (Number.isFinite(drone.altitudeMeters)) droneRows.push(["Высота", `${drone.altitudeMeters.toFixed(1)} м`]);
+            details.append(text("h3", "Собранный дрон"), stateRows(droneRows));
         }
         if (state.range) {
             const { target, targetInSight, weapon } = state.range;
@@ -399,6 +422,13 @@ function updateControls() {
     if (unit.value === "COLLECTOR" && unit.options[1].disabled
         || unit.value === "COMBAT" && unit.options[2].disabled) unit.value = "SCOUT";
     for (const element of moveForm.elements) element.disabled = !manual;
+    const flyer = selectedFlyer(state);
+    const altitudeLimit = assembly ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
+    const canFly = validPoint(flyer?.position) && Number.isFinite(flyer.altitudeMeters) && Number.isFinite(altitudeLimit);
+    altitudeLabel.hidden = altitudeButton.hidden = !canFly;
+    targetZ.disabled = !manual || !canFly;
+    if (canFly) targetZ.max = altitudeLimit;
+    altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
     cancelButton.disabled = !manual || !(actor?.active || actor?.pending.length);
     if (!state) return;
 
@@ -568,6 +598,7 @@ async function sendManual(order) {
     try {
         const receipt = await gameRequest("/orders", current, order ? "POST" : "DELETE", order);
         if (session !== current) return;
+        if (order?.target?.z !== undefined) targetZ.value = "";
         feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
     } catch (error) {
         if (session === current) feedback(error.message, "error");
@@ -645,8 +676,15 @@ disconnectButton.addEventListener("click", () => {
 moveForm.addEventListener("submit", event => {
     event.preventDefault();
     const target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
-    const order = session?.scenario === "recon" ? { type: "GO", target } : { type: "GO", unit: unit.value, target };
-    void sendManual(order);
+    if (!targetZ.disabled && Number.isFinite(targetZ.valueAsNumber)) target.z = targetZ.valueAsNumber;
+    void sendManual(goOrder(target));
+});
+
+altitudeButton.addEventListener("click", () => {
+    const current = selectedFlyer(session?.latest)?.position;
+    if (!altitudeButton.disabled && validPoint(current)) {
+        void sendManual(goOrder({ x: current.x, y: current.y, z: targetZ.valueAsNumber }));
+    }
 });
 
 for (const button of orderButtons) {
@@ -666,6 +704,11 @@ for (const button of orderButtons) {
 sourcePile.addEventListener("change", updateControls);
 targetX.addEventListener("input", updateControls);
 targetY.addEventListener("input", updateControls);
+targetZ.addEventListener("input", updateControls);
+unit.addEventListener("change", () => {
+    targetZ.value = "";
+    updateControls();
+});
 cancelButton.addEventListener("click", () => sendManual());
 stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;

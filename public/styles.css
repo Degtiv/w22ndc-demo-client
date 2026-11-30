@@ -109,6 +109,8 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font-size: 12px; color
 }
 @media (max-width: 425px) {
     #connection { grid-template-columns: 1fr; }
+    .move-form #unit-label { flex-basis: 100%; }
+    .move-form label:has(input) { flex: 1 1 75px; min-width: 75px; }
     .map-field { height: 330px; }
 }
 
