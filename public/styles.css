@@ -84,7 +84,7 @@ canvas[data-target="true"] { cursor: crosshair; }
 .legend i.filled { background: currentColor; }
 .key-center { color: #81bbef; }
 .key-scout { color: #9fe1c6; }
-.key-collector { color: #efa183; }
+.key-collector, .key-wagon { color: #efa183; }
 .key-built { color: #c6b6ff; }
 .key-pile, .key-reported { color: #edc983; }
 .key-wall { color: #72898e; }

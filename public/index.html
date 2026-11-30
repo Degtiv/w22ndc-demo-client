@@ -64,14 +64,16 @@
                 <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
                 <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
                 <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
+                <button type="button" data-order="DETACH" data-physical>Отцепить последний вагон</button>
                 <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
                 <button id="cancel-orders" type="button">Очистить очередь</button>
             </div>
             <div id="stack-controls" hidden class="stack-controls">
-                <label>Стек<select id="source-stack"></select></label>
+                <label>Куча<select id="source-stack"></select></label>
                 <label>Переложить в<select id="destination-stack"></select></label>
                 <button type="button" data-order="INSPECT">Исследовать верхнюю</button>
                 <button type="button" data-order="LOAD">Загрузить верхнюю</button>
+                <button type="button" data-order="HITCH" data-physical>Взять на буксир</button>
                 <button type="button" data-order="MOVE_PART">Переложить</button>
             </div>
             <p id="order-feedback" role="status" class="notice"></p>

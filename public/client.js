@@ -49,6 +49,7 @@ const MARKER = {
     center: { color: "#81bbef", name: "Главный центр" },
     scout: { color: "#9fe1c6", name: "Разведдрон" },
     collector: { color: "#efa183", name: "Сборщик" },
+    wagon: { color: "#efa183", name: "Буксируемая деталь" },
     built: { color: "#c6b6ff", name: "Собранный дрон" },
     pile: { color: "#edc983", name: "Видимая куча" },
     reported: { color: "#edc983", name: "Переданные координаты" },
@@ -77,14 +78,26 @@ function position(point) {
 function observation(state, scenario) {
     const assembly = scenario === "assembly";
     const reported = assembly ? state.reportedPile : state.reportedParts;
+    const physical = assembly && Array.isArray(state.piles);
     const visible = assembly ? state.visiblePile : state.drone?.visibleParts;
     const center = assembly ? state.workshop?.position : state.center?.position;
     const scout = assembly ? state.scout : state.drone?.position;
     const markers = [
         ["center", center], ["scout", scout], ["collector", assembly ? state.collector : null],
-        ["built", assembly ? state.assembledDrone?.position : null], ["pile", visible],
-        ["reported", reported && !visible ? reported : null]
+        ["built", assembly ? state.assembledDrone?.position : null],
+        ["reported", (physical ? !state.piles.some(pile => pile.id === state.reportedPileId) : !visible)
+            ? reported : null]
     ].filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+    if (physical) {
+        for (const pile of state.piles) {
+            markers.push({ kind: "pile", ...pile.position, radius: pile.radiusMeters, label: String(pile.id) });
+        }
+        for (const wagon of state.wagons) {
+            markers.push({ kind: "wagon", ...wagon.position, radius: wagon.radiusMeters });
+        }
+    } else if (validPoint(visible)) {
+        markers.push({ kind: "pile", ...visible, radius: state.drone?.visiblePartsRadiusMeters });
+    }
     const walls = (assembly ? [] : state.drone?.visibleWalls ?? []).filter(
         wall => validPoint(wall) && Number.isFinite(wall.width) && Number.isFinite(wall.height)
     );
@@ -101,7 +114,9 @@ function drawMap() {
     context.fillStyle = "#111b1e";
     context.fillRect(0, 0, width, height);
 
-    const extents = scene.markers.map(({ x, y }) => ({ left: x, right: x, top: y, bottom: y }));
+    const extents = scene.markers.map(({ x, y, radius = 0 }) => ({
+        left: x - radius, right: x + radius, top: y - radius, bottom: y + radius
+    }));
     for (const wall of scene.walls) {
         extents.push({
             left: wall.x - wall.width / 2, right: wall.x + wall.width / 2,
@@ -152,11 +167,22 @@ function drawMap() {
         context.fillRect(xAt(wall.x - wall.width / 2), yAt(wall.y - wall.height / 2),
             wall.width * scale, wall.height * scale);
     }
+    const collector = scene.markers.find(marker => marker.kind === "collector");
+    const wagons = scene.markers.filter(marker => marker.kind === "wagon");
+    if (collector && wagons.length) {
+        context.beginPath();
+        context.moveTo(xAt(collector.x), yAt(collector.y));
+        for (const wagon of wagons) context.lineTo(xAt(wagon.x), yAt(wagon.y));
+        context.strokeStyle = MARKER.wagon.color;
+        context.lineWidth = 2;
+        context.stroke();
+    }
     for (const marker of scene.markers) {
         const x = xAt(marker.x);
         const y = yAt(marker.y);
         context.beginPath();
-        context.arc(x, y, marker.kind === "center" ? 7 : 6, 0, Math.PI * 2);
+        const radius = marker.radius ? Math.max(2, marker.radius * scale) : marker.kind === "center" ? 7 : 6;
+        context.arc(x, y, radius, 0, Math.PI * 2);
         context.fillStyle = MARKER[marker.kind].color;
         if (marker.kind === "reported") {
             context.strokeStyle = context.fillStyle;
@@ -165,6 +191,7 @@ function drawMap() {
         } else {
             context.fill();
         }
+        if (marker.label) context.fillText(marker.label, x + radius + 4, y - radius);
     }
 }
 
@@ -242,11 +269,26 @@ function renderState(state, scenario) {
     details.replaceChildren(stateRows(rows));
 
     if (assembly) {
-        details.append(text("h3", "Сборочный пункт"), stateRows([
-            ["Кузов", `${state.cargo.length} / ${state.cargoCapacity}`], ["Груз", partNames(state.cargo)],
+        const physical = Array.isArray(state.piles);
+        const cargoRows = [
+            ["Кузов", physical ? `${state.cargoAreaM2.toFixed(2)} / ${state.cargoCapacityM2} м²`
+                : `${state.cargo.length} / ${state.cargoCapacity}`], ["Груз", partNames(state.cargo)],
             ["Склад", partNames(state.stock)], ["Не хватает", state.missing.map(part => PART_NAME[part] ?? part).join(", ") || "—"]
-        ]));
-        if (state.stacks.length) {
+        ];
+        if (physical) {
+            cargoRows.splice(2, 0, ["Масса в кузове", `${state.cargoMassKg.toFixed(1)} кг`],
+                ["Буксир", `${state.wagons.length} шт. · ${state.towMassKg.toFixed(1)} кг`],
+                ["На буксире", partNames(state.wagons.map(wagon => wagon.part))],
+                ["Макс. скорость", state.collector ? `${state.collectorMaxSpeedMps.toFixed(1)} м/с` : "—"]);
+        }
+        details.append(text("h3", "Сборочный пункт"), stateRows(cargoRows));
+        if (physical && state.piles.length) {
+            details.append(text("h3", "Видимые кучи"), stateRows(state.piles.map(pile => [
+                `Куча № ${pile.id} · ${pile.count} шт.`,
+                `${position(pile.position)} · радиус ${pile.radiusMeters.toFixed(2)} м${pile.inspectedTop
+                    ? ` · сверху ${partNames([pile.inspectedTop])}` : ""}`
+            ])));
+        } else if (state.stacks?.length) {
             const stacks = state.stacks.map(stack => [
                 `Стек ${stack.index} · ${stack.count} шт.`,
                 stack.inspectedTop ? partNames([stack.inspectedTop]) : stack.count ? "Не исследован" : "Пуст"
@@ -276,14 +318,18 @@ function feedback(message, tone = "") {
     orderFeedback.dataset.tone = tone;
 }
 
-function updateStackChoices(stacks) {
+function updateStackChoices(piles, physical) {
     for (const select of [sourceStack, destinationStack]) {
-        const choices = stacks.map(stack => String(stack.index));
-        if (choices.join(",") === [...select.options].map(option => option.value).join(",")) continue;
+        const choices = piles.map(pile => String(physical ? pile.id : pile.index));
+        if (physical && select === destinationStack && choices.length) choices.unshift("new");
+        if (choices.join(",") === [...select.options].map(option => option.value).join(",")
+            && select.dataset.physical === String(physical)) continue;
         const previous = select.value;
-        select.replaceChildren(...choices.map(value => new Option(value, value)));
+        select.dataset.physical = String(physical);
+        select.replaceChildren(...choices.map(value => new Option(value === "new" ? "Новая куча в X/Y"
+            : physical ? `Куча № ${value}` : `Стек ${value}`, value)));
         if (choices.includes(previous)) select.value = previous;
-        else if (select === destinationStack && choices.length) select.value = choices.at(-1);
+        else if (!physical && select === destinationStack && choices.length) select.value = choices.at(-1);
     }
 }
 
@@ -294,12 +340,13 @@ function updateControls() {
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo;
     const manual = showCommands && !session.sending && (assembly || state.droneLinked);
-    const stacks = assembly ? state?.stacks ?? [] : [];
+    const physical = assembly && Array.isArray(state?.piles);
+    const piles = assembly ? state?.piles ?? state?.stacks ?? [] : [];
     controls.hidden = !state;
     stopDemoButton.hidden = !session?.demo;
     unitLabel.hidden = !assembly;
     moveForm.hidden = commandRow.hidden = !showCommands;
-    stackControls.hidden = !showCommands || !stacks.length;
+    stackControls.hidden = !showCommands || !piles.length;
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
     canvas.dataset.target = String(!!manual);
@@ -313,21 +360,28 @@ function updateControls() {
         : assembly ? GOAL[state.stage] ?? ""
         : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
             : "Найдите кучу и передайте её координаты главному центру.";
-    updateStackChoices(stacks);
+    updateStackChoices(piles, physical);
     sourceStack.disabled = destinationStack.disabled = !manual;
-    const selected = stacks.find(stack => String(stack.index) === sourceStack.value);
+    const selected = piles.find(pile => String(physical ? pile.id : pile.index) === sourceStack.value);
+    const top = selected?.inspectedTop;
+    const canInteract = physical ? selected?.canInteract && state.reportedPile : selected?.count;
+    const coordinatesGiven = Number.isFinite(targetX.valueAsNumber) && Number.isFinite(targetY.valueAsNumber);
     const eligible = {
         REPORT: assembly ? state.visiblePile : state.drone?.visibleParts,
         DEPLOY_COLLECTOR: !state.collector,
-        FACE_PILE: state.collector && state.reportedPile,
-        UNLOAD: state.cargo?.length,
+        FACE_PILE: state.collector && state.reportedPile && (!physical || selected?.canReach),
+        UNLOAD: state.cargo?.length || state.wagons?.length,
+        DETACH: state.wagons?.length,
         ASSEMBLE: state.missing?.length === 0,
-        INSPECT: selected?.count,
-        LOAD: selected?.inspectedTop,
-        MOVE_PART: selected?.count && sourceStack.value !== destinationStack.value
+        INSPECT: canInteract,
+        LOAD: canInteract && top && (!physical || !top.towOnly && state.cargoAreaM2 + top.areaM2 <= state.cargoCapacityM2 + 1e-9),
+        HITCH: canInteract && top && physical,
+        MOVE_PART: canInteract && (destinationStack.value === "new" ? coordinatesGiven
+            : sourceStack.value !== destinationStack.value)
     };
     for (const button of orderButtons) {
-        button.hidden = button.hasAttribute("data-assembly") && !assembly;
+        button.hidden = button.hasAttribute("data-assembly") && !assembly
+            || button.hasAttribute("data-physical") && !physical;
         button.disabled = !manual || !eligible[button.dataset.order];
     }
 }
@@ -485,7 +539,7 @@ async function runDemo(current, demo) {
                 while (Date.now() < deadline) {
                     checkActive();
                     const result = latestOutcome(current);
-                    if (result?.orderId === orderId) return result.outcome;
+                    if (result?.orderId === orderId) return result;
                     if (current.latest && (current.latest.phase !== "RUNNING" || result?.orderId > orderId)) {
                         throw new Error("Результат приказа не получен. Проверьте состояние миссии.");
                     }
@@ -538,14 +592,29 @@ for (const button of orderButtons) {
     button.addEventListener("click", () => {
         const type = button.dataset.order;
         const order = { type };
-        if (["INSPECT", "LOAD", "MOVE_PART"].includes(type)) order.stack = Number(sourceStack.value);
-        if (type === "MOVE_PART") order.toStack = Number(destinationStack.value);
+        if (Array.isArray(session?.latest?.piles)) {
+            if (["FACE_PILE", "INSPECT", "LOAD", "HITCH", "MOVE_PART"].includes(type)) {
+                order.pileId = Number(sourceStack.value);
+            }
+            if (type === "MOVE_PART") {
+                if (destinationStack.value === "new") {
+                    order.target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
+                } else {
+                    order.toPileId = Number(destinationStack.value);
+                }
+            }
+        } else {
+            if (["INSPECT", "LOAD", "MOVE_PART"].includes(type)) order.stack = Number(sourceStack.value);
+            if (type === "MOVE_PART") order.toStack = Number(destinationStack.value);
+        }
         void sendManual(order);
     });
 }
 
 sourceStack.addEventListener("change", updateControls);
 destinationStack.addEventListener("change", updateControls);
+targetX.addEventListener("input", updateControls);
+targetY.addEventListener("input", updateControls);
 cancelButton.addEventListener("click", () => sendManual());
 stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;
@@ -558,6 +627,7 @@ canvas.addEventListener("click", event => {
     const bounds = canvas.getBoundingClientRect();
     targetX.value = (projection.minX + (event.clientX - bounds.left) / projection.scale).toFixed(1);
     targetY.value = (projection.minY + (event.clientY - bounds.top) / projection.scale).toFixed(1);
+    updateControls();
 });
 
 new ResizeObserver(drawMap).observe(canvas);
