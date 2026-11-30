@@ -30,11 +30,13 @@ const orderFeedback = document.querySelector("#order-feedback");
 
 const PART_NAME = {
     HULL: "Корпус", FLIGHT_ENGINE: "Лётный двигатель", POWER_CELL: "Блок питания",
-    PROCESSOR: "Процессор", LOCATOR: "Локатор", SCRAP: "Лом"
+    PROCESSOR: "Процессор", LOCATOR: "Локатор", TRAINING_GUN: "Учебное орудие",
+    AMMO_MAGAZINE: "Магазин с боезапасом", SCRAP: "Лом"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
-    ASSEMBLE: "Готово к сборке", COMPLETE: "Дрон собран"
+    ASSEMBLE: "Готово к сборке", SCOUT_TARGET: "Поиск мишени", DESTROY_TARGET: "Уничтожение мишени",
+    COMPLETE: "Выполнено"
 };
 const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена" };
 const GOAL = {
@@ -42,7 +44,9 @@ const GOAL = {
     ORDER_COLLECTOR: "Вызовите сборщика на площадку у базы.",
     RECOVER_PARTS: "Подведите сборщика к куче, разверните его и доставьте нужные детали на склад.",
     ASSEMBLE: "Детали на складе. Отправьте приказ на сборку.",
-    COMPLETE: "Дрон собран."
+    SCOUT_TARGET: "Найдите мишень разведдроном и передайте её координаты.",
+    DESTROY_TARGET: "Подведите боевой дрон на дистанцию выстрела по прямой видимости.",
+    COMPLETE: "Миссия выполнена."
 };
 const MARKER = {
     center: { color: "#81bbef", name: "Главный центр" },
@@ -50,6 +54,7 @@ const MARKER = {
     collector: { color: "#efa183", name: "Сборщик" },
     wagon: { color: "#efa183", name: "Буксируемая деталь" },
     built: { color: "#c6b6ff", name: "Собранный дрон" },
+    target: { color: "#ff9b8c", name: "Мишень" },
     pile: { color: "#edc983", name: "Видимая куча" },
     reported: { color: "#edc983", name: "Переданные координаты" },
     wall: { color: "#72898e", name: "Видимое препятствие" }
@@ -81,7 +86,7 @@ function selectedHeading(collector) {
 }
 
 function observation(state, scenario) {
-    const assembly = scenario === "assembly";
+    const assembly = scenario !== "recon";
     const reported = assembly ? state.reportedPile : state.reportedParts;
     const visible = assembly ? state.visiblePile : state.drone?.visibleParts;
     const center = assembly ? state.workshop?.position : state.center?.position;
@@ -99,10 +104,14 @@ function observation(state, scenario) {
         for (const wagon of state.wagons) {
             markers.push({ kind: "wagon", ...wagon.position, radius: wagon.radiusMeters });
         }
+        if (state.range?.target) {
+            const { position, radiusMeters, integrity } = state.range.target;
+            markers.push({ kind: "target", ...position, radius: radiusMeters, outline: integrity === 0 });
+        }
     } else if (validPoint(visible)) {
         markers.push({ kind: "pile", ...visible, radius: state.drone?.visiblePartsRadiusMeters });
     }
-    const walls = (assembly ? [] : state.drone?.visibleWalls ?? []).filter(
+    const walls = (assembly ? state.range?.visibleWalls ?? [] : state.drone?.visibleWalls ?? []).filter(
         wall => validPoint(wall) && Number.isFinite(wall.width) && Number.isFinite(wall.height)
     );
     return { markers, walls, collectorHeading: assembly ? state.collectorHeadingRadians : null };
@@ -188,7 +197,7 @@ function drawMap() {
         const radius = marker.radius ? Math.max(2, marker.radius * scale) : marker.kind === "center" ? 7 : 6;
         context.arc(x, y, radius, 0, Math.PI * 2);
         context.fillStyle = MARKER[marker.kind].color;
-        if (marker.kind === "reported") {
+        if (marker.kind === "reported" || marker.outline) {
             context.strokeStyle = context.fillStyle;
             context.lineWidth = 2;
             context.stroke();
@@ -267,7 +276,7 @@ function renderState(state, scenario) {
         return;
     }
 
-    const assembly = scenario === "assembly";
+    const assembly = scenario !== "recon";
     const actor = assembly ? state : state.drone;
     const center = assembly ? state.workshop : state.center;
     const observed = assembly ? state.visiblePile : state.drone?.visibleParts;
@@ -314,6 +323,17 @@ function renderState(state, scenario) {
                 ["Подъёмная сила", `${drone.build.liftNewtons} Н`], ["Детали", partNames(drone.build.parts)]
             ]));
         }
+        if (state.range) {
+            const { target, targetInSight, weapon } = state.range;
+            const rows = [["Мишень", target ? position(target.position)
+                : targetInSight ? "В поле зрения разведдрона" : "Поиск"]];
+            if (target) rows.push(["Прочность", `${target.integrity} / ${target.maxIntegrity}`]);
+            if (weapon) {
+                rows.push(["Боезапас", weapon.rounds], ["Дальность выстрела", `${weapon.rangeMeters} м`],
+                    ["Текущая масса", `${weapon.droneMassKg.toFixed(1)} кг`]);
+            }
+            details.append(text("h3", "Полигон"), stateRows(rows));
+        }
     }
 }
 
@@ -340,7 +360,8 @@ function updatePileChoices(piles) {
 
 function updateControls() {
     const state = session?.latest;
-    const assembly = session?.scenario === "assembly";
+    const assembly = !!session && session.scenario !== "recon";
+    const range = session?.scenario === "training-range";
     const actor = assembly ? state : state?.drone;
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo;
@@ -355,7 +376,10 @@ function updateControls() {
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
     canvas.dataset.target = String(!!manual);
     unit.options[1].disabled = !state?.collector;
-    if (unit.options[1].disabled) unit.value = "SCOUT";
+    unit.options[2].hidden = !range;
+    unit.options[2].disabled = !range || !state?.assembledDrone;
+    if (unit.value === "COLLECTOR" && unit.options[1].disabled
+        || unit.value === "COMBAT" && unit.options[2].disabled) unit.value = "SCOUT";
     for (const element of moveForm.elements) element.disabled = !manual;
     cancelButton.disabled = !manual || !(actor?.active || actor?.pending.length);
     if (!state) return;
@@ -370,12 +394,14 @@ function updateControls() {
     const held = state.heldPart;
     const eligible = {
         REPORT: assembly ? state.visiblePile : state.drone?.visibleParts,
+        REPORT_TARGET: state.range?.targetInSight && !state.range.target,
+        FIRE: state.range?.weapon?.rounds && state.range.target?.integrity,
         DEPLOY_COLLECTOR: !state.collector,
         TURN: selectedHeading(state.collector) !== null,
         FACE_PILE: state.reportedPile && selected?.canReach,
         UNLOAD: state.cargo?.length || state.wagons?.length,
         DETACH: state.wagons?.length,
-        ASSEMBLE: state.missing?.length === 0,
+        ASSEMBLE: !state.assembledDrone && state.missing?.length === 0,
         INSPECT: selected?.canInteract,
         TAKE: selected?.canInteract && !held,
         PUT_CARGO: held && !held.towOnly && state.cargoAreaM2 + held.areaM2 <= state.cargoCapacityM2 + 1e-9,
@@ -383,7 +409,8 @@ function updateControls() {
         HITCH: held
     };
     for (const button of orderButtons) {
-        button.hidden = button.hasAttribute("data-assembly") && !assembly;
+        button.hidden = button.hasAttribute("data-assembly") && !assembly
+            || button.hasAttribute("data-range") && !range;
         button.disabled = !manual || !eligible[button.dataset.order];
     }
 }
@@ -394,8 +421,8 @@ function failMessage(code, reason) {
     if (reason === "ORDER_QUEUE_FULL" || reason === "INBOX_FULL") return "Очередь приказов заполнена";
     if (reason === "INVALID_ORDER") return "Сервер отклонил параметры приказа";
     if (code === 401) return "Токен игрока отклонён";
-    if (code === 404) return "Миссия не найдена. Проверьте ID и тип.";
-    if (code === 400) return "Проверьте адрес сервера и ID миссии";
+    if (code === 404) return "Игра не найдена. Проверьте ID.";
+    if (code === 400) return "Проверьте адрес сервера и ID игры";
     if (code === 403) return "Доступ отклонён";
     return "Игровой сервер временно недоступен";
 }
@@ -430,15 +457,20 @@ function showSnapshot(current, state) {
 async function poll(current) {
     let nextDelay = 500;
     try {
-        const state = await gameRequest("/state", current);
+        const payload = await gameRequest("/state", current);
         if (session !== current) return;
+        const state = payload?.mode === "campaign" ? payload.state : payload;
         if (!state || !Object.hasOwn(PHASE_NAME, state.phase) || !Number.isSafeInteger(state.tick)) {
             endPolling();
             showSnapshot(current, null);
             status("По этому адресу получен ответ другого API", "error");
             return;
         }
-        if (current.scenario === "assembly" && !Object.hasOwn(state, "heldPart")) {
+        if (payload?.mode === "campaign") {
+            current.scenario = payload.campaign.mission;
+            form.elements.mission.value = current.scenario;
+        }
+        if (current.scenario !== "recon" && !Object.hasOwn(state, "heldPart")) {
             endPolling();
             showSnapshot(current, null);
             status("Для миссии «Сбор запчастей» нужен сервер версии 0.0.7 или новее", "error");
@@ -485,13 +517,14 @@ async function createMission(auto) {
     try {
         const mission = await gameRequest("/missions", request, "POST");
         if (creation !== request) return;
-        if (typeof mission?.missionId !== "string" || typeof mission?.token !== "string") {
+        const id = mission?.gameId ?? mission?.missionId;
+        if (typeof id !== "string" || typeof mission?.token !== "string") {
             throw new Error("Сервер не вернул данные новой миссии");
         }
-        form.elements.id.value = mission.missionId;
+        form.elements.id.value = id;
         form.elements.token.value = mission.token;
         form.elements.mission.value = request.scenario;
-        beginSession({ server: request.server, scenario: request.scenario, id: mission.missionId, token: mission.token }, auto);
+        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token }, auto);
     } catch (error) {
         if (creation === request) {
             status(error.status === 404 ? "На этом сервере выбранная миссия недоступна" : error.message, "error");
@@ -525,7 +558,7 @@ async function sendManual(order) {
 }
 
 function latestOutcome(current) {
-    return current.scenario === "assembly" ? current.latest?.lastOutcome : current.latest?.drone?.lastOutcome;
+    return current.scenario === "recon" ? current.latest?.drone?.lastOutcome : current.latest?.lastOutcome;
 }
 
 async function runDemo(current, demo) {
@@ -592,7 +625,7 @@ disconnectButton.addEventListener("click", () => {
 moveForm.addEventListener("submit", event => {
     event.preventDefault();
     const target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
-    const order = session?.scenario === "assembly" ? { type: "GO", unit: unit.value, target } : { type: "GO", target };
+    const order = session?.scenario === "recon" ? { type: "GO", target } : { type: "GO", unit: unit.value, target };
     void sendManual(order);
 });
 

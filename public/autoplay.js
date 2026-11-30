@@ -22,7 +22,7 @@ function validWaypoint(point, radio) {
 }
 
 export async function playMission(scenario, game) {
-    const assembly = scenario === "assembly";
+    const assembly = scenario !== "recon";
     const scout = () => {
         const position = assembly ? game.state().scout : game.state().drone?.position;
         if (!position) throw new Error("Пропала связь с разведдроном");
@@ -54,7 +54,7 @@ export async function playMission(scenario, game) {
         }
     }
 
-    async function scanForPile() {
+    async function scanFor(visible, label) {
         const start = scout();
         const limit = Math.max(1, Math.ceil(radio.radioRadius / SCAN_STEP_METERS));
         const laneOffsets = [0];
@@ -67,17 +67,17 @@ export async function playMission(scenario, game) {
 
         for (const direction of [1, -1]) {
             for (const relativeY of laneOffsets) {
-                if (visiblePile()) return;
+                if (visible()) return;
                 const y = start.y + relativeY;
                 if (y <= 0 || Math.abs(y - radio.position.y) >= radio.radioRadius - 1) continue;
                 const halfWidth = Math.sqrt((radio.radioRadius - 1) ** 2 - (y - radio.position.y) ** 2);
                 const entry = { x: Math.max(1, Math.min(radio.position.x + halfWidth,
                     Math.max(radio.position.x - halfWidth, scout().x))), y };
                 if (distance(scout(), entry) > .05 && await move("SCOUT", entry) !== "ARRIVED") {
-                    if (visiblePile()) return;
+                    if (visible()) return;
                     continue;
                 }
-                for (let i = 0; i < limit * 2 && !visiblePile(); i++) {
+                for (let i = 0; i < limit * 2 && !visible(); i++) {
                     const current = scout();
                     const x = Math.max(1, Math.min(radio.position.x + halfWidth,
                         Math.max(radio.position.x - halfWidth, current.x + direction * SCAN_STEP_METERS)));
@@ -85,17 +85,17 @@ export async function playMission(scenario, game) {
                 }
             }
         }
-        if (!visiblePile()) throw new Error("Куча пока не обнаружена. Можно продолжить поиск вручную.");
+        if (!visible()) throw new Error(`Не удалось найти ${label}. Можно продолжить поиск вручную.`);
     }
 
-    async function navigateCollector(target) {
+    async function navigate(unit, target, position) {
         const tried = [];
         for (let attempt = 0; attempt < 8; attempt++) {
-            const outcome = await move("COLLECTOR", target);
+            const outcome = await move(unit, target);
             if (outcome === "ARRIVED") return true;
             if (outcome !== "COLLISION" && outcome !== "TRAILER_COLLISION") return false;
 
-            const blockedAt = collector();
+            const blockedAt = position();
             const forward = bearing(blockedAt, target);
             const backedOff = offset(blockedAt, forward + Math.PI, 1.5);
             let detoured = false;
@@ -104,7 +104,7 @@ export async function playMission(scenario, game) {
                     const detour = offset(backedOff, forward + side * Math.PI / 2, meters);
                     if (tried.some(point => distance(point, detour) < 2)) continue;
                     tried.push(detour);
-                    if (await move("COLLECTOR", detour) === "ARRIVED") {
+                    if (await move(unit, detour) === "ARRIVED") {
                         detoured = true;
                         break;
                     }
@@ -120,7 +120,7 @@ export async function playMission(scenario, game) {
         if (arrived()) return;
         const from = bearing(point, collector());
         for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
-            if (await navigateCollector(offset(point, from + turn * TWO_PI / 8, reach - .8)) && arrived()) return;
+            if (await navigate("COLLECTOR", offset(point, from + turn * TWO_PI / 8, reach - .8), collector) && arrived()) return;
         }
         throw new Error("Подъехать не удалось. Можно выбрать точку вручную.");
     }
@@ -179,8 +179,33 @@ export async function playMission(scenario, game) {
         throw new Error("Разбор кучи остановлен. Можно продолжить вручную.");
     }
 
+    async function completeRange() {
+        if (!game.state().range.target) {
+            game.progress("Автопрохождение · поиск мишени");
+            await scanFor(() => game.state().range.targetInSight, "мишень");
+            await action("REPORT_TARGET");
+        }
+        game.progress("Автопрохождение · выход на дистанцию выстрела");
+        const { target, weapon } = game.state().range;
+        const combat = () => game.state().assembledDrone.position;
+        const from = bearing(target.position, combat());
+        for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
+            const aim = offset(target.position, from + turn * TWO_PI / 8, weapon.rangeMeters * .78);
+            if (game.state().range.visibleWalls.some(wall => Math.abs(aim.x - wall.x) <= wall.width / 2
+                    && Math.abs(aim.y - wall.y) <= wall.height / 2)) continue;
+            if (!await navigate("COMBAT", aim, combat)) continue;
+            for (let shot = 0; shot < weapon.rounds; shot++) {
+                const result = await game.command({ type: "FIRE" });
+                if (result.outcome === "TARGET_DESTROYED") return;
+                if (result.outcome === "OUT_OF_RANGE" || result.outcome === "SHOT_BLOCKED") break;
+                if (result.outcome !== "HIT") throw new Error(`Приказ FIRE завершился с результатом ${result.outcome}`);
+            }
+        }
+        throw new Error("Боевой дрон не смог уничтожить мишень. Можно продолжить вручную.");
+    }
+
     game.progress("Автопрохождение · поиск кучи");
-    await scanForPile();
+    await scanFor(visiblePile, "кучу");
     await action("REPORT", {}, assembly ? "DONE" : "REPORTED");
     if (!assembly) return;
 
@@ -198,4 +223,5 @@ export async function playMission(scenario, game) {
     }
     game.progress("Автопрохождение · сборка дрона");
     await action("ASSEMBLE", {}, "ASSEMBLED");
+    if (scenario === "training-range") await completeRange();
 }

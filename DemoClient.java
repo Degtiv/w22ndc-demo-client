@@ -21,16 +21,18 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.5";
+    public static final String VERSION = "0.0.6";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-    private static final Set<String> MISSIONS = Set.of("recon", "assembly");
+    private static final Set<String> LEGACY_MISSIONS = Set.of("recon", "assembly");
+    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
 
     private record Asset(String contentType, byte[] data) {}
+    private record Route(URI endpoint, URI legacy, String mission) {}
 
     private enum Operation {
         STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE");
@@ -126,21 +128,25 @@ public class DemoClient {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
         }
-        URI endpoint;
+        Route route;
         try {
-            endpoint = playerEndpoint(exchange.getRequestURI().getRawQuery(), operation);
+            route = playerRoute(exchange.getRequestURI().getRawQuery(), operation);
         } catch (IllegalArgumentException exception) {
             error(exchange, 400, "INVALID_CONNECTION");
             return;
         }
-        var request = HttpRequest.newBuilder(endpoint)
+        var request = HttpRequest.newBuilder(route.endpoint())
             .timeout(Duration.ofSeconds(5))
             .header("Accept", "application/json");
         if (operation != Operation.CREATE) {
             request.header("Authorization", authorization);
         }
         var body = HttpRequest.BodyPublishers.noBody();
-        if (operation == Operation.ORDERS && method.equals("POST")) {
+        if (operation == Operation.CREATE) {
+            body = HttpRequest.BodyPublishers.ofString("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\""
+                + route.mission() + "\"}}");
+            request.header("Content-Type", JSON);
+        } else if (operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
                 error(exchange, 415, "JSON_REQUIRED");
@@ -157,6 +163,11 @@ public class DemoClient {
         HttpResponse<byte[]> response;
         try {
             response = http.send(request.method(method, body).build(), HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() == 404 && route.legacy() != null) {
+                var legacyBody = operation == Operation.CREATE ? HttpRequest.BodyPublishers.noBody() : body;
+                response = http.send(request.uri(route.legacy()).method(method, legacyBody).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            }
         } catch (HttpTimeoutException exception) {
             error(exchange, 504, "GAME_SERVER_TIMEOUT");
             return;
@@ -179,7 +190,7 @@ public class DemoClient {
         }
     }
 
-    private static URI playerEndpoint(String rawQuery, Operation operation) {
+    private static Route playerRoute(String rawQuery, Operation operation) {
         Map<String, String> query = new HashMap<>();
         for (String field : (rawQuery == null ? "" : rawQuery).split("&")) {
             String[] pair = field.split("=", 2);
@@ -199,12 +210,14 @@ public class DemoClient {
             || !("http".equalsIgnoreCase(origin.getScheme()) || "https".equalsIgnoreCase(origin.getScheme()))) {
             throw new IllegalArgumentException();
         }
-        String mission = "/api/v1/" + scenario;
-        return origin.resolve(switch (operation) {
-            case CREATE -> mission;
-            case STATE -> mission + "/" + id;
-            case ORDERS -> mission + "/" + id + "/orders";
-        });
+        String suffix = switch (operation) {
+            case CREATE -> "";
+            case STATE -> "/" + id;
+            case ORDERS -> "/" + id + "/orders";
+        };
+        URI endpoint = origin.resolve(operation == Operation.CREATE ? "/api/v1/create_game" : "/api/v1/games" + suffix);
+        URI legacy = LEGACY_MISSIONS.contains(scenario) ? origin.resolve("/api/v1/" + scenario + suffix) : null;
+        return new Route(endpoint, legacy, scenario);
     }
 
     private static Asset asset(String name, String contentType) throws IOException {

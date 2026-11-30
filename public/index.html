@@ -25,9 +25,10 @@
             <select id="scenario" name="mission">
                 <option value="recon">Разведка</option>
                 <option value="assembly">Сбор запчастей</option>
+                <option value="training-range">Полигон</option>
             </select>
         </label>
-        <label>ID миссии
+        <label>ID игры
             <input id="mission-id" name="id" placeholder="missionId" spellcheck="false" required>
         </label>
         <label>Токен игрока
@@ -53,6 +54,7 @@
                     <select id="order-unit">
                         <option value="SCOUT">Разведдрон</option>
                         <option value="COLLECTOR">Сборщик</option>
+                        <option value="COMBAT">Боевой дрон</option>
                     </select>
                 </label>
                 <label>X, м<input id="target-x" type="number" step="any" required></label>
@@ -69,6 +71,8 @@
                 <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
                 <button type="button" data-order="DETACH" data-assembly>Отцепить последний вагон</button>
                 <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
+                <button type="button" data-order="REPORT_TARGET" data-range>Передать координаты мишени</button>
+                <button type="button" data-order="FIRE" data-range>Выстрелить</button>
                 <button id="cancel-orders" type="button">Очистить очередь</button>
             </div>
             <div id="pile-controls" hidden class="pile-controls">
