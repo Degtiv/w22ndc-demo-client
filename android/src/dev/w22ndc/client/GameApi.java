@@ -44,7 +44,8 @@ final class GameApi {
         String path;
         byte[] data = null;
         if ("/missions".equals(operation) && "POST".equals(method)) {
-            if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)) {
+            if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)
+                && !"wave-speedlink".equals(mission)) {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/api/v1/create_game";

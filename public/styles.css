@@ -126,3 +126,10 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font-size: 12px; color
 .android-client .state-card { order: 3; }
 .android-client .map-field { height: clamp(230px, 43vh, 380px); }
 .android-client canvas { touch-action: manipulation; }
+
+.speedlink-controls { display: grid; gap: 12px; }
+.direction-pad { display: flex; flex-wrap: wrap; gap: 8px; }
+.direction-pad button { min-width: 46px; min-height: 46px; touch-action: none; user-select: none; }
+.direction-pad button:active { background: var(--accent); color: #152923; }
+.key-pursuer { color: #9fe1c6; }
+.key-evader { color: #ff9b8c; }

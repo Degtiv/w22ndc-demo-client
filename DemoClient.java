@@ -21,14 +21,14 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.8";
+    public static final String VERSION = "0.0.9";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
-        "default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        "default-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final Set<String> LEGACY_MISSIONS = Set.of("recon", "assembly");
-    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range");
+    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
 
     private record Asset(String contentType, byte[] data) {}
@@ -60,6 +60,8 @@ public class DemoClient {
             "/client.js", asset("client.js", "text/javascript; charset=utf-8"),
             "/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8"),
             "/android-transport.js", asset("android-transport.js", "text/javascript; charset=utf-8"),
+            "/speedlink.js", asset("speedlink.js", "text/javascript; charset=utf-8"),
+            "/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8"),
             "/styles.css", asset("styles.css", "text/css; charset=utf-8")
         );
     }

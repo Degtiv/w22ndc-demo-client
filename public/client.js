@@ -1,5 +1,6 @@
 import { playMission } from "./autoplay.js";
 import { android, requestOnAndroid } from "./android-transport.js";
+import { bindSteering, Speedlink } from "./speedlink.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
@@ -31,6 +32,11 @@ const pileControls = document.querySelector("#pile-controls");
 const sourcePile = document.querySelector("#source-pile");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
 const orderFeedback = document.querySelector("#order-feedback");
+const speedlinkControls = document.querySelector("#speedlink-controls");
+const speedlinkInputs = document.querySelector("#speedlink-inputs");
+const startControl = document.querySelector("#speedlink-control");
+const startObserve = document.querySelector("#speedlink-observe");
+const closeLink = document.querySelector("#speedlink-close");
 
 if (android) {
     document.documentElement.classList.add("android-client");
@@ -52,7 +58,7 @@ if (android) {
 const PART_NAME = {
     HULL: "Корпус", FLIGHT_ENGINE: "Лётный двигатель", POWER_CELL: "Блок питания",
     PROCESSOR: "Процессор", LOCATOR: "Локатор", TRAINING_GUN: "Учебное орудие",
-    AMMO_MAGAZINE: "Магазин с боезапасом", SCRAP: "Лом"
+    AMMO_MAGAZINE: "Магазин с боезапасом", WAVESPEEDLINK_MODULE: "Модуль WaveSpeedlink", SCRAP: "Лом"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
@@ -76,6 +82,8 @@ const MARKER = {
     wagon: { color: "#efa183", name: "Буксируемая деталь" },
     built: { color: "#c6b6ff", name: "Собранный дрон" },
     target: { color: "#ff9b8c", name: "Мишень" },
+    pursuer: { color: "#9fe1c6", name: "Преследователь" },
+    evader: { color: "#ff9b8c", name: "Цель погони" },
     pile: { color: "#edc983", name: "Видимая куча" },
     reported: { color: "#edc983", name: "Переданные координаты" },
     wall: { color: "#72898e", name: "Видимое препятствие" }
@@ -118,6 +126,11 @@ function selectedHeading(collector) {
 }
 
 function observation(state, scenario) {
+    if (scenario === "wave-speedlink") {
+        const markers = [["center", state.center?.position], ["pursuer", state.pursuer], ["evader", state.visibleTarget?.position]]
+            .filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+        return { markers, walls: state.visibleWalls ?? [] };
+    }
     const assembly = scenario !== "recon";
     const reported = assembly ? state.reportedPile : state.reportedParts;
     const visible = assembly ? state.visiblePile : state.drone?.visibleParts;
@@ -313,6 +326,17 @@ function renderState(state, scenario) {
         return;
     }
 
+    if (scenario === "wave-speedlink") {
+        details.replaceChildren(stateRows([
+            ["Миссия", PHASE_NAME[state.phase]], ["Тик", state.tick],
+            ["Преследователь", position(state.pursuer)],
+            ["Высота", Number.isFinite(state.altitudeMeters) && state.pursuer ? `${state.altitudeMeters.toFixed(1)} м` : "—"],
+            ["Цель", position(state.visibleTarget?.position)],
+            ["Захват", `${state.captureTicks ?? 0} / ${state.requiredTicks} тиков`]
+        ]));
+        return;
+    }
+
     const assembly = scenario !== "recon";
     const actor = assembly ? state : state.drone;
     const center = assembly ? state.workshop : state.center;
@@ -380,9 +404,11 @@ function renderState(state, scenario) {
 
 function endPolling() {
     if (session) {
-        clearTimeout(session.timer);
-        session.controller.abort();
+        const current = session;
         session = null;
+        clearTimeout(current.timer);
+        current.controller.abort();
+        releaseSpeedlink(current);
     }
 }
 
@@ -401,17 +427,18 @@ function updatePileChoices(piles) {
 
 function updateControls() {
     const state = session?.latest;
-    const assembly = !!session && session.scenario !== "recon";
+    const pursuit = session?.scenario === "wave-speedlink";
+    const assembly = !!session && session.scenario !== "recon" && !pursuit;
     const range = session?.scenario === "training-range";
     const actor = assembly ? state : state?.drone;
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo;
-    const manual = showCommands && !session.sending && (assembly || state.droneLinked);
+    const manual = showCommands && !session.sending && (assembly || state.droneLinked) && !pursuit;
     const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
     stopDemoButton.hidden = !session?.demo;
     unitLabel.hidden = !assembly;
-    moveForm.hidden = commandRow.hidden = !showCommands;
+    moveForm.hidden = commandRow.hidden = !showCommands || pursuit;
     pileControls.hidden = !showCommands || !piles.length;
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
@@ -430,9 +457,15 @@ function updateControls() {
     if (canFly) targetZ.max = altitudeLimit;
     altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
     cancelButton.disabled = !manual || !(actor?.active || actor?.pending.length);
+    speedlinkControls.hidden = !pursuit || !running;
+    speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
+    startControl.disabled = startObserve.disabled = !!(session?.demo || session?.speedlinkOpening);
+    closeLink.disabled = !session?.speedlink;
     if (!state) return;
 
     missionGoal.textContent = state.phase === "FAILED" ? "Связь с главным центром потеряна."
+        : pursuit ? (state.phase === "SUCCEEDED" ? "Цель догнали."
+            : "Держитесь в 2 м от цели полсекунды. Управление стрелками или WASD, высота Q и E.")
         : assembly ? GOAL[state.stage] ?? ""
         : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
             : "Найдите кучу и передайте её координаты главному центру.";
@@ -500,8 +533,65 @@ async function gameRequest(path, connection, method = "GET", order) {
 
 function showSnapshot(current, state) {
     current.latest = state;
-    renderState(state, current.scenario);
+    renderState(state && current.live ? { ...state, ...current.live } : state, current.scenario);
     updateControls();
+}
+
+function releaseSpeedlink(current) {
+    const channel = current.speedlink;
+    current.speedlink = null;
+    current.live = null;
+    if (channel) current.speedlinkClosed = channel.close();
+    return current.speedlinkClosed;
+}
+
+async function openSpeedlink(current, control) {
+    if (!current || current.speedlinkOpening || current.speedlink?.control === control) return;
+    current.speedlinkOpening = true;
+    updateControls();
+    let channel;
+    try {
+        await releaseSpeedlink(current);
+        if (session !== current || current.latest?.phase !== "RUNNING") return;
+        const unit = current.latest.units.find(unit => unit.abilities.includes("WAVESPEEDLINK"));
+        if (!unit) throw new Error("У игрока нет дрона с WaveSpeedlink");
+        channel = new Speedlink(current, unit.id, control, !!current.demo, {
+            frame(data) {
+                if (session !== current || current.speedlink !== channel || !current.latest) return;
+                current.live = data;
+                renderState({ ...current.latest, ...data }, current.scenario);
+            },
+            ready() {
+                if (session !== current || current.speedlink !== channel) return;
+                feedback(current.demo ? "Автопрохождение · преследование" : "WaveSpeedlink подключён");
+                updateControls();
+            },
+            phase(value) {
+                if (session !== current || current.speedlink !== channel) return;
+                current.demo = null;
+                current.latest = { ...current.latest, phase: value };
+                feedback(value === "SUCCEEDED" ? "Цель догнали" : "Миссия завершена");
+                showSnapshot(current, current.latest);
+            },
+            error(message) {
+                if (session === current && current.speedlink === channel) feedback(message, "error");
+            },
+            closed() {
+                if (session !== current || current.speedlink !== channel) return;
+                current.speedlink = null;
+                current.live = null;
+                current.demo = null;
+                updateControls();
+            }
+        });
+        current.speedlink = channel;
+        feedback("Подключаем WaveSpeedlink…");
+    } catch (error) {
+        if (session === current) feedback(error.message, "error");
+    } finally {
+        current.speedlinkOpening = false;
+        if (session === current) updateControls();
+    }
 }
 
 async function poll(current) {
@@ -520,7 +610,7 @@ async function poll(current) {
             current.scenario = payload.campaign.mission;
             form.elements.mission.value = current.scenario;
         }
-        if (current.scenario !== "recon" && !Object.hasOwn(state, "heldPart")) {
+        if (current.scenario !== "recon" && current.scenario !== "wave-speedlink" && !Object.hasOwn(state, "heldPart")) {
             endPolling();
             showSnapshot(current, null);
             status("Для миссии «Сбор запчастей» нужен сервер версии 0.0.7 или новее", "error");
@@ -529,7 +619,10 @@ async function poll(current) {
         showSnapshot(current, state);
         status(state.phase === "RUNNING" ? "Подключено" : "Миссия завершена", "live");
         if (state.phase !== "RUNNING") return;
-        if (current.demo && !current.demo.started) {
+        if (current.scenario === "wave-speedlink" && !current.speedlinkStarted) {
+            current.speedlinkStarted = true;
+            openSpeedlink(current, true);
+        } else if (current.scenario !== "wave-speedlink" && current.demo && !current.demo.started) {
             current.demo.started = true;
             void runDemo(current, current.demo);
         }
@@ -713,9 +806,19 @@ cancelButton.addEventListener("click", () => sendManual());
 stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;
     session.demo = null;
+    releaseSpeedlink(session);
     feedback("Автопрохождение остановлено. Можно продолжить вручную.");
     updateControls();
 });
+startControl.addEventListener("click", () => openSpeedlink(session, true));
+startObserve.addEventListener("click", () => openSpeedlink(session, false));
+closeLink.addEventListener("click", () => {
+    session.demo = null;
+    releaseSpeedlink(session);
+    feedback("Канал WaveSpeedlink закрыт");
+    updateControls();
+});
+bindSteering(speedlinkInputs, () => session?.speedlink);
 canvas.addEventListener("click", event => {
     if (!projection || canvas.dataset.target !== "true") return;
     const bounds = canvas.getBoundingClientRect();

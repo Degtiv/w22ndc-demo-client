@@ -26,6 +26,7 @@
                 <option value="recon">Разведка</option>
                 <option value="assembly">Сбор запчастей</option>
                 <option value="training-range">Полигон</option>
+                <option value="wave-speedlink">WaveSpeedlink · погоня</option>
             </select>
         </label>
         <label class="join-control">ID игры
@@ -83,6 +84,21 @@
                 <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
                 <button type="button" data-order="INSPECT" data-assembly>Исследовать верхнюю</button>
                 <button type="button" data-order="TAKE" data-assembly>Взять</button>
+            </div>
+            <div id="speedlink-controls" hidden class="speedlink-controls">
+                <div class="command-row">
+                    <button id="speedlink-control" type="button" class="primary">Управлять дроном</button>
+                    <button id="speedlink-observe" type="button">Наблюдать</button>
+                    <button id="speedlink-close" type="button">Закрыть канал</button>
+                </div>
+                <div id="speedlink-inputs" class="direction-pad" aria-label="Ручное управление">
+                    <button type="button" data-vector="0 -100 0" aria-label="Вверх по карте">↑</button>
+                    <button type="button" data-vector="-100 0 0" aria-label="Влево">←</button>
+                    <button type="button" data-vector="0 100 0" aria-label="Вниз по карте">↓</button>
+                    <button type="button" data-vector="100 0 0" aria-label="Вправо">→</button>
+                    <button type="button" data-vector="0 0 100">Подъём</button>
+                    <button type="button" data-vector="0 0 -100">Спуск</button>
+                </div>
             </div>
             <p id="order-feedback" role="status" class="notice"></p>
         </div>

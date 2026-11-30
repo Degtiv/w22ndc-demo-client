@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
     private static final int BACKGROUND = 0xff101619;
-    private static final String CSP = "default-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; "
+    private static final String CSP = "default-src 'self'; connect-src ws: wss:; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
         viewer.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         container.addView(viewer);
         setContentView(container);
-        viewer.loadUrl("https://" + HOST + "/");
+        viewer.loadUrl("http://" + HOST + "/");
     }
 
     @Override
@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             var uri = request.getUrl();
-            if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
+            if (!"http".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
                     || !"GET".equals(request.getMethod())) {
                 return missing();
             }
@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
             String type = switch (file) {
                 case "index.html" -> "text/html";
                 case "styles.css" -> "text/css";
-                case "client.js", "autoplay.js", "android-transport.js" -> "text/javascript";
+                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js" -> "text/javascript";
                 default -> null;
             };
             if (type == null) {
