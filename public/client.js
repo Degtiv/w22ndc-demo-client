@@ -1,4 +1,5 @@
 import { playMission } from "./autoplay.js";
+import { android, requestOnAndroid } from "./android-transport.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
@@ -27,6 +28,23 @@ const pileControls = document.querySelector("#pile-controls");
 const sourcePile = document.querySelector("#source-pile");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
 const orderFeedback = document.querySelector("#order-feedback");
+
+if (android) {
+    document.documentElement.classList.add("android-client");
+    form.elements.server.value = localStorage.getItem("w22ndc-server") ?? "";
+    form.elements.server.placeholder = "http://192.168.1.10:18080";
+    form.elements.server.addEventListener("change", () => {
+        localStorage.setItem("w22ndc-server", form.elements.server.value.trim());
+    });
+    const join = document.querySelector("#join-toggle");
+    join.hidden = false;
+    join.addEventListener("click", () => {
+        const show = form.dataset.join !== "true";
+        form.dataset.join = String(show);
+        join.setAttribute("aria-expanded", String(show));
+        join.textContent = show ? "Скрыть поля входа" : "Войти по ID";
+    });
+}
 
 const PART_NAME = {
     HULL: "Корпус", FLIGHT_ENGINE: "Лётный двигатель", POWER_CELL: "Блок питания",
@@ -435,10 +453,12 @@ async function gameRequest(path, connection, method = "GET", order) {
         headers.Authorization = "Bearer " + connection.token;
     }
     if (order) headers["Content-Type"] = "application/json";
-    const response = await fetch(path + "?" + new URLSearchParams(query), {
-        method, headers, signal: connection.controller.signal, cache: "no-store",
-        body: order ? JSON.stringify(order) : undefined
-    });
+    const response = android
+        ? await requestOnAndroid(path, connection, method, order)
+        : await fetch(path + "?" + new URLSearchParams(query), {
+            method, headers, signal: connection.controller.signal, cache: "no-store",
+            body: order ? JSON.stringify(order) : undefined
+        });
     if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         const error = new Error(failMessage(response.status, body.error));

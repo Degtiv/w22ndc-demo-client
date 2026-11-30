@@ -28,16 +28,17 @@
                 <option value="training-range">Полигон</option>
             </select>
         </label>
-        <label>ID игры
-            <input id="mission-id" name="id" placeholder="missionId" spellcheck="false" required>
+        <label class="join-control">ID игры
+            <input id="mission-id" name="id" placeholder="gameId" spellcheck="false" required>
         </label>
-        <label>Токен игрока
+        <label class="join-control">Токен игрока
             <input id="token" name="token" type="password" placeholder="token" required>
         </label>
         <div class="form-actions">
             <button id="new-mission" type="button" class="primary">Новая миссия</button>
             <button id="demo-mission" type="button">Автопрохождение</button>
-            <button type="submit">Подключить по токену</button>
+            <button id="join-toggle" type="button" aria-expanded="false" hidden>Войти по ID</button>
+            <button class="join-control" type="submit">Подключить по токену</button>
             <button id="disconnect" type="button" disabled>Отключить</button>
         </div>
     </form>

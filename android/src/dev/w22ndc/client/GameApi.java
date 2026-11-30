@@ -1,0 +1,138 @@
+package dev.w22ndc.client;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+final class GameApi {
+    private static final int TIMEOUT_MS = 5000;
+    private static final int MAX_ORDER_BYTES = 8192;
+    private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~+/=-]{1,512}");
+
+    static final class Reply {
+        final int status;
+        final String body;
+
+        Reply(int status, String body) {
+            this.status = status;
+            this.body = body;
+        }
+    }
+
+    static Reply request(String operation, String server, String mission, String id, String token, String method, String json) {
+        try {
+            return send(operation, origin(server), mission, id, token, method, json);
+        } catch (IllegalArgumentException invalidRequest) {
+            return error(400, "INVALID_CONNECTION");
+        } catch (SocketTimeoutException timeout) {
+            return error(504, "GAME_SERVER_TIMEOUT");
+        } catch (IOException failure) {
+            return error(502, "GAME_SERVER_UNAVAILABLE");
+        }
+    }
+
+    private static Reply send(String operation, URI origin, String mission, String id, String token, String method, String json)
+            throws IOException {
+        String path;
+        byte[] data = null;
+        if ("/missions".equals(operation) && "POST".equals(method)) {
+            if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)) {
+                return error(400, "INVALID_CONNECTION");
+            }
+            path = "/api/v1/create_game";
+            data = ("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
+                .getBytes(StandardCharsets.UTF_8);
+        } else {
+            if (id == null || token == null || !UUID.fromString(id).toString().equalsIgnoreCase(id)
+                    || !TOKEN.matcher(token).matches()) {
+                return error(400, "INVALID_CONNECTION");
+            }
+            path = "/api/v1/games/" + id;
+            if ("/orders".equals(operation) && ("POST".equals(method) || "DELETE".equals(method))) {
+                path += "/orders";
+                if ("POST".equals(method)) {
+                    if (json == null || json.length() > MAX_ORDER_BYTES) {
+                        return error(400, "INVALID_ORDER");
+                    }
+                    data = json.getBytes(StandardCharsets.UTF_8);
+                    if (data.length > MAX_ORDER_BYTES) {
+                        return error(400, "INVALID_ORDER");
+                    }
+                }
+            } else if (!"/state".equals(operation) || !"GET".equals(method)) {
+                return error(400, "INVALID_CONNECTION");
+            }
+        }
+
+        HttpURLConnection connection = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setRequestMethod(method);
+            connection.setRequestProperty("Accept", "application/json");
+            if (!"/missions".equals(operation)) {
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+            }
+            if (data != null) {
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(data.length);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(data);
+                }
+            }
+            int status = connection.getResponseCode();
+            if (status >= 300 && status < 400 || status < 200 || status > 599) {
+                return error(502, "GAME_SERVER_RESPONSE");
+            }
+            if (status == 204) {
+                return new Reply(status, "");
+            }
+            try (InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
+                return new Reply(status, input == null ? "" : readBody(input));
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static URI origin(String server) {
+        if (server == null) {
+            throw new IllegalArgumentException();
+        }
+        URI uri = URI.create(server);
+        if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())
+                || uri.getHost() == null || uri.getPort() == 0 || uri.getPort() > 65535
+                || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath())) {
+            throw new IllegalArgumentException();
+        }
+        return uri;
+    }
+
+    private static String readBody(InputStream input) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            if (bytes.size() + count > MAX_RESPONSE_BYTES) {
+                throw new IOException("Game response exceeded size limit");
+            }
+            bytes.write(buffer, 0, count);
+        }
+        return bytes.toString(StandardCharsets.UTF_8.name());
+    }
+
+    private static Reply error(int status, String code) {
+        return new Reply(status, "{\"error\":\"" + code + "\"}");
+    }
+}

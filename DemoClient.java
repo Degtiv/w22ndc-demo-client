@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.6";
+    public static final String VERSION = "0.0.7";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -59,6 +59,7 @@ public class DemoClient {
             "/", asset("index.html", "text/html; charset=utf-8"),
             "/client.js", asset("client.js", "text/javascript; charset=utf-8"),
             "/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8"),
+            "/android-transport.js", asset("android-transport.js", "text/javascript; charset=utf-8"),
             "/styles.css", asset("styles.css", "text/css; charset=utf-8")
         );
     }
