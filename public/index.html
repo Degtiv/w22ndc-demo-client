@@ -62,19 +62,20 @@
             <div id="command-row" class="command-row">
                 <button type="button" data-order="REPORT">Передать координаты</button>
                 <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
-                <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
+                <button type="button" data-order="TURN" data-assembly>Развернуть к X/Y</button>
+                <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
+                <button type="button" data-order="PUT_GROUND" data-assembly>Положить на землю</button>
+                <button type="button" data-order="HITCH" data-assembly>Прицепить к буксиру</button>
                 <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
-                <button type="button" data-order="DETACH" data-physical>Отцепить последний вагон</button>
+                <button type="button" data-order="DETACH" data-assembly>Отцепить последний вагон</button>
                 <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
                 <button id="cancel-orders" type="button">Очистить очередь</button>
             </div>
-            <div id="stack-controls" hidden class="stack-controls">
-                <label>Куча<select id="source-stack"></select></label>
-                <label>Переложить в<select id="destination-stack"></select></label>
-                <button type="button" data-order="INSPECT">Исследовать верхнюю</button>
-                <button type="button" data-order="LOAD">Загрузить верхнюю</button>
-                <button type="button" data-order="HITCH" data-physical>Взять на буксир</button>
-                <button type="button" data-order="MOVE_PART">Переложить</button>
+            <div id="pile-controls" hidden class="pile-controls">
+                <label>Куча<select id="source-pile"></select></label>
+                <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
+                <button type="button" data-order="INSPECT" data-assembly>Исследовать верхнюю</button>
+                <button type="button" data-order="TAKE" data-assembly>Взять</button>
             </div>
             <p id="order-feedback" role="status" class="notice"></p>
         </div>

@@ -131,51 +131,25 @@ export async function playMission(scenario, game) {
         return new Set(state.missing.filter(type => !loaded.has(type)));
     }
 
-    async function collectParts() {
-        let buffer = game.state().stacks.find(stack => stack.count === 0)?.index;
-        const skipped = new Set();
-        for (let i = 0; i < 80; i++) {
-            const state = game.state();
-            const needed = wantedParts();
-            if (needed.size === 0 || state.cargo.length >= state.cargoCapacity) return;
-            const stack = state.stacks.find(item => item.count > 0 && item.index !== buffer && !skipped.has(item.index));
-            if (!stack) return;
-            if (!stack.inspectedTop) await action("INSPECT", { stack: stack.index });
-            const part = game.state().stacks.find(item => item.index === stack.index)?.inspectedTop;
-            if (!part) throw new Error("Данные о верхней детали исчезли");
-            if (needed.has(part.type) && part.condition >= SERVICEABLE_CONDITION) {
-                await action("LOAD", { stack: stack.index });
-                skipped.clear();
-            } else if (buffer === undefined) {
-                skipped.add(stack.index);
-            } else {
-                await action("MOVE_PART", { stack: stack.index, toStack: buffer });
-            }
-            buffer ??= game.state().stacks.find(item => item.count === 0)?.index;
-        }
-        throw new Error("Разбор кучи остановлен. Можно продолжить вручную.");
-    }
-
     const findPile = id => game.state().piles.find(pile => pile.id === id);
 
     async function putAside(pile, bufferId) {
-        const pileId = pile.id;
-        if (findPile(bufferId)) {
-            const result = await game.command({ type: "MOVE_PART", pileId, toPileId: bufferId });
+        async function tryPut() {
+            const result = await game.command({ type: "PUT_GROUND" });
             if (result.outcome === "DONE") return result.pileId;
-            if (!["PLACEMENT_BLOCKED", "TOO_FAR", "PILE_NOT_FOUND"].includes(result.outcome)) {
-                throw new Error(`Не удалось переложить деталь: ${result.outcome}`);
-            }
+            if (result.outcome === "PLACEMENT_BLOCKED") return null;
+            throw new Error(`Не удалось положить деталь: ${result.outcome}`);
         }
-        const heading = bearing(collector(), pile.position);
-        for (const turn of [2, -2, 3, -3, 4, -4, 1, -1, 6]) {
-            const target = offset(collector(), heading + turn * Math.PI / 6, PILE_REACH_METERS);
-            if (target.x <= 0 || target.y <= 0) continue;
-            const result = await game.command({ type: "MOVE_PART", pileId, target });
-            if (result.outcome === "DONE") return result.pileId;
-            if (!["PLACEMENT_BLOCKED", "TOO_FAR"].includes(result.outcome)) {
-                throw new Error(`Не удалось переложить деталь: ${result.outcome}`);
-            }
+        if (findPile(bufferId)?.canReach) {
+            await action("FACE_PILE", { pileId: bufferId });
+            const result = await tryPut();
+            if (result !== null) return result;
+        }
+        const sourceBearing = bearing(collector(), pile.position);
+        for (const turn of [-3, 3, -4, 4, 6]) {
+            await action("TURN", { headingRadians: sourceBearing + turn * Math.PI / 6 });
+            const result = await tryPut();
+            if (result !== null) return result;
         }
         throw new Error("Рядом с кучей не нашлось места для детали");
     }
@@ -190,16 +164,16 @@ export async function playMission(scenario, game) {
             if (!pile && i) return;
             await approach(pile?.position ?? reportedPile, PILE_REACH_METERS + (pile?.radiusMeters ?? 0),
                 () => findPile(pileId)?.canReach);
-            if (!findPile(pileId).canInteract) await action("FACE_PILE", { pileId });
-            if (!findPile(pileId).inspectedTop) await action("INSPECT", { pileId });
-            const part = findPile(pileId).inspectedTop;
-            if (!part) throw new Error("Данные о верхней детали недоступны");
+            const source = findPile(pileId);
+            if (!source.canInteract) await action("FACE_PILE", { pileId });
+            await action("TAKE", { pileId });
+            const part = game.state().heldPart;
             if (!needed.has(part.type) || part.condition < SERVICEABLE_CONDITION) {
-                bufferId = await putAside(findPile(pileId), bufferId);
+                bufferId = await putAside(source, bufferId);
             } else {
                 const { cargoAreaM2, cargoCapacityM2 } = game.state();
                 const tow = part.towOnly || cargoAreaM2 + part.areaM2 > cargoCapacityM2 + 1e-9;
-                await action(tow ? "HITCH" : "LOAD", { pileId });
+                await action(tow ? "HITCH" : "PUT_CARGO");
             }
         }
         throw new Error("Разбор кучи остановлен. Можно продолжить вручную.");
@@ -214,13 +188,7 @@ export async function playMission(scenario, game) {
     await action("DEPLOY_COLLECTOR");
     for (let trip = 0; trip < 5 && game.state().missing.length; trip++) {
         game.progress("Автопрохождение · подъезд и разбор кучи");
-        if (Array.isArray(game.state().piles)) {
-            await collectFromPile();
-        } else {
-            await approach(game.state().reportedPile, PILE_REACH_METERS);
-            await action("FACE_PILE");
-            await collectParts();
-        }
+        await collectFromPile();
         if (!game.state().cargo.length && !game.state().wagons?.length) {
             throw new Error("В доступной куче не нашли нужных деталей");
         }

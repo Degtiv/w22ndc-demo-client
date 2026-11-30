@@ -23,9 +23,8 @@ const unit = document.querySelector("#order-unit");
 const targetX = document.querySelector("#target-x");
 const targetY = document.querySelector("#target-y");
 const cancelButton = document.querySelector("#cancel-orders");
-const stackControls = document.querySelector("#stack-controls");
-const sourceStack = document.querySelector("#source-stack");
-const destinationStack = document.querySelector("#destination-stack");
+const pileControls = document.querySelector("#pile-controls");
+const sourcePile = document.querySelector("#source-pile");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
 const orderFeedback = document.querySelector("#order-feedback");
 
@@ -75,20 +74,25 @@ function position(point) {
     return validPoint(point) ? `${point.x.toFixed(1)}, ${point.y.toFixed(1)} м` : "—";
 }
 
+function selectedHeading(collector) {
+    const target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
+    if (!collector || !validPoint(target) || target.x === collector.x && target.y === collector.y) return null;
+    return Math.atan2(target.y - collector.y, target.x - collector.x);
+}
+
 function observation(state, scenario) {
     const assembly = scenario === "assembly";
     const reported = assembly ? state.reportedPile : state.reportedParts;
-    const physical = assembly && Array.isArray(state.piles);
     const visible = assembly ? state.visiblePile : state.drone?.visibleParts;
     const center = assembly ? state.workshop?.position : state.center?.position;
     const scout = assembly ? state.scout : state.drone?.position;
     const markers = [
         ["center", center], ["scout", scout], ["collector", assembly ? state.collector : null],
         ["built", assembly ? state.assembledDrone?.position : null],
-        ["reported", (physical ? !state.piles.some(pile => pile.id === state.reportedPileId) : !visible)
+        ["reported", (assembly ? !state.piles.some(pile => pile.id === state.reportedPileId) : !visible)
             ? reported : null]
     ].filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
-    if (physical) {
+    if (assembly) {
         for (const pile of state.piles) {
             markers.push({ kind: "pile", ...pile.position, radius: pile.radiusMeters, label: String(pile.id) });
         }
@@ -101,7 +105,7 @@ function observation(state, scenario) {
     const walls = (assembly ? [] : state.drone?.visibleWalls ?? []).filter(
         wall => validPoint(wall) && Number.isFinite(wall.width) && Number.isFinite(wall.height)
     );
-    return { markers, walls };
+    return { markers, walls, collectorHeading: assembly ? state.collectorHeadingRadians : null };
 }
 
 function drawMap() {
@@ -193,6 +197,23 @@ function drawMap() {
         }
         if (marker.label) context.fillText(marker.label, x + radius + 4, y - radius);
     }
+    if (collector && Number.isFinite(scene.collectorHeading)) {
+        const x = xAt(collector.x);
+        const y = yAt(collector.y);
+        const angle = scene.collectorHeading;
+        const tipX = x + 20 * Math.cos(angle);
+        const tipY = y + 20 * Math.sin(angle);
+        context.beginPath();
+        context.moveTo(x, y);
+        context.lineTo(tipX, tipY);
+        for (const turn of [-.55, .55]) {
+            context.moveTo(tipX, tipY);
+            context.lineTo(tipX - 6 * Math.cos(angle + turn), tipY - 6 * Math.sin(angle + turn));
+        }
+        context.strokeStyle = MARKER.collector.color;
+        context.lineWidth = 2;
+        context.stroke();
+    }
 }
 
 function text(tag, value, className) {
@@ -269,31 +290,22 @@ function renderState(state, scenario) {
     details.replaceChildren(stateRows(rows));
 
     if (assembly) {
-        const physical = Array.isArray(state.piles);
         const cargoRows = [
-            ["Кузов", physical ? `${state.cargoAreaM2.toFixed(2)} / ${state.cargoCapacityM2} м²`
-                : `${state.cargo.length} / ${state.cargoCapacity}`], ["Груз", partNames(state.cargo)],
+            ["В захвате", state.heldPart ? `${partNames([state.heldPart])} · ${state.heldPart.massKg} кг` : "—"],
+            ["Кузов", `${state.cargoAreaM2.toFixed(2)} / ${state.cargoCapacityM2} м²`], ["Груз", partNames(state.cargo)],
+            ["Масса в кузове", `${state.cargoMassKg.toFixed(1)} кг`],
+            ["Буксир", `${state.wagons.length} шт. · ${state.towMassKg.toFixed(1)} кг`],
+            ["На буксире", partNames(state.wagons.map(wagon => wagon.part))],
+            ["Макс. скорость", state.collector ? `${state.collectorMaxSpeedMps.toFixed(1)} м/с` : "—"],
             ["Склад", partNames(state.stock)], ["Не хватает", state.missing.map(part => PART_NAME[part] ?? part).join(", ") || "—"]
         ];
-        if (physical) {
-            cargoRows.splice(2, 0, ["Масса в кузове", `${state.cargoMassKg.toFixed(1)} кг`],
-                ["Буксир", `${state.wagons.length} шт. · ${state.towMassKg.toFixed(1)} кг`],
-                ["На буксире", partNames(state.wagons.map(wagon => wagon.part))],
-                ["Макс. скорость", state.collector ? `${state.collectorMaxSpeedMps.toFixed(1)} м/с` : "—"]);
-        }
         details.append(text("h3", "Сборочный пункт"), stateRows(cargoRows));
-        if (physical && state.piles.length) {
+        if (state.piles.length) {
             details.append(text("h3", "Видимые кучи"), stateRows(state.piles.map(pile => [
                 `Куча № ${pile.id} · ${pile.count} шт.`,
                 `${position(pile.position)} · радиус ${pile.radiusMeters.toFixed(2)} м${pile.inspectedTop
                     ? ` · сверху ${partNames([pile.inspectedTop])}` : ""}`
             ])));
-        } else if (state.stacks?.length) {
-            const stacks = state.stacks.map(stack => [
-                `Стек ${stack.index} · ${stack.count} шт.`,
-                stack.inspectedTop ? partNames([stack.inspectedTop]) : stack.count ? "Не исследован" : "Пуст"
-            ]);
-            details.append(text("h3", "Куча запчастей"), stateRows(stacks));
         }
         if (state.assembledDrone) {
             const drone = state.assembledDrone;
@@ -318,19 +330,12 @@ function feedback(message, tone = "") {
     orderFeedback.dataset.tone = tone;
 }
 
-function updateStackChoices(piles, physical) {
-    for (const select of [sourceStack, destinationStack]) {
-        const choices = piles.map(pile => String(physical ? pile.id : pile.index));
-        if (physical && select === destinationStack && choices.length) choices.unshift("new");
-        if (choices.join(",") === [...select.options].map(option => option.value).join(",")
-            && select.dataset.physical === String(physical)) continue;
-        const previous = select.value;
-        select.dataset.physical = String(physical);
-        select.replaceChildren(...choices.map(value => new Option(value === "new" ? "Новая куча в X/Y"
-            : physical ? `Куча № ${value}` : `Стек ${value}`, value)));
-        if (choices.includes(previous)) select.value = previous;
-        else if (!physical && select === destinationStack && choices.length) select.value = choices.at(-1);
-    }
+function updatePileChoices(piles) {
+    const choices = piles.map(pile => String(pile.id));
+    if (choices.join(",") === [...sourcePile.options].map(option => option.value).join(",")) return;
+    const previous = sourcePile.value;
+    sourcePile.replaceChildren(...choices.map(value => new Option(`Куча № ${value}`, value)));
+    if (choices.includes(previous)) sourcePile.value = previous;
 }
 
 function updateControls() {
@@ -340,13 +345,12 @@ function updateControls() {
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo;
     const manual = showCommands && !session.sending && (assembly || state.droneLinked);
-    const physical = assembly && Array.isArray(state?.piles);
-    const piles = assembly ? state?.piles ?? state?.stacks ?? [] : [];
+    const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
     stopDemoButton.hidden = !session?.demo;
     unitLabel.hidden = !assembly;
     moveForm.hidden = commandRow.hidden = !showCommands;
-    stackControls.hidden = !showCommands || !piles.length;
+    pileControls.hidden = !showCommands || !piles.length;
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
     canvas.dataset.target = String(!!manual);
@@ -360,28 +364,26 @@ function updateControls() {
         : assembly ? GOAL[state.stage] ?? ""
         : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
             : "Найдите кучу и передайте её координаты главному центру.";
-    updateStackChoices(piles, physical);
-    sourceStack.disabled = destinationStack.disabled = !manual;
-    const selected = piles.find(pile => String(physical ? pile.id : pile.index) === sourceStack.value);
-    const top = selected?.inspectedTop;
-    const canInteract = physical ? selected?.canInteract && state.reportedPile : selected?.count;
-    const coordinatesGiven = Number.isFinite(targetX.valueAsNumber) && Number.isFinite(targetY.valueAsNumber);
+    updatePileChoices(piles);
+    sourcePile.disabled = !manual;
+    const selected = piles.find(pile => String(pile.id) === sourcePile.value);
+    const held = state.heldPart;
     const eligible = {
         REPORT: assembly ? state.visiblePile : state.drone?.visibleParts,
         DEPLOY_COLLECTOR: !state.collector,
-        FACE_PILE: state.collector && state.reportedPile && (!physical || selected?.canReach),
+        TURN: selectedHeading(state.collector) !== null,
+        FACE_PILE: state.reportedPile && selected?.canReach,
         UNLOAD: state.cargo?.length || state.wagons?.length,
         DETACH: state.wagons?.length,
         ASSEMBLE: state.missing?.length === 0,
-        INSPECT: canInteract,
-        LOAD: canInteract && top && (!physical || !top.towOnly && state.cargoAreaM2 + top.areaM2 <= state.cargoCapacityM2 + 1e-9),
-        HITCH: canInteract && top && physical,
-        MOVE_PART: canInteract && (destinationStack.value === "new" ? coordinatesGiven
-            : sourceStack.value !== destinationStack.value)
+        INSPECT: selected?.canInteract,
+        TAKE: selected?.canInteract && !held,
+        PUT_CARGO: held && !held.towOnly && state.cargoAreaM2 + held.areaM2 <= state.cargoCapacityM2 + 1e-9,
+        PUT_GROUND: held,
+        HITCH: held
     };
     for (const button of orderButtons) {
-        button.hidden = button.hasAttribute("data-assembly") && !assembly
-            || button.hasAttribute("data-physical") && !physical;
+        button.hidden = button.hasAttribute("data-assembly") && !assembly;
         button.disabled = !manual || !eligible[button.dataset.order];
     }
 }
@@ -434,6 +436,12 @@ async function poll(current) {
             endPolling();
             showSnapshot(current, null);
             status("По этому адресу получен ответ другого API", "error");
+            return;
+        }
+        if (current.scenario === "assembly" && !Object.hasOwn(state, "heldPart")) {
+            endPolling();
+            showSnapshot(current, null);
+            status("Для миссии «Сбор запчастей» нужен сервер версии 0.0.7 или новее", "error");
             return;
         }
         showSnapshot(current, state);
@@ -592,27 +600,17 @@ for (const button of orderButtons) {
     button.addEventListener("click", () => {
         const type = button.dataset.order;
         const order = { type };
-        if (Array.isArray(session?.latest?.piles)) {
-            if (["FACE_PILE", "INSPECT", "LOAD", "HITCH", "MOVE_PART"].includes(type)) {
-                order.pileId = Number(sourceStack.value);
-            }
-            if (type === "MOVE_PART") {
-                if (destinationStack.value === "new") {
-                    order.target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
-                } else {
-                    order.toPileId = Number(destinationStack.value);
-                }
-            }
-        } else {
-            if (["INSPECT", "LOAD", "MOVE_PART"].includes(type)) order.stack = Number(sourceStack.value);
-            if (type === "MOVE_PART") order.toStack = Number(destinationStack.value);
+        if (["FACE_PILE", "INSPECT", "TAKE"].includes(type)) {
+            order.pileId = Number(sourcePile.value);
+        }
+        if (type === "TURN") {
+            order.headingRadians = selectedHeading(session?.latest?.collector);
         }
         void sendManual(order);
     });
 }
 
-sourceStack.addEventListener("change", updateControls);
-destinationStack.addEventListener("change", updateControls);
+sourcePile.addEventListener("change", updateControls);
 targetX.addEventListener("input", updateControls);
 targetY.addEventListener("input", updateControls);
 cancelButton.addEventListener("click", () => sendManual());

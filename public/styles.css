@@ -68,8 +68,8 @@ button:disabled { opacity: .5; cursor: default; }
 .section-header span { font-size: 12px; color: var(--muted); }
 .controls-card { margin-bottom: 16px; }
 .controls-body { display: grid; gap: 12px; padding: 0 16px 15px; }
-.move-form, .command-row, .stack-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; font-size: 13px; }
-.move-form label, .stack-controls label { min-width: 90px; }
+.move-form, .command-row, .pile-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; font-size: 13px; }
+.move-form label, .pile-controls label { min-width: 90px; }
 .move-form label:has(input) { width: 110px; }
 #order-feedback:empty { display: none; }
 #order-feedback[data-tone="error"] { color: #f4b49b; }
