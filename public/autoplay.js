@@ -2,7 +2,7 @@ const SCAN_STEP_METERS = 20;
 // Interaction limits and serviceability come from the documented mission rules.
 const PILE_REACH_METERS = 3.2;
 const WORKSHOP_REACH_METERS = 7;
-const SERVICEABLE_CONDITION = 21;
+const LEGACY_SERVICEABLE_CONDITION = 21;
 const TWO_PI = 2 * Math.PI;
 
 function distance(a, b) {
@@ -23,6 +23,7 @@ function validWaypoint(point, radio) {
 
 export async function playMission(scenario, game) {
     const assembly = scenario !== "recon";
+    const inspection = scenario === "part-condition";
     const scout = () => {
         const position = assembly ? game.state().scout : game.state().drone?.position;
         if (!position) throw new Error("Пропала связь с разведдроном");
@@ -35,6 +36,7 @@ export async function playMission(scenario, game) {
     };
     const radio = assembly ? game.state().workshop : game.state().center;
     const visiblePile = () => assembly ? game.state().visiblePile : game.state().drone?.visibleParts;
+    const minimumCondition = () => game.state().requiredPartCondition ?? LEGACY_SERVICEABLE_CONDITION;
 
     async function action(type, parameters = {}, expected = "DONE") {
         const result = await game.command({ type, ...parameters });
@@ -127,7 +129,8 @@ export async function playMission(scenario, game) {
 
     function wantedParts() {
         const state = game.state();
-        const loaded = new Set([...state.cargo, ...(state.wagons ?? []).map(wagon => wagon.part)].map(part => part.type));
+        const loaded = new Set([...state.cargo, ...(state.wagons ?? []).map(wagon => wagon.part)]
+            .filter(part => part.condition >= minimumCondition()).map(part => part.type));
         return new Set(state.missing.filter(type => !loaded.has(type)));
     }
 
@@ -154,21 +157,20 @@ export async function playMission(scenario, game) {
         throw new Error("Рядом с кучей не нашлось места для детали");
     }
 
-    async function collectFromPile() {
-        const { reportedPileId: pileId, reportedPile } = game.state();
+    async function collectFromPile(pileId, knownPosition) {
         let bufferId;
         for (let i = 0; i < 80; i++) {
             const needed = wantedParts();
             if (needed.size === 0) return;
             const pile = findPile(pileId);
             if (!pile && i) return;
-            await approach(pile?.position ?? reportedPile, PILE_REACH_METERS + (pile?.radiusMeters ?? 0),
+            await approach(pile?.position ?? knownPosition, PILE_REACH_METERS + (pile?.radiusMeters ?? 0),
                 () => findPile(pileId)?.canReach);
             const source = findPile(pileId);
             if (!source.canInteract) await action("FACE_PILE", { pileId });
             await action("TAKE", { pileId });
             const part = game.state().heldPart;
-            if (!needed.has(part.type) || part.condition < SERVICEABLE_CONDITION) {
+            if (!needed.has(part.type) || part.condition < minimumCondition()) {
                 bufferId = await putAside(source, bufferId);
             } else {
                 const { cargoAreaM2, cargoCapacityM2 } = game.state();
@@ -204,17 +206,30 @@ export async function playMission(scenario, game) {
         throw new Error("Боевой дрон не смог уничтожить мишень. Можно продолжить вручную.");
     }
 
-    game.progress("Автопрохождение · поиск кучи");
-    await scanFor(visiblePile, "кучу");
+    game.progress(inspection ? "Автопрохождение · поиск трёх куч" : "Автопрохождение · поиск кучи");
+    const sources = new Map();
+    if (inspection) {
+        await move("SCOUT", { ...scout(), z: 12 });
+        await scanFor(() => {
+            for (const pile of game.state().piles) sources.set(pile.id, pile.position);
+            return sources.size >= 3;
+        }, "все кучи");
+    } else {
+        await scanFor(visiblePile, "кучу");
+    }
     await action("REPORT", {}, assembly ? "DONE" : "REPORTED");
     if (!assembly) return;
 
     game.progress("Автопрохождение · вызов сборщика");
     await action("DEPLOY_COLLECTOR");
-    for (let trip = 0; trip < 5 && game.state().missing.length; trip++) {
+    const { reportedPileId, reportedPile } = game.state();
+    const trips = inspection ? [...sources] : Array.from({ length: 5 }, () => [reportedPileId, reportedPile]);
+    for (const [id, point] of trips) {
+        if (!game.state().missing.length) break;
         game.progress("Автопрохождение · подъезд и разбор кучи");
-        await collectFromPile();
+        await collectFromPile(id, point);
         if (!game.state().cargo.length && !game.state().wagons?.length) {
+            if (inspection) continue;
             throw new Error("В доступной куче не нашли нужных деталей");
         }
         game.progress("Автопрохождение · доставка деталей");

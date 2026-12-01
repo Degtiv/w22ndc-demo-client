@@ -71,6 +71,15 @@ public final class MainActivity extends Activity {
 
     public final class Bridge {
         @JavascriptInterface
+        public String clientVersion() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+
+        @JavascriptInterface
         public void request(int sequence, String operation, String server, String mission, String id, String token,
                             String method, String body) {
             if (network.isShutdown()) {

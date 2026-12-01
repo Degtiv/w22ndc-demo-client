@@ -13,6 +13,7 @@
         <div>
             <div class="project">W22NDC</div>
             <h1>Телеметрия игрока</h1>
+            <div class="versions">Клиент <span id="client-version">—</span> · Сервер <span id="server-version">—</span></div>
         </div>
         <div id="connection-status" class="status" role="status">Ожидание подключения</div>
     </header>
@@ -27,6 +28,7 @@
                 <option value="assembly">Сбор запчастей</option>
                 <option value="training-range">Полигон</option>
                 <option value="wave-speedlink">WaveSpeedlink · погоня</option>
+                <option value="part-condition">Состояние деталей</option>
             </select>
         </label>
         <label class="join-control">ID игры
@@ -85,6 +87,10 @@
                 <button type="button" data-order="INSPECT" data-assembly>Исследовать верхнюю</button>
                 <button type="button" data-order="TAKE" data-assembly>Взять</button>
             </div>
+            <details id="assembly-parts" hidden>
+                <summary>Выбрать детали для сборки</summary>
+                <div id="stock-choices"></div>
+            </details>
             <div id="speedlink-controls" hidden class="speedlink-controls">
                 <div class="command-row">
                     <button id="speedlink-control" type="button" class="primary">Управлять дроном</button>

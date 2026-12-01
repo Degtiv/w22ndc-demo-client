@@ -4,6 +4,8 @@ import { bindSteering, Speedlink } from "./speedlink.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
+const clientVersion = document.querySelector("#client-version");
+const serverVersion = document.querySelector("#server-version");
 const disconnectButton = document.querySelector("#disconnect");
 const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
@@ -30,6 +32,8 @@ const altitudeButton = document.querySelector("#change-altitude");
 const cancelButton = document.querySelector("#cancel-orders");
 const pileControls = document.querySelector("#pile-controls");
 const sourcePile = document.querySelector("#source-pile");
+const assemblyParts = document.querySelector("#assembly-parts");
+const stockChoices = document.querySelector("#stock-choices");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
 const orderFeedback = document.querySelector("#order-feedback");
 const speedlinkControls = document.querySelector("#speedlink-controls");
@@ -94,6 +98,35 @@ let session = null;
 let creation = null;
 let scene = EMPTY_SCENE;
 let projection = null;
+let versionRequest;
+
+async function showServerVersion() {
+    versionRequest?.abort();
+    const server = form.elements.server.value.trim();
+    serverVersion.textContent = "—";
+    if (!server || !form.elements.server.validity.valid) return;
+    const controller = new AbortController();
+    versionRequest = controller;
+    try {
+        const reply = android
+            ? await requestOnAndroid("/server-version", { server, scenario: "", controller }, "GET")
+            : await fetch("/server-version?" + new URLSearchParams({ server }), { signal: controller.signal, cache: "no-store" });
+        const value = reply.ok ? (await reply.json()).version : null;
+        if (!controller.signal.aborted && form.elements.server.value.trim() === server) {
+            serverVersion.textContent = typeof value === "string" ? value : "неизвестна";
+        }
+    } catch {
+        if (!controller.signal.aborted) serverVersion.textContent = "недоступна";
+    }
+}
+
+async function showClientVersion() {
+    try {
+        clientVersion.textContent = android ? android.clientVersion() : (await (await fetch("/client-version")).json()).version;
+    } catch {
+        clientVersion.textContent = "неизвестна";
+    }
+}
 
 function status(message, tone = "") {
     statusLabel.textContent = message;
@@ -312,7 +345,47 @@ function orderName(order) {
 }
 
 function partNames(parts = []) {
-    return parts.map(part => PART_NAME[part.type] ?? part.type).join(", ") || "—";
+    return parts.map(part => `${PART_NAME[part.type] ?? part.type} ${part.condition}%`).join(", ") || "—";
+}
+
+function partDetail(part) {
+    const dimensions = part.dimensions;
+    const size = dimensions ? ` · ${dimensions.lengthMeters.toFixed(2)} × ${dimensions.widthMeters.toFixed(2)} × ${dimensions.heightMeters.toFixed(2)} м` : "";
+    return `${partNames([part])} · ${part.massKg.toFixed(2)} кг${size}`;
+}
+
+function powerRows(systems, parts = systems?.parts) {
+    if (!systems) return [];
+    const charge = systems.batteries.reduce((sum, battery) => sum + battery.chargeWh, 0);
+    const capacity = systems.batteries.reduce((sum, battery) => sum + battery.capacityWh, 0);
+    const service = systems.serviceDue ? "Требуется обслуживание" : `${(systems.remainingServiceHours * 60).toFixed(1)} мин`;
+    const rows = [
+        ["Аккумуляторы", `${charge.toFixed(0)} / ${capacity.toFixed(0)} Вт·ч${systems.charging ? " · зарядка" : ""}`],
+        ["Расход", `${systems.powerWatts.toFixed(0)} Вт`],
+        ["Запас в висении", `${systems.estimatedHoverMinutes.toFixed(1)} мин`],
+        ["Наработка двигателя", `${systems.motorHours.toFixed(3)} моточаса`],
+        ["До обслуживания", service]
+    ];
+    if (parts?.length) rows.push(["Детали", partNames(parts)]);
+    const offline = systems.parts?.filter(part => systems.interruptedPartIds?.includes(part.id));
+    if (offline?.length) rows.push(["Временный отказ", partNames(offline)]);
+    return rows;
+}
+
+function updateStockChoices(stock) {
+    const signature = stock.map(part => `${part.id}:${part.condition}`).join(",");
+    if (signature === stockChoices.dataset.signature) return;
+    const selected = new Set([...stockChoices.querySelectorAll("input:checked")].map(input => input.value));
+    stockChoices.replaceChildren(...stock.map(part => {
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.value = part.id;
+        input.checked = selected.has(part.id);
+        label.append(input, document.createTextNode(`${part.id} · ${partDetail(part)}`));
+        return label;
+    }));
+    stockChoices.dataset.signature = signature;
 }
 
 function renderState(state, scenario) {
@@ -332,7 +405,7 @@ function renderState(state, scenario) {
             ["Преследователь", position(state.pursuer)],
             ["Высота", Number.isFinite(state.altitudeMeters) && state.pursuer ? `${state.altitudeMeters.toFixed(1)} м` : "—"],
             ["Цель", position(state.visibleTarget?.position)],
-            ["Захват", `${state.captureTicks ?? 0} / ${state.requiredTicks} тиков`]
+            ["Захват", `${state.captureTicks ?? 0} / ${state.requiredTicks} тиков`], ...powerRows(state.systems)
         ]));
         return;
     }
@@ -355,6 +428,7 @@ function renderState(state, scenario) {
         rows.push(["Разведдрон", state.droneLinked ? position(state.drone?.position) : "Вне связи"],
             ["Видимые препятствия", state.drone?.visibleWalls.length ?? "—"]);
         if (Number.isFinite(state.drone?.altitudeMeters)) rows.push(["Высота", `${state.drone.altitudeMeters.toFixed(1)} м`]);
+        rows.push(...powerRows(state.drone?.systems));
     }
     rows.push(["Куча в поле зрения", position(observed)], ["Передано центру", position(reported)],
         ["Текущий приказ", orderName(actor?.active)], ["В очереди", actor?.pending.length ?? "—"],
@@ -363,7 +437,7 @@ function renderState(state, scenario) {
 
     if (assembly) {
         const cargoRows = [
-            ["В захвате", state.heldPart ? `${partNames([state.heldPart])} · ${state.heldPart.massKg} кг` : "—"],
+            ["В захвате", state.heldPart ? partDetail(state.heldPart) : "—"],
             ["Кузов", `${state.cargoAreaM2.toFixed(2)} / ${state.cargoCapacityM2} м²`], ["Груз", partNames(state.cargo)],
             ["Масса в кузове", `${state.cargoMassKg.toFixed(1)} кг`],
             ["Буксир", `${state.wagons.length} шт. · ${state.towMassKg.toFixed(1)} кг`],
@@ -372,27 +446,36 @@ function renderState(state, scenario) {
             ["Склад", partNames(state.stock)], ["Не хватает", state.missing.map(part => PART_NAME[part] ?? part).join(", ") || "—"]
         ];
         details.append(text("h3", "Сборочный пункт"), stateRows(cargoRows));
+        if (state.scoutSystems) details.append(text("h3", "Разведдрон"), stateRows(powerRows(state.scoutSystems)));
         if (state.piles.length) {
             details.append(text("h3", "Видимые кучи"), stateRows(state.piles.map(pile => [
                 `Куча № ${pile.id} · ${pile.count} шт.`,
                 `${position(pile.position)} · радиус ${pile.radiusMeters.toFixed(2)} м${pile.inspectedTop
-                    ? ` · сверху ${partNames([pile.inspectedTop])}` : ""}`
+                    ? ` · сверху ${partDetail(pile.inspectedTop)}` : ""}`
             ])));
         }
         if (state.assembledDrone) {
             const drone = state.assembledDrone;
             const droneRows = [
                 ["Позиция", position(drone.position)], ["Масса", `${drone.build.massKg} кг`],
-                ["Подъёмная сила", `${drone.build.liftNewtons} Н`], ["Детали", partNames(drone.build.parts)]
+                ["Подъёмная сила", `${drone.build.liftNewtons} Н`]
             ];
             if (Number.isFinite(drone.altitudeMeters)) droneRows.push(["Высота", `${drone.altitudeMeters.toFixed(1)} м`]);
+            if (Number.isFinite(drone.build.mountAreaM2)) droneRows.push(
+                ["Площадь креплений", `${drone.build.usedMountAreaM2.toFixed(2)} / ${drone.build.mountAreaM2.toFixed(2)} м²`]
+            );
+            if (drone.systems) droneRows.push(...powerRows(drone.systems, drone.build.parts));
+            else droneRows.push(["Детали", partNames(drone.build.parts)]);
             details.append(text("h3", "Собранный дрон"), stateRows(droneRows));
         }
         if (state.range) {
             const { target, targetInSight, weapon } = state.range;
             const rows = [["Мишень", target ? position(target.position)
                 : targetInSight ? "В поле зрения разведдрона" : "Поиск"]];
-            if (target) rows.push(["Прочность", `${target.integrity} / ${target.maxIntegrity}`]);
+            if (target) {
+                rows.push(["Прочность", `${target.integrity} / ${target.maxIntegrity}`]);
+                if (target.parts) rows.push(["Детали мишени", partNames(target.parts)]);
+            }
             if (weapon) {
                 rows.push(["Боезапас", weapon.rounds], ["Дальность выстрела", `${weapon.rangeMeters} м`],
                     ["Текущая масса", `${weapon.droneMassKg.toFixed(1)} кг`]);
@@ -440,6 +523,8 @@ function updateControls() {
     unitLabel.hidden = !assembly;
     moveForm.hidden = commandRow.hidden = !showCommands || pursuit;
     pileControls.hidden = !showCommands || !piles.length;
+    assemblyParts.hidden = !manual || !assembly || !state?.stock?.length || !!state.assembledDrone;
+    if (!assemblyParts.hidden) updateStockChoices(state.stock);
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
     canvas.dataset.target = String(!!manual);
@@ -466,7 +551,8 @@ function updateControls() {
     missionGoal.textContent = state.phase === "FAILED" ? "Связь с главным центром потеряна."
         : pursuit ? (state.phase === "SUCCEEDED" ? "Цель догнали."
             : "Держитесь в 2 м от цели полсекунды. Управление стрелками или WASD, высота Q и E.")
-        : assembly ? GOAL[state.stage] ?? ""
+        : assembly ? ((GOAL[state.stage] ?? "") + (session?.scenario === "part-condition" && running
+            ? ` Для сборки нужны детали в состоянии от ${state.requiredPartCondition}%.` : ""))
         : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
             : "Найдите кучу и передайте её координаты главному центру.";
     updatePileChoices(piles);
@@ -638,6 +724,9 @@ async function poll(current) {
 }
 
 function beginSession(connection, auto = false) {
+    void showServerVersion();
+    stockChoices.replaceChildren();
+    delete stockChoices.dataset.signature;
     endPolling();
     session = { ...connection, controller: new AbortController(), demo: auto ? {} : null };
     moveForm.reset();
@@ -790,6 +879,10 @@ for (const button of orderButtons) {
         if (type === "TURN") {
             order.headingRadians = selectedHeading(session?.latest?.collector);
         }
+        if (type === "ASSEMBLE") {
+            const partIds = [...stockChoices.querySelectorAll("input:checked")].map(input => input.value);
+            if (partIds.length) order.partIds = partIds;
+        }
         void sendManual(order);
     });
 }
@@ -830,3 +923,6 @@ canvas.addEventListener("click", event => {
 new ResizeObserver(drawMap).observe(canvas);
 renderState(null);
 updateControls();
+form.elements.server.addEventListener("change", showServerVersion);
+void showClientVersion();
+void showServerVersion();

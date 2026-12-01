@@ -21,21 +21,21 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.9";
+    public static final String VERSION = "0.0.10";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final Set<String> LEGACY_MISSIONS = Set.of("recon", "assembly");
-    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink");
+    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink", "part-condition");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
 
     private record Asset(String contentType, byte[] data) {}
     private record Route(URI endpoint, URI legacy, String mission) {}
 
     private enum Operation {
-        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE");
+        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE"), VERSION_INFO("GET");
 
         private final String methods;
 
@@ -62,7 +62,8 @@ public class DemoClient {
             "/android-transport.js", asset("android-transport.js", "text/javascript; charset=utf-8"),
             "/speedlink.js", asset("speedlink.js", "text/javascript; charset=utf-8"),
             "/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8"),
-            "/styles.css", asset("styles.css", "text/css; charset=utf-8")
+            "/styles.css", asset("styles.css", "text/css; charset=utf-8"),
+            "/client-version", new Asset(JSON, ("{\"version\":\"" + VERSION + "\"}").getBytes(StandardCharsets.UTF_8))
         );
     }
 
@@ -94,6 +95,7 @@ public class DemoClient {
                 case "/state" -> Operation.STATE;
                 case "/missions" -> Operation.CREATE;
                 case "/orders" -> Operation.ORDERS;
+                case "/server-version" -> Operation.VERSION_INFO;
                 default -> null;
             };
             if (operation != null) {
@@ -122,12 +124,14 @@ public class DemoClient {
             return;
         }
         String origin = exchange.getRequestHeaders().getFirst("Origin");
-        if (origin == null ? operation != Operation.STATE : !origin.equalsIgnoreCase("http://" + host)) {
+        if (origin == null ? operation != Operation.STATE && operation != Operation.VERSION_INFO
+                : !origin.equalsIgnoreCase("http://" + host)) {
             error(exchange, 403, "ORIGIN_MISMATCH");
             return;
         }
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-        if (operation != Operation.CREATE && (authorization == null || !BEARER.matcher(authorization).matches())) {
+        boolean usesToken = operation == Operation.STATE || operation == Operation.ORDERS;
+        if (usesToken && (authorization == null || !BEARER.matcher(authorization).matches())) {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
         }
@@ -141,7 +145,7 @@ public class DemoClient {
         var request = HttpRequest.newBuilder(route.endpoint())
             .timeout(Duration.ofSeconds(5))
             .header("Accept", "application/json");
-        if (operation != Operation.CREATE) {
+        if (usesToken) {
             request.header("Authorization", authorization);
         }
         var body = HttpRequest.BodyPublishers.noBody();
@@ -204,17 +208,22 @@ public class DemoClient {
         String scenario = query.getOrDefault("mission", "");
         String id = query.getOrDefault("id", "");
         URI origin = URI.create(query.getOrDefault("server", ""));
-        boolean validFields = operation == Operation.CREATE ? query.size() == 2
-            : query.size() == 3 && UUID.fromString(id).toString().equalsIgnoreCase(id);
-        if (!validFields || !MISSIONS.contains(scenario)
+        boolean validFields = switch (operation) {
+            case VERSION_INFO -> query.size() == 1;
+            case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
+            case STATE, ORDERS -> query.size() == 3 && MISSIONS.contains(scenario)
+                && UUID.fromString(id).toString().equalsIgnoreCase(id);
+        };
+        if (!validFields
             || origin.getHost() == null || origin.getPort() == 0 || origin.getPort() > 65535 || origin.getUserInfo() != null
             || origin.getQuery() != null || origin.getFragment() != null
             || (!origin.getRawPath().isEmpty() && !origin.getRawPath().equals("/"))
             || !("http".equalsIgnoreCase(origin.getScheme()) || "https".equalsIgnoreCase(origin.getScheme()))) {
             throw new IllegalArgumentException();
         }
+        if (operation == Operation.VERSION_INFO) return new Route(origin.resolve("/api/v1/version"), null, null);
         String suffix = switch (operation) {
-            case CREATE -> "";
+            case CREATE, VERSION_INFO -> "";
             case STATE -> "/" + id;
             case ORDERS -> "/" + id + "/orders";
         };

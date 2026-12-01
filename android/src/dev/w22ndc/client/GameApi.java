@@ -43,9 +43,12 @@ final class GameApi {
             throws IOException {
         String path;
         byte[] data = null;
-        if ("/missions".equals(operation) && "POST".equals(method)) {
+        boolean versionRequest = "/server-version".equals(operation) && "GET".equals(method);
+        if (versionRequest) {
+            path = "/api/v1/version";
+        } else if ("/missions".equals(operation) && "POST".equals(method)) {
             if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)
-                && !"wave-speedlink".equals(mission)) {
+                && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission)) {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/api/v1/create_game";
@@ -80,7 +83,7 @@ final class GameApi {
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", "application/json");
-            if (!"/missions".equals(operation)) {
+            if (!versionRequest && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
             }
             if (data != null) {
