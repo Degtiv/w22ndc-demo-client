@@ -15,9 +15,9 @@ main { max-width: 1360px; margin: 0 auto; padding: 32px 28px 40px; }
 .page-header { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 24px; }
 .project { font-size: 12px; font-weight: 700; letter-spacing: .18em; color: var(--accent); }
 .versions { margin-top: 6px; color: var(--muted); font-size: 13px; }
-#stock-choices { display: grid; gap: 6px; margin: 8px 0; }
-#stock-choices label { display: flex; align-items: flex-start; gap: 8px; }
-#stock-choices input { width: auto; margin: 3px 0 0; }
+#stock-choices, #spare-choices { display: grid; gap: 6px; margin: 8px 0; }
+#stock-choices label, #spare-choices label { display: flex; align-items: flex-start; gap: 8px; }
+#stock-choices input, #spare-choices input { width: auto; margin: 3px 0 0; }
 h1 { margin: 5px 0 0; font-size: clamp(26px, 4vw, 38px); line-height: 1.15; }
 h2 { margin: 0; font-size: 16px; }
 h3 { margin: 17px 0 8px; font-size: 14px; }

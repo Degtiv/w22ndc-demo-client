@@ -240,3 +240,27 @@ export async function playMission(scenario, game) {
     await action("ASSEMBLE", {}, "ASSEMBLED");
     if (scenario === "training-range") await completeRange();
 }
+export async function playRecovery(game) {
+    async function command(order, expected) {
+        const result = await game.command(order);
+        if (result.outcome !== expected) throw new Error(order.type + " · " + result.outcome);
+    }
+
+    game.progress("Связной поднимается над препятствием");
+    const { relay, maxAltitudeMeters } = game.state();
+    await command({ type: "GO", unit: "RELAY",
+        target: { ...relay.position, z: Math.min(14, maxAltitudeMeters) } }, "ARRIVED");
+    const { recovered } = game.state();
+    if (!recovered) throw new Error("Локатор ещё не обнаружил повреждённый дрон");
+
+    game.progress("Сборщик доставляет запчасти");
+    const { x, y } = recovered.position;
+    const offset = game.state().repairRangeMeters / Math.sqrt(3);
+    await command({ type: "GO", unit: "COLLECTOR", target: { x: x - offset, y: y + offset } }, "ARRIVED");
+    if (!game.state().canRepair) throw new Error("Сборщик не смог приблизиться к месту ремонта");
+
+    game.progress("Сборщик заменяет гусеницу и аккумулятор");
+    await command({ type: "REPAIR", unit: "RECOVERED", partIds: game.state().spares.map(part => part.id) }, "REPAIRED");
+    game.progress("Восстановленный дрон возвращается к центру");
+    await command({ type: "GO", unit: "RECOVERED", target: game.state().recoveryPad }, "ARRIVED");
+}

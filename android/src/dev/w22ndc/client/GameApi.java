@@ -51,7 +51,8 @@ final class GameApi {
             path = "/api/v1/version";
         } else if ("/missions".equals(operation) && "POST".equals(method)) {
             if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)
-                && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission) && !cameraLesson) {
+                && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission)
+                && !"recovery".equals(mission) && !cameraLesson) {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/api/v1/create_game";

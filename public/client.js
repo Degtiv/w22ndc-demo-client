@@ -1,4 +1,4 @@
-import { playMission } from "./autoplay.js";
+import { playMission, playRecovery } from "./autoplay.js";
 import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
@@ -35,6 +35,9 @@ const pileControls = document.querySelector("#pile-controls");
 const sourcePile = document.querySelector("#source-pile");
 const assemblyParts = document.querySelector("#assembly-parts");
 const stockChoices = document.querySelector("#stock-choices");
+const recoveryControls = document.querySelector("#recovery-controls");
+const spareChoices = document.querySelector("#spare-choices");
+const repairButton = document.querySelector("#repair");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
 const orderFeedback = document.querySelector("#order-feedback");
 const speedlinkControls = document.querySelector("#speedlink-controls");
@@ -43,6 +46,7 @@ const startControl = document.querySelector("#speedlink-control");
 const startObserve = document.querySelector("#speedlink-observe");
 const closeLink = document.querySelector("#speedlink-close");
 const cameraPanel = new CameraPanel(gameRequest);
+const RECOVERY = "recovery";
 
 if (android) {
     document.documentElement.classList.add("android-client");
@@ -65,12 +69,13 @@ const PART_NAME = {
     HULL: "Корпус", FLIGHT_ENGINE: "Лётный двигатель", POWER_CELL: "Блок питания",
     PROCESSOR: "Процессор", LOCATOR: "Локатор", TRAINING_GUN: "Учебное орудие",
     AMMO_MAGAZINE: "Магазин с боезапасом", WAVESPEEDLINK_MODULE: "Модуль WaveSpeedlink", SCRAP: "Лом",
-    PHOTO_CAMERA: "Фотомодуль", VIDEO_CAMERA: "Видеомодуль"
+    PHOTO_CAMERA: "Фотомодуль", VIDEO_CAMERA: "Видеомодуль", BASIC_RADIO: "Базовый радиомодуль",
+    GROUND_ENGINE: "Наземный двигатель", LEFT_TRACK: "Левая гусеница", RIGHT_TRACK: "Правая гусеница"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
     ASSEMBLE: "Готово к сборке", SCOUT_TARGET: "Поиск мишени", DESTROY_TARGET: "Уничтожение мишени",
-    COMPLETE: "Выполнено"
+    SEARCH: "Поиск дрона", DELIVER: "Ремонт", RETURN: "Возвращение", COMPLETE: "Выполнено"
 };
 const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена" };
 const GOAL = {
@@ -80,6 +85,9 @@ const GOAL = {
     ASSEMBLE: "Детали на складе. Отправьте приказ на сборку.",
     SCOUT_TARGET: "Найдите мишень разведдроном и передайте её координаты.",
     DESTROY_TARGET: "Подведите боевой дрон на дистанцию выстрела по прямой видимости.",
+    SEARCH: "Поднимите Связного над препятствием, чтобы обнаружить пропавший дрон.",
+    DELIVER: "Подведите сборщика к дрону и замените повреждённые детали запчастями из кузова.",
+    RETURN: "Отправьте восстановленный дрон к площадке возле главного центра.",
     COMPLETE: "Миссия выполнена."
 };
 const MARKER = {
@@ -91,6 +99,8 @@ const MARKER = {
     target: { color: "#ff9b8c", name: "Мишень" },
     pursuer: { color: "#9fe1c6", name: "Преследователь" },
     relay: { color: "#9fe1c6", name: "Связной" },
+    recovered: { color: "#c6b6ff", name: "Восстанавливаемый дрон" },
+    pad: { color: "#81bbef", name: "Площадка возврата" },
     evader: { color: "#ff9b8c", name: "Цель погони" },
     pile: { color: "#edc983", name: "Видимая куча" },
     reported: { color: "#edc983", name: "Переданные координаты" },
@@ -148,6 +158,7 @@ function position(point) {
 function selectedFlyer(state) {
     if (session?.scenario === "recon") return state?.drone;
     if (session?.scenario === CAMERA_MISSION) return { position: state?.relay, altitudeMeters: state?.altitudeMeters };
+    if (session?.scenario === RECOVERY) return unit.value === "RELAY" ? state?.relay : null;
     if (unit.value === "COLLECTOR" || !state) return null;
     if (unit.value === "COMBAT") return state.assembledDrone;
     return { position: state.scout, altitudeMeters: state.scoutAltitudeMeters };
@@ -165,6 +176,13 @@ function selectedHeading(collector) {
 }
 
 function observation(state, scenario) {
+    if (scenario === RECOVERY) {
+        const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position],
+            ["collector", state.collector?.position], ["recovered", state.recovered?.position]]
+            .filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+        for (const drop of state.droppedParts) markers.push({ kind: "pile", ...drop.position, radius: drop.radiusMeters });
+        return { markers, walls: state.visibleWalls ?? [] };
+    }
     if (scenario === "wave-speedlink" || scenario === CAMERA_MISSION) {
         const camera = scenario === CAMERA_MISSION;
         const markers = [["center", state.center?.position], [camera ? "relay" : "pursuer", camera ? state.relay : state.pursuer],
@@ -349,7 +367,7 @@ function stateRows(rows) {
 function orderName(order) {
     if (!order) return "—";
     const command = order.command ?? order;
-    return `№ ${order.id} · ${command.type}`;
+    return `№ ${order.id} · ${command.type ?? (command.target ? "GO" : "REPAIR")}`;
 }
 
 function partNames(parts = []) {
@@ -380,20 +398,20 @@ function powerRows(systems, parts = systems?.parts) {
     return rows;
 }
 
-function updateStockChoices(stock) {
-    const signature = stock.map(part => `${part.id}:${part.condition}`).join(",");
-    if (signature === stockChoices.dataset.signature) return;
-    const selected = new Set([...stockChoices.querySelectorAll("input:checked")].map(input => input.value));
-    stockChoices.replaceChildren(...stock.map(part => {
+function updatePartChoices(container, parts, defaultChecked = false) {
+    const signature = parts.map(part => `${part.id}:${part.condition}`).join(",");
+    if (signature === container.dataset.signature) return;
+    const previous = new Map([...container.querySelectorAll("input")].map(input => [input.value, input.checked]));
+    container.replaceChildren(...parts.map(part => {
         const label = document.createElement("label");
         const input = document.createElement("input");
         input.type = "checkbox";
         input.value = part.id;
-        input.checked = selected.has(part.id);
+        input.checked = previous.get(part.id) ?? defaultChecked;
         label.append(input, document.createTextNode(`${part.id} · ${partDetail(part)}`));
         return label;
     }));
-    stockChoices.dataset.signature = signature;
+    container.dataset.signature = signature;
 }
 
 function renderState(state, scenario) {
@@ -404,6 +422,32 @@ function renderState(state, scenario) {
     rawState.textContent = state ? JSON.stringify(state, null, 2) : "";
     if (!state) {
         details.replaceChildren(text("p", "Состояние появится после подключения.", "notice"));
+        return;
+    }
+
+    if (scenario === RECOVERY) {
+        const groundRows = ground => ground ? [
+            ["Координаты", position(ground.position)],
+            ["Масса", `${ground.systems.massKg.toFixed(1)} кг`],
+            ["Масса груза", `${ground.systems.cargoMassKg.toFixed(1)} кг`],
+            ["Заряд", `${ground.systems.chargeWh.toFixed(1)} / ${ground.systems.capacityWh.toFixed(1)} Вт·ч`],
+            ["Предельная скорость", `${ground.systems.maxSpeedMps.toFixed(1)} м/с`],
+            ["Готовность к движению", ground.systems.mobile ? "Готов" : "Обездвижен"],
+            ["Детали", partNames(ground.systems.parts)]
+        ] : [["Координаты", "—"]];
+        details.replaceChildren(stateRows([
+            ["Миссия", PHASE_NAME[state.phase]], ["Тик", state.tick], ["Этап", STAGE_NAME[state.stage]],
+            ["Связной", position(state.relay?.position)], ["Площадка возврата", position(state.recoveryPad)],
+            ["Высота", state.relay ? `${state.relay.altitudeMeters.toFixed(1)} м` : "—"],
+            ["Базовое радио", state.relay?.radioLinked ? "На связи" : "Вне связи"],
+            ["WaveSpeedlink", state.relay?.speedlinkLinked ? "На связи" : "Вне связи"],
+            ["Ремонт", state.canRepair ? "Сборщик на месте" : "—"],
+            ["Текущий приказ", orderName(state.active)], ["В очереди", state.pending.length],
+            ["Последний результат", state.lastOutcome ? `№ ${state.lastOutcome.orderId} · ${state.lastOutcome.outcome}` : "—"],
+            ["Снятые детали на земле", partNames(state.droppedParts.flatMap(drop => drop.parts))]
+        ]));
+        details.append(text("h3", "Сборщик"), stateRows(groundRows(state.collector)));
+        if (state.recovered) details.append(text("h3", "Восстанавливаемый дрон"), stateRows(groundRows(state.recovered)));
         return;
     }
 
@@ -523,42 +567,56 @@ function updateControls() {
     const state = session?.latest;
     const pursuit = session?.scenario === "wave-speedlink";
     const camera = session?.scenario === CAMERA_MISSION;
-    const assembly = !!session && session.scenario !== "recon" && !pursuit && !camera;
+    const recovery = session?.scenario === RECOVERY;
+    const assembly = !!session && session.scenario !== "recon" && !pursuit && !camera && !recovery;
     const range = session?.scenario === "training-range";
-    const actor = assembly || camera ? state : state?.drone;
+    const actor = assembly || camera || recovery ? state : state?.drone;
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo;
-    const piloting = camera && session.speedlink?.control;
-    const manual = showCommands && !session.sending && (assembly || state.droneLinked || camera && state.relay) && !pursuit && !piloting;
+    const piloting = (camera || recovery) && session.speedlink?.control;
+    const optionEnabled = {
+        SCOUT: assembly, COLLECTOR: (assembly || recovery) && !!state?.collector,
+        COMBAT: range && !!state?.assembledDrone, RELAY: recovery && !piloting && !!state?.relay?.radioLinked,
+        RECOVERED: recovery && state?.stage === "RETURN"
+    };
+    for (const option of unit.options) {
+        option.hidden = option.value === "SCOUT" ? !assembly : option.value === "COLLECTOR" ? !assembly && !recovery
+            : option.value === "COMBAT" ? !range : !recovery;
+        option.disabled = !optionEnabled[option.value];
+    }
+    if (state && !optionEnabled[unit.value]) unit.value = recovery && optionEnabled.RELAY ? "RELAY" : recovery ? "COLLECTOR" : "SCOUT";
+    const canSend = showCommands && !session.sending;
+    const manual = canSend && (assembly || state.droneLinked || camera && !piloting && state.relay && state.radioLinked !== false
+        || recovery && optionEnabled[unit.value]) && !pursuit;
     const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
     stopDemoButton.hidden = !session?.demo;
-    unitLabel.hidden = !assembly;
-    moveForm.hidden = !showCommands || pursuit || piloting;
+    unitLabel.hidden = !assembly && !recovery;
+    moveForm.hidden = !showCommands || pursuit || camera && piloting;
     commandRow.hidden = moveForm.hidden;
     pileControls.hidden = !showCommands || !piles.length;
     assemblyParts.hidden = !manual || !assembly || !state?.stock?.length || !!state.assembledDrone;
-    if (!assemblyParts.hidden) updateStockChoices(state.stock);
+    if (!assemblyParts.hidden) updatePartChoices(stockChoices, state.stock);
+    recoveryControls.hidden = !showCommands || !recovery || !state?.spares?.length || !state.recovered;
+    if (!recoveryControls.hidden) updatePartChoices(spareChoices, state.spares, true);
+    repairButton.disabled = !canSend || !state?.canRepair || !spareChoices.querySelector("input:checked");
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
     canvas.dataset.target = String(!!manual);
-    unit.options[1].disabled = !state?.collector;
-    unit.options[2].hidden = !range;
-    unit.options[2].disabled = !range || !state?.assembledDrone;
-    if (unit.value === "COLLECTOR" && unit.options[1].disabled
-        || unit.value === "COMBAT" && unit.options[2].disabled) unit.value = "SCOUT";
     for (const element of moveForm.elements) element.disabled = !manual;
+    unit.disabled = !canSend;
     const flyer = selectedFlyer(state);
-    const altitudeLimit = assembly || camera ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
+    const altitudeLimit = assembly || camera || recovery ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
     const canFly = validPoint(flyer?.position) && Number.isFinite(flyer.altitudeMeters) && Number.isFinite(altitudeLimit);
     altitudeLabel.hidden = altitudeButton.hidden = !canFly;
     targetZ.disabled = !manual || !canFly;
     if (canFly) targetZ.max = altitudeLimit;
     altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
-    cancelButton.disabled = !manual || !(actor?.active || actor?.pending.length);
-    speedlinkControls.hidden = !pursuit && !camera || !running;
+    cancelButton.disabled = !(recovery ? canSend : manual) || !(actor?.active || actor?.pending.length);
+    speedlinkControls.hidden = !pursuit && !camera && !recovery || !running;
     speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
-    startControl.disabled = startObserve.disabled = !!(session?.demo || session?.speedlinkOpening);
+    startControl.disabled = startObserve.disabled = !!(session?.demo || session?.speedlinkOpening
+        || recovery && !state?.relay?.speedlinkLinked || camera && state?.speedlinkLinked === false);
     closeLink.disabled = !session?.speedlink;
     cameraPanel.sync(session, state);
     if (!state) return;
@@ -568,6 +626,7 @@ function updateControls() {
             : "Держитесь в 2 м от цели полсекунды. Управление стрелками или WASD, высота Q и E.")
         : camera ? state.phase === "SUCCEEDED" ? "Снимок и трансляция цели приняты."
             : "Поднимите Связного над стеной. Наведите камеру на оранжевую цель, сделайте снимок и держите её в эфире 5 секунд."
+        : recovery ? GOAL[state.stage]
         : assembly ? ((GOAL[state.stage] ?? "") + (session?.scenario === "part-condition" && running
             ? ` Для сборки нужны детали в состоянии от ${state.requiredPartCondition}%.` : ""))
         : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
@@ -593,7 +652,7 @@ function updateControls() {
         HITCH: held
     };
     for (const button of orderButtons) {
-        button.hidden = camera || button.hasAttribute("data-assembly") && !assembly
+        button.hidden = camera || recovery || button.hasAttribute("data-assembly") && !assembly
             || button.hasAttribute("data-range") && !range;
         button.disabled = !manual || !eligible[button.dataset.order];
     }
@@ -656,12 +715,17 @@ async function openSpeedlink(current, control) {
     try {
         await releaseSpeedlink(current);
         if (session !== current || current.latest?.phase !== "RUNNING") return;
-        const unit = current.latest.units.find(unit => unit.abilities.includes("WAVESPEEDLINK"));
-        if (!unit) throw new Error("У игрока нет дрона с WaveSpeedlink");
-        channel = new Speedlink(current, unit.id, control, !!current.demo, {
+        const id = current.scenario === RECOVERY ? "relay"
+            : current.latest.units.find(unit => unit.abilities.includes("WAVESPEEDLINK"))?.id;
+        if (!id) throw new Error("У игрока нет дрона с WaveSpeedlink");
+        channel = new Speedlink(current, id, control, !!current.demo, {
             frame(data) {
                 if (session !== current || current.speedlink !== channel || !current.latest) return;
-                current.live = current.scenario === CAMERA_MISSION ? { ...data, relay: data.pursuer } : data;
+                current.live = current.scenario === RECOVERY
+                    ? data.pursuer && current.latest.relay ? {
+                        relay: { ...current.latest.relay, position: data.pursuer, altitudeMeters: data.altitudeMeters }
+                    } : null
+                    : current.scenario === CAMERA_MISSION ? { ...data, relay: data.pursuer } : data;
                 renderState({ ...current.latest, ...current.live }, current.scenario);
             },
             ready() {
@@ -714,6 +778,7 @@ async function poll(current) {
             form.elements.mission.value = current.scenario;
         }
         if (current.scenario !== "recon" && current.scenario !== "wave-speedlink" && current.scenario !== CAMERA_MISSION
+            && current.scenario !== RECOVERY
             && !Object.hasOwn(state, "heldPart")) {
             endPolling();
             showSnapshot(current, null);
@@ -745,9 +810,12 @@ function beginSession(connection, auto = false) {
     void showServerVersion();
     stockChoices.replaceChildren();
     delete stockChoices.dataset.signature;
+    spareChoices.replaceChildren();
+    delete spareChoices.dataset.signature;
     endPolling();
     session = { ...connection, controller: new AbortController(), demo: auto ? {} : null };
     moveForm.reset();
+    unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     feedback("");
     showSnapshot(session, null);
     status("Подключение…");
@@ -842,6 +910,7 @@ async function runDemo(current, demo) {
             progress(message) { if (active()) feedback(message); }
         };
         if (current.scenario === CAMERA_MISSION) await playCameraMission(game, cameraPanel);
+        else if (current.scenario === RECOVERY) await playRecovery(game);
         else await playMission(current.scenario, game);
         if (active()) feedback("Автопрохождение завершено");
     } catch (error) {
@@ -888,6 +957,12 @@ altitudeButton.addEventListener("click", () => {
     if (!altitudeButton.disabled && validPoint(current)) {
         void sendManual(goOrder({ x: current.x, y: current.y, z: targetZ.valueAsNumber }));
     }
+});
+
+spareChoices.addEventListener("change", updateControls);
+repairButton.addEventListener("click", () => {
+    const partIds = [...spareChoices.querySelectorAll("input:checked")].map(input => input.value);
+    if (partIds.length) void sendManual({ type: "REPAIR", unit: "RECOVERED", partIds });
 });
 
 for (const button of orderButtons) {

@@ -36,7 +36,7 @@ export class CameraPanel {
         this.connection = connection;
         this.state = state;
         if (this.lastAim && Number.isSafeInteger(state?.tick) && state.tick > this.lastAim.tick + 1) this.lastAim = null;
-        if (!state?.relay || state.phase !== "RUNNING") this.stop();
+        if (!state?.relay || state.speedlinkLinked === false || state.phase !== "RUNNING") this.stop();
         this.render();
     }
 
@@ -54,9 +54,11 @@ export class CameraPanel {
             "Фото " + camera.photoCondition + "% · видео " + camera.videoCondition + "% · до " + camera.videoFps + " кадр/с"
         ].join(" · ");
         const running = this.state.phase === "RUNNING" && !!this.state.relay && !this.connection.demo;
-        this.aimButtons.forEach(button => { button.disabled = !running || this.aimBusy || !camera.photoCondition && !camera.videoCondition; });
-        this.captureButton.disabled = !running || this.photoBusy || !camera.photoCondition;
-        this.broadcastButton.disabled = !running || !this.socket && !camera.videoFps;
+        const radio = running && this.state.radioLinked !== false;
+        const wave = running && this.state.speedlinkLinked !== false;
+        this.aimButtons.forEach(button => { button.disabled = !radio || this.aimBusy || !camera.photoCondition && !camera.videoCondition; });
+        this.captureButton.disabled = !radio || this.photoBusy || !camera.photoCondition;
+        this.broadcastButton.disabled = !wave || !this.socket && !camera.videoFps;
         this.broadcastButton.textContent = this.socket ? "Остановить трансляцию" : "Начать трансляцию";
     }
 

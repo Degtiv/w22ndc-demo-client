@@ -30,6 +30,7 @@
                 <option value="wave-speedlink">WaveSpeedlink · погоня</option>
                 <option value="part-condition">Состояние деталей</option>
                 <option value="camera-training">Связной · камеры</option>
+                <option value="recovery">Восстановление</option>
             </select>
         </label>
         <label class="join-control">ID игры
@@ -60,6 +61,8 @@
                         <option value="SCOUT">Разведдрон</option>
                         <option value="COLLECTOR">Сборщик</option>
                         <option value="COMBAT">Боевой дрон</option>
+                        <option value="RELAY">Связной</option>
+                        <option value="RECOVERED">Восстанавливаемый дрон</option>
                     </select>
                 </label>
                 <label>X, м<input id="target-x" type="number" step="any" required></label>
@@ -92,6 +95,11 @@
                 <summary>Выбрать детали для сборки</summary>
                 <div id="stock-choices"></div>
             </details>
+            <section id="recovery-controls" hidden aria-labelledby="recovery-parts-title">
+                <h3 id="recovery-parts-title">Запчасти в кузове</h3>
+                <div id="spare-choices"></div>
+                <button id="repair" type="button">Заменить выбранные детали</button>
+            </section>
             <div id="speedlink-controls" hidden class="speedlink-controls">
                 <div class="command-row">
                     <button id="speedlink-control" type="button" class="primary">Управлять дроном</button>

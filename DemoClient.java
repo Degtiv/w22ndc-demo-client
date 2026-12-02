@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.11";
+    public static final String VERSION = "0.0.12";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -29,7 +29,8 @@ public class DemoClient {
         "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final Set<String> LEGACY_MISSIONS = Set.of("recon", "assembly");
     private static final String CAMERA_MISSION = "camera-training";
-    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink", "part-condition", CAMERA_MISSION);
+    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
+        "part-condition", CAMERA_MISSION, "recovery");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
 
     private record Asset(String contentType, byte[] data) {}
