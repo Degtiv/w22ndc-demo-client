@@ -72,7 +72,6 @@
                 <button id="change-altitude" type="button" hidden>Только высота</button>
             </form>
             <div id="command-row" class="command-row">
-                <button type="button" data-order="REPORT">Передать координаты</button>
                 <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
                 <button type="button" data-order="TURN" data-assembly>Развернуть к X/Y</button>
                 <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
@@ -81,9 +80,8 @@
                 <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
                 <button type="button" data-order="DETACH" data-assembly>Отцепить последний вагон</button>
                 <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
-                <button type="button" data-order="REPORT_TARGET" data-range>Передать координаты мишени</button>
                 <button type="button" data-order="FIRE" data-range>Выстрелить</button>
-                <button id="cancel-orders" type="button">Очистить очередь</button>
+                <button id="cancel-orders" type="button">Отменить приказы дрона</button>
             </div>
             <div id="pile-controls" hidden class="pile-controls">
                 <label>Куча<select id="source-pile"></select></label>
@@ -115,6 +113,11 @@
                     <button type="button" data-vector="0 0 -100">Спуск</button>
                 </div>
             </div>
+            <div class="command-row"><button type="button" id="scan-locator" hidden>Сканировать локатором</button></div>
+            <details id="locator-result" hidden>
+                <summary id="locator-summary"></summary>
+                <div id="locator-objects"></div>
+            </details>
             <p id="order-feedback" role="status" class="notice"></p>
         </div>
     </section>

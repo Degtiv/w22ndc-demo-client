@@ -21,23 +21,24 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.12";
+    public static final String VERSION = "0.0.13";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-    private static final Set<String> LEGACY_MISSIONS = Set.of("recon", "assembly");
     private static final String CAMERA_MISSION = "camera-training";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
         "part-condition", CAMERA_MISSION, "recovery");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
+    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan)/([a-z][a-z0-9-]{0,63})");
 
     private record Asset(String contentType, byte[] data) {}
-    private record Route(URI endpoint, URI legacy, String mission) {}
+    private record Route(URI endpoint, String mission) {}
 
     private enum Operation {
-        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE"), VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
+        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"),
+        VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
         private final String methods;
 
@@ -94,17 +95,19 @@ public class DemoClient {
                 return;
             }
             String path = exchange.getRequestURI().getPath();
+            var unitPath = UNIT_PATH.matcher(path);
             Operation operation = switch (path) {
                 case "/state" -> Operation.STATE;
                 case "/missions" -> Operation.CREATE;
-                case "/orders" -> Operation.ORDERS;
+                case "/workshop-actions" -> Operation.WORKSHOP;
                 case "/server-version" -> Operation.VERSION_INFO;
                 case "/camera-aim" -> Operation.AIM;
                 case "/camera-photo" -> Operation.PHOTO;
-                default -> null;
+                default -> unitPath.matches() ? unitPath.group(1).equals("orders") ? Operation.ORDERS : Operation.SCAN : null;
             };
             if (operation != null) {
-                forwardGameRequest(exchange, host, operation);
+                forwardGameRequest(exchange, host, operation, operation == Operation.ORDERS || operation == Operation.SCAN
+                    ? unitPath.group(2) : null);
                 return;
             }
             if (!exchange.getRequestMethod().equals("GET")) {
@@ -121,7 +124,7 @@ public class DemoClient {
         }
     }
 
-    private void forwardGameRequest(HttpExchange exchange, String host, Operation operation) throws IOException {
+    private void forwardGameRequest(HttpExchange exchange, String host, Operation operation, String unitId) throws IOException {
         String method = exchange.getRequestMethod();
         if (!operation.accepts(method)) {
             exchange.getResponseHeaders().set("Allow", operation.methods);
@@ -142,7 +145,7 @@ public class DemoClient {
         }
         Route route;
         try {
-            route = playerRoute(exchange.getRequestURI().getRawQuery(), operation);
+            route = playerRoute(exchange.getRequestURI().getRawQuery(), operation, unitId);
         } catch (IllegalArgumentException exception) {
             error(exchange, 400, "INVALID_CONNECTION");
             return;
@@ -158,7 +161,7 @@ public class DemoClient {
             body = HttpRequest.BodyPublishers.ofString("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\""
                 + route.mission() + "\"}}");
             request.header("Content-Type", JSON);
-        } else if (operation == Operation.AIM || operation == Operation.ORDERS && method.equals("POST")) {
+        } else if (operation == Operation.AIM || operation == Operation.WORKSHOP || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
                 error(exchange, 415, "JSON_REQUIRED");
@@ -175,11 +178,6 @@ public class DemoClient {
         HttpResponse<byte[]> response;
         try {
             response = http.send(request.method(method, body).build(), HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() == 404 && route.legacy() != null) {
-                var legacyBody = operation == Operation.CREATE ? HttpRequest.BodyPublishers.noBody() : body;
-                response = http.send(request.uri(route.legacy()).method(method, legacyBody).build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
-            }
         } catch (HttpTimeoutException exception) {
             error(exchange, 504, "GAME_SERVER_TIMEOUT");
             return;
@@ -207,7 +205,7 @@ public class DemoClient {
         }
     }
 
-    private static Route playerRoute(String rawQuery, Operation operation) {
+    private static Route playerRoute(String rawQuery, Operation operation, String unitId) {
         Map<String, String> query = new HashMap<>();
         for (String field : (rawQuery == null ? "" : rawQuery).split("&")) {
             String[] pair = field.split("=", 2);
@@ -221,7 +219,7 @@ public class DemoClient {
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
-            case STATE, ORDERS -> query.size() == 3 && MISSIONS.contains(scenario)
+            case STATE, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
@@ -232,17 +230,18 @@ public class DemoClient {
             || !("http".equalsIgnoreCase(origin.getScheme()) || "https".equalsIgnoreCase(origin.getScheme()))) {
             throw new IllegalArgumentException();
         }
-        if (operation == Operation.VERSION_INFO) return new Route(origin.resolve("/api/v1/version"), null, null);
+        if (operation == Operation.VERSION_INFO) return new Route(origin.resolve("/api/v1/version"), null);
         String suffix = switch (operation) {
             case CREATE, VERSION_INFO -> "";
             case STATE -> "/" + id;
-            case ORDERS -> "/" + id + "/orders";
+            case ORDERS -> "/" + id + "/units/" + unitId + "/orders";
+            case SCAN -> "/" + id + "/units/" + unitId + "/locator/scan";
+            case WORKSHOP -> "/" + id + "/workshop/actions";
             case AIM -> "/" + id + "/camera/aim";
             case PHOTO -> "/" + id + "/camera/photo";
         };
         URI endpoint = origin.resolve(operation == Operation.CREATE ? "/api/v1/create_game" : "/api/v1/games" + suffix);
-        URI legacy = LEGACY_MISSIONS.contains(scenario) ? origin.resolve("/api/v1/" + scenario + suffix) : null;
-        return new Route(endpoint, legacy, scenario);
+        return new Route(endpoint, scenario);
     }
 
     private static Asset asset(String name, String contentType) throws IOException {

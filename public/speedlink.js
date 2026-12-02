@@ -1,7 +1,7 @@
 import { decodeCbor, encodeCbor } from "./speedlink-codec.js";
 
-const CBOR = "w22ndc.v1.cbor";
-const TEXT = "w22ndc.v1.text";
+const CBOR = "w22ndc.v2.cbor";
+const TEXT = "w22ndc.v2.text";
 const PHASES = { 1: "RUNNING", 2: "SUCCEEDED", 3: "FAILED" };
 const ERRORS = {
     1: "Токен WaveSpeedlink отклонён", 2: "Дрон вне зоны связи",

@@ -40,6 +40,10 @@ const spareChoices = document.querySelector("#spare-choices");
 const repairButton = document.querySelector("#repair");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
 const orderFeedback = document.querySelector("#order-feedback");
+const scanButton = document.querySelector("#scan-locator");
+const scanPanel = document.querySelector("#locator-result");
+const scanSummary = document.querySelector("#locator-summary");
+const scanObjects = document.querySelector("#locator-objects");
 const speedlinkControls = document.querySelector("#speedlink-controls");
 const speedlinkInputs = document.querySelector("#speedlink-inputs");
 const startControl = document.querySelector("#speedlink-control");
@@ -79,11 +83,11 @@ const STAGE_NAME = {
 };
 const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена" };
 const GOAL = {
-    FIND_PILE: "Найдите кучу разведдроном и передайте её координаты.",
+    FIND_PILE: "Найдите кучу разведдроном и выполните сканирование локатором.",
     ORDER_COLLECTOR: "Вызовите сборщика на площадку у базы.",
     RECOVER_PARTS: "Подведите сборщика к куче, разверните его и доставьте нужные детали на склад.",
     ASSEMBLE: "Детали на складе. Отправьте приказ на сборку.",
-    SCOUT_TARGET: "Найдите мишень разведдроном и передайте её координаты.",
+    SCOUT_TARGET: "Найдите мишень разведдроном и выполните сканирование локатором.",
     DESTROY_TARGET: "Подведите боевой дрон на дистанцию выстрела по прямой видимости.",
     SEARCH: "Поднимите Связного над препятствием, чтобы обнаружить пропавший дрон.",
     DELIVER: "Подведите сборщика к дрону и замените повреждённые детали запчастями из кузова.",
@@ -165,8 +169,46 @@ function selectedFlyer(state) {
 }
 
 function goOrder(target) {
-    return session?.scenario === "recon" || session?.scenario === CAMERA_MISSION
-        ? { type: "GO", target } : { type: "GO", unit: unit.value, target };
+    return { type: "GO", unitId: selectedUnitId(session), target };
+}
+
+function selectedUnitId(current) {
+    if (current?.scenario === "recon") return "scout";
+    if (current?.scenario === CAMERA_MISSION) return "relay";
+    return unit.value.toLowerCase();
+}
+
+function commandRequest(current, order) {
+    if (!order) return gameRequest("/orders/" + selectedUnitId(current), current, "DELETE");
+    const { unitId, ...body } = order;
+    const path = body.type === "ASSEMBLE" || body.type === "DEPLOY_COLLECTOR" ? "/workshop-actions"
+        : "/orders/" + (unitId ?? (body.type === "FIRE" ? "combat" : "collector"));
+    return gameRequest(path, current, "POST", body);
+}
+
+const DETECTION_NAME = {
+    WALL: "Препятствие", PILE: "Куча", DRONE: "Дрон", TARGET: "Цель",
+    CENTER: "Главный центр", WORKSHOP: "Сборочный пункт", TRAILER: "Вагон"
+};
+
+function locatorUnit(current) {
+    return current?.units?.find(drone => drone.present && drone.locator && drone.id === selectedUnitId(current))
+        ?? current?.units?.find(drone => drone.present && drone.locator);
+}
+
+async function scanLocator(current, unitId) {
+    const scan = await gameRequest("/locator-scan/" + unitId, current, "POST");
+    if (session === current) {
+        scanPanel.hidden = false;
+        scanSummary.textContent = `Снимок локатора · ${scan.objects.length} объектов · тик ${scan.tick}`;
+        scanObjects.replaceChildren(stateRows(scan.objects.map(item => [
+            `${DETECTION_NAME[item.kind] ?? item.kind} · ${item.id}`,
+            position(item.position) + (item.altitudeMeters ? ` · высота ${item.altitudeMeters.toFixed(1)} м` : "")
+        ])));
+        const payload = await gameRequest("/state", current);
+        if (session === current && payload.state.tick >= (current.latest?.tick ?? 0)) showSnapshot(current, payload.state);
+    }
+    return scan;
 }
 
 function selectedHeading(collector) {
@@ -586,6 +628,9 @@ function updateControls() {
     }
     if (state && !optionEnabled[unit.value]) unit.value = recovery && optionEnabled.RELAY ? "RELAY" : recovery ? "COLLECTOR" : "SCOUT";
     const canSend = showCommands && !session.sending;
+    const detector = locatorUnit(session);
+    scanButton.hidden = !showCommands || !detector;
+    scanButton.disabled = !canSend || !!session?.scanning;
     const manual = canSend && (assembly || state.droneLinked || camera && !piloting && state.relay && state.radioLinked !== false
         || recovery && optionEnabled[unit.value]) && !pursuit;
     const piles = assembly ? state?.piles ?? [] : [];
@@ -629,15 +674,13 @@ function updateControls() {
         : recovery ? GOAL[state.stage]
         : assembly ? ((GOAL[state.stage] ?? "") + (session?.scenario === "part-condition" && running
             ? ` Для сборки нужны детали в состоянии от ${state.requiredPartCondition}%.` : ""))
-        : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
-            : "Найдите кучу и передайте её координаты главному центру.";
+        : state.phase === "SUCCEEDED" ? "Куча обнаружена сканированием."
+            : "Подлетите ближе к куче и получите снимок локатора.";
     updatePileChoices(piles);
     sourcePile.disabled = !manual;
     const selected = piles.find(pile => String(pile.id) === sourcePile.value);
     const held = state.heldPart;
     const eligible = {
-        REPORT: assembly ? state.visiblePile : state.drone?.visibleParts,
-        REPORT_TARGET: state.range?.targetInSight && !state.range.target,
         FIRE: state.range?.weapon?.rounds && state.range.target?.integrity,
         DEPLOY_COLLECTOR: !state.collector,
         TURN: selectedHeading(state.collector) !== null,
@@ -766,25 +809,22 @@ async function poll(current) {
     try {
         const payload = await gameRequest("/state", current);
         if (session !== current) return;
-        const state = payload?.mode === "campaign" ? payload.state : payload;
+        const state = payload?.mode === "campaign" ? payload.state : null;
         if (!state || !Object.hasOwn(PHASE_NAME, state.phase) || !Number.isSafeInteger(state.tick)) {
             endPolling();
             showSnapshot(current, null);
             status("По этому адресу получен ответ другого API", "error");
             return;
         }
-        if (payload?.mode === "campaign") {
-            current.scenario = payload.campaign.mission;
-            form.elements.mission.value = current.scenario;
-        }
-        if (current.scenario !== "recon" && current.scenario !== "wave-speedlink" && current.scenario !== CAMERA_MISSION
-            && current.scenario !== RECOVERY
-            && !Object.hasOwn(state, "heldPart")) {
+        if (!Array.isArray(payload.units)) {
             endPolling();
             showSnapshot(current, null);
-            status("Для миссии «Сбор запчастей» нужен сервер версии 0.0.7 или новее", "error");
+            status("Для управления дронами нужен игровой сервер версии 0.0.15", "error");
             return;
         }
+        current.scenario = payload.campaign.mission;
+        current.units = payload.units;
+        form.elements.mission.value = current.scenario;
         showSnapshot(current, state);
         status(state.phase === "RUNNING" ? "Подключено" : "Миссия завершена", "live");
         if (state.phase !== "RUNNING") return;
@@ -812,6 +852,8 @@ function beginSession(connection, auto = false) {
     delete stockChoices.dataset.signature;
     spareChoices.replaceChildren();
     delete spareChoices.dataset.signature;
+    scanPanel.hidden = true;
+    scanPanel.open = false;
     endPolling();
     session = { ...connection, controller: new AbortController(), demo: auto ? {} : null };
     moveForm.reset();
@@ -835,7 +877,7 @@ async function createMission(auto) {
     try {
         const mission = await gameRequest("/missions", request, "POST");
         if (creation !== request) return;
-        const id = mission?.gameId ?? mission?.missionId;
+        const id = mission?.gameId;
         if (typeof id !== "string" || typeof mission?.token !== "string") {
             throw new Error("Сервер не вернул данные новой миссии");
         }
@@ -864,7 +906,7 @@ async function sendManual(order) {
     current.sending = true;
     updateControls();
     try {
-        const receipt = await gameRequest("/orders", current, order ? "POST" : "DELETE", order);
+        const receipt = await commandRequest(current, order);
         if (session !== current) return;
         if (order?.target?.z !== undefined) targetZ.value = "";
         feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
@@ -894,7 +936,7 @@ async function runDemo(current, demo) {
             },
             async command(order) {
                 checkActive();
-                const { orderId } = await gameRequest("/orders", current, "POST", order);
+                const { orderId } = await commandRequest(current, order);
                 const deadline = Date.now() + 30000;
                 while (Date.now() < deadline) {
                     checkActive();
@@ -907,7 +949,8 @@ async function runDemo(current, demo) {
                 }
                 throw new Error("Время ожидания результата приказа истекло");
             },
-            progress(message) { if (active()) feedback(message); }
+            progress(message) { if (active()) feedback(message); },
+            scan(unitId) { checkActive(); return scanLocator(current, unitId); }
         };
         if (current.scenario === CAMERA_MISSION) await playCameraMission(game, cameraPanel);
         else if (current.scenario === RECOVERY) await playRecovery(game);
@@ -962,7 +1005,7 @@ altitudeButton.addEventListener("click", () => {
 spareChoices.addEventListener("change", updateControls);
 repairButton.addEventListener("click", () => {
     const partIds = [...spareChoices.querySelectorAll("input:checked")].map(input => input.value);
-    if (partIds.length) void sendManual({ type: "REPAIR", unit: "RECOVERED", partIds });
+    if (partIds.length) void sendManual({ type: "REPAIR", unitId: "collector", targetUnitId: "recovered", partIds });
 });
 
 for (const button of orderButtons) {
@@ -982,6 +1025,23 @@ for (const button of orderButtons) {
         void sendManual(order);
     });
 }
+
+scanButton.addEventListener("click", async () => {
+    const current = session;
+    const detector = locatorUnit(current);
+    if (!current || !detector || scanButton.disabled) return;
+    current.scanning = true;
+    updateControls();
+    try {
+        await scanLocator(current, detector.id);
+        if (session === current) scanPanel.open = true;
+    } catch (error) {
+        if (session === current) feedback(error.message, "error");
+    } finally {
+        current.scanning = false;
+        if (session === current) updateControls();
+    }
+});
 
 sourcePile.addEventListener("change", updateControls);
 targetX.addEventListener("input", updateControls);

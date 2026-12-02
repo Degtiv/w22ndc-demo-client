@@ -16,6 +16,8 @@ final class GameApi {
     private static final int MAX_ORDER_BYTES = 8192;
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~+/=-]{1,512}");
+    private static final Pattern UNIT_ORDERS = Pattern.compile("/orders/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern LOCATOR_SCAN = Pattern.compile("/locator-scan/([a-z][a-z0-9-]{0,63})");
 
     static final class Reply {
         final int status;
@@ -47,6 +49,11 @@ final class GameApi {
         boolean cameraLesson = "camera-training".equals(mission);
         boolean photo = cameraLesson && "/camera-photo".equals(operation) && "POST".equals(method);
         boolean aim = cameraLesson && "/camera-aim".equals(operation) && "POST".equals(method);
+        boolean workshop = "/workshop-actions".equals(operation) && "POST".equals(method);
+        var unitOrders = UNIT_ORDERS.matcher(operation);
+        boolean orders = unitOrders.matches() && ("POST".equals(method) || "DELETE".equals(method));
+        var locator = LOCATOR_SCAN.matcher(operation);
+        boolean scan = locator.matches() && "POST".equals(method);
         if (versionRequest) {
             path = "/api/v1/version";
         } else if ("/missions".equals(operation) && "POST".equals(method)) {
@@ -66,8 +73,10 @@ final class GameApi {
             path = "/api/v1/games/" + id;
             if (photo) {
                 path += "/camera/photo";
-            } else if (aim || "/orders".equals(operation) && ("POST".equals(method) || "DELETE".equals(method))) {
-                path += aim ? "/camera/aim" : "/orders";
+            } else if (scan) {
+                path += "/units/" + locator.group(1) + "/locator/scan";
+            } else if (aim || workshop || orders) {
+                path += aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
                 if ("POST".equals(method)) {
                     if (json == null || json.length() > MAX_ORDER_BYTES) {
                         return error(400, "INVALID_ORDER");

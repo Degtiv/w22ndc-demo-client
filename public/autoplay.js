@@ -47,7 +47,7 @@ export async function playMission(scenario, game) {
 
     async function move(unit, target) {
         if (!validWaypoint(target, radio)) return "INVALID_ORDER";
-        const command = assembly ? { type: "GO", unit, target } : { type: "GO", target };
+        const command = { type: "GO", unitId: unit.toLowerCase(), target };
         try {
             return (await game.command(command)).outcome;
         } catch (error) {
@@ -185,7 +185,8 @@ export async function playMission(scenario, game) {
         if (!game.state().range.target) {
             game.progress("Автопрохождение · поиск мишени");
             await scanFor(() => game.state().range.targetInSight, "мишень");
-            await action("REPORT_TARGET");
+            const scan = await game.scan("scout");
+            if (!scan.objects.some(item => item.kind === "TARGET")) throw new Error("Мишень вне поля видимости локатора");
         }
         game.progress("Автопрохождение · выход на дистанцию выстрела");
         const { target, weapon } = game.state().range;
@@ -217,7 +218,8 @@ export async function playMission(scenario, game) {
     } else {
         await scanFor(visiblePile, "кучу");
     }
-    await action("REPORT", {}, assembly ? "DONE" : "REPORTED");
+    const scan = await game.scan("scout");
+    if (!scan.objects.some(item => item.kind === "PILE")) throw new Error("В снимке локатора нет куч");
     if (!assembly) return;
 
     game.progress("Автопрохождение · вызов сборщика");
@@ -248,19 +250,21 @@ export async function playRecovery(game) {
 
     game.progress("Связной поднимается над препятствием");
     const { relay, maxAltitudeMeters } = game.state();
-    await command({ type: "GO", unit: "RELAY",
+    await command({ type: "GO", unitId: "relay",
         target: { ...relay.position, z: Math.min(14, maxAltitudeMeters) } }, "ARRIVED");
-    const { recovered } = game.state();
+    const scan = await game.scan("relay");
+    const recovered = scan.objects.find(item => item.id === "unit:recovered");
     if (!recovered) throw new Error("Локатор ещё не обнаружил повреждённый дрон");
 
     game.progress("Сборщик доставляет запчасти");
     const { x, y } = recovered.position;
     const offset = game.state().repairRangeMeters / Math.sqrt(3);
-    await command({ type: "GO", unit: "COLLECTOR", target: { x: x - offset, y: y + offset } }, "ARRIVED");
+    await command({ type: "GO", unitId: "collector", target: { x: x - offset, y: y + offset } }, "ARRIVED");
     if (!game.state().canRepair) throw new Error("Сборщик не смог приблизиться к месту ремонта");
 
     game.progress("Сборщик заменяет гусеницу и аккумулятор");
-    await command({ type: "REPAIR", unit: "RECOVERED", partIds: game.state().spares.map(part => part.id) }, "REPAIRED");
+    await command({ type: "REPAIR", unitId: "collector", targetUnitId: "recovered",
+        partIds: game.state().spares.map(part => part.id) }, "REPAIRED");
     game.progress("Восстановленный дрон возвращается к центру");
-    await command({ type: "GO", unit: "RECOVERED", target: game.state().recoveryPad }, "ARRIVED");
+    await command({ type: "GO", unitId: "recovered", target: game.state().recoveryPad }, "ARRIVED");
 }

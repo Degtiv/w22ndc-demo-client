@@ -164,7 +164,7 @@ export async function playCameraMission(game, camera) {
     const relay = game.state().relay;
     if (!relay) throw new Error("Связной недоступен");
     const fly = async target => {
-        const result = await game.command({ type: "GO", target });
+        const result = await game.command({ type: "GO", unitId: "relay", target });
         if (result.outcome !== "ARRIVED") throw new Error("Связной не достиг точки");
     };
     await fly({ ...relay, z: 10 });
