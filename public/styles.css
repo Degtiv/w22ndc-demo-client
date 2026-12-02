@@ -137,3 +137,13 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font-size: 12px; color
 .direction-pad button:active { background: var(--accent); color: #152923; }
 .key-pursuer { color: #9fe1c6; }
 .key-evader { color: #ff9b8c; }
+.camera-images {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 14px;
+}
+
+.camera-images figure { margin: 0; min-width: 0; }
+.camera-images img { display: block; width: 100%; aspect-ratio: 16 / 9; background: #101619; border-radius: 6px; }
+.camera-images figcaption { margin-top: 5px; font-size: .85rem; }
+.camera-actions button[data-aim] { min-width: 44px; }

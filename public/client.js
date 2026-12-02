@@ -1,6 +1,7 @@
 import { playMission } from "./autoplay.js";
 import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink } from "./speedlink.js";
+import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
@@ -41,6 +42,7 @@ const speedlinkInputs = document.querySelector("#speedlink-inputs");
 const startControl = document.querySelector("#speedlink-control");
 const startObserve = document.querySelector("#speedlink-observe");
 const closeLink = document.querySelector("#speedlink-close");
+const cameraPanel = new CameraPanel(gameRequest);
 
 if (android) {
     document.documentElement.classList.add("android-client");
@@ -62,7 +64,8 @@ if (android) {
 const PART_NAME = {
     HULL: "Корпус", FLIGHT_ENGINE: "Лётный двигатель", POWER_CELL: "Блок питания",
     PROCESSOR: "Процессор", LOCATOR: "Локатор", TRAINING_GUN: "Учебное орудие",
-    AMMO_MAGAZINE: "Магазин с боезапасом", WAVESPEEDLINK_MODULE: "Модуль WaveSpeedlink", SCRAP: "Лом"
+    AMMO_MAGAZINE: "Магазин с боезапасом", WAVESPEEDLINK_MODULE: "Модуль WaveSpeedlink", SCRAP: "Лом",
+    PHOTO_CAMERA: "Фотомодуль", VIDEO_CAMERA: "Видеомодуль"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
@@ -87,6 +90,7 @@ const MARKER = {
     built: { color: "#c6b6ff", name: "Собранный дрон" },
     target: { color: "#ff9b8c", name: "Мишень" },
     pursuer: { color: "#9fe1c6", name: "Преследователь" },
+    relay: { color: "#9fe1c6", name: "Связной" },
     evader: { color: "#ff9b8c", name: "Цель погони" },
     pile: { color: "#edc983", name: "Видимая куча" },
     reported: { color: "#edc983", name: "Переданные координаты" },
@@ -143,13 +147,15 @@ function position(point) {
 
 function selectedFlyer(state) {
     if (session?.scenario === "recon") return state?.drone;
+    if (session?.scenario === CAMERA_MISSION) return { position: state?.relay, altitudeMeters: state?.altitudeMeters };
     if (unit.value === "COLLECTOR" || !state) return null;
     if (unit.value === "COMBAT") return state.assembledDrone;
     return { position: state.scout, altitudeMeters: state.scoutAltitudeMeters };
 }
 
 function goOrder(target) {
-    return session?.scenario === "recon" ? { type: "GO", target } : { type: "GO", unit: unit.value, target };
+    return session?.scenario === "recon" || session?.scenario === CAMERA_MISSION
+        ? { type: "GO", target } : { type: "GO", unit: unit.value, target };
 }
 
 function selectedHeading(collector) {
@@ -159,8 +165,10 @@ function selectedHeading(collector) {
 }
 
 function observation(state, scenario) {
-    if (scenario === "wave-speedlink") {
-        const markers = [["center", state.center?.position], ["pursuer", state.pursuer], ["evader", state.visibleTarget?.position]]
+    if (scenario === "wave-speedlink" || scenario === CAMERA_MISSION) {
+        const camera = scenario === CAMERA_MISSION;
+        const markers = [["center", state.center?.position], [camera ? "relay" : "pursuer", camera ? state.relay : state.pursuer],
+            [camera ? "target" : "evader", state.visibleTarget?.position]]
             .filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
         return { markers, walls: state.visibleWalls ?? [] };
     }
@@ -399,13 +407,15 @@ function renderState(state, scenario) {
         return;
     }
 
-    if (scenario === "wave-speedlink") {
+    if (scenario === "wave-speedlink" || scenario === CAMERA_MISSION) {
+        const camera = scenario === CAMERA_MISSION;
+        const aircraft = camera ? state.relay : state.pursuer;
         details.replaceChildren(stateRows([
             ["Миссия", PHASE_NAME[state.phase]], ["Тик", state.tick],
-            ["Преследователь", position(state.pursuer)],
-            ["Высота", Number.isFinite(state.altitudeMeters) && state.pursuer ? `${state.altitudeMeters.toFixed(1)} м` : "—"],
+            [camera ? "Связной" : "Преследователь", position(aircraft)],
+            ["Высота", Number.isFinite(state.altitudeMeters) && aircraft ? `${state.altitudeMeters.toFixed(1)} м` : "—"],
             ["Цель", position(state.visibleTarget?.position)],
-            ["Захват", `${state.captureTicks ?? 0} / ${state.requiredTicks} тиков`], ...powerRows(state.systems)
+            ...(!camera ? [["Захват", `${state.captureTicks ?? 0} / ${state.requiredTicks} тиков`]] : []), ...powerRows(state.systems)
         ]));
         return;
     }
@@ -492,6 +502,7 @@ function endPolling() {
         clearTimeout(current.timer);
         current.controller.abort();
         releaseSpeedlink(current);
+        cameraPanel.sync(null, null);
     }
 }
 
@@ -511,17 +522,20 @@ function updatePileChoices(piles) {
 function updateControls() {
     const state = session?.latest;
     const pursuit = session?.scenario === "wave-speedlink";
-    const assembly = !!session && session.scenario !== "recon" && !pursuit;
+    const camera = session?.scenario === CAMERA_MISSION;
+    const assembly = !!session && session.scenario !== "recon" && !pursuit && !camera;
     const range = session?.scenario === "training-range";
-    const actor = assembly ? state : state?.drone;
+    const actor = assembly || camera ? state : state?.drone;
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo;
-    const manual = showCommands && !session.sending && (assembly || state.droneLinked) && !pursuit;
+    const piloting = camera && session.speedlink?.control;
+    const manual = showCommands && !session.sending && (assembly || state.droneLinked || camera && state.relay) && !pursuit && !piloting;
     const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
     stopDemoButton.hidden = !session?.demo;
     unitLabel.hidden = !assembly;
-    moveForm.hidden = commandRow.hidden = !showCommands || pursuit;
+    moveForm.hidden = !showCommands || pursuit || piloting;
+    commandRow.hidden = moveForm.hidden;
     pileControls.hidden = !showCommands || !piles.length;
     assemblyParts.hidden = !manual || !assembly || !state?.stock?.length || !!state.assembledDrone;
     if (!assemblyParts.hidden) updateStockChoices(state.stock);
@@ -535,22 +549,25 @@ function updateControls() {
         || unit.value === "COMBAT" && unit.options[2].disabled) unit.value = "SCOUT";
     for (const element of moveForm.elements) element.disabled = !manual;
     const flyer = selectedFlyer(state);
-    const altitudeLimit = assembly ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
+    const altitudeLimit = assembly || camera ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
     const canFly = validPoint(flyer?.position) && Number.isFinite(flyer.altitudeMeters) && Number.isFinite(altitudeLimit);
     altitudeLabel.hidden = altitudeButton.hidden = !canFly;
     targetZ.disabled = !manual || !canFly;
     if (canFly) targetZ.max = altitudeLimit;
     altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
     cancelButton.disabled = !manual || !(actor?.active || actor?.pending.length);
-    speedlinkControls.hidden = !pursuit || !running;
+    speedlinkControls.hidden = !pursuit && !camera || !running;
     speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
     startControl.disabled = startObserve.disabled = !!(session?.demo || session?.speedlinkOpening);
     closeLink.disabled = !session?.speedlink;
+    cameraPanel.sync(session, state);
     if (!state) return;
 
     missionGoal.textContent = state.phase === "FAILED" ? "Связь с главным центром потеряна."
         : pursuit ? (state.phase === "SUCCEEDED" ? "Цель догнали."
             : "Держитесь в 2 м от цели полсекунды. Управление стрелками или WASD, высота Q и E.")
+        : camera ? state.phase === "SUCCEEDED" ? "Снимок и трансляция цели приняты."
+            : "Поднимите Связного над стеной. Наведите камеру на оранжевую цель, сделайте снимок и держите её в эфире 5 секунд."
         : assembly ? ((GOAL[state.stage] ?? "") + (session?.scenario === "part-condition" && running
             ? ` Для сборки нужны детали в состоянии от ${state.requiredPartCondition}%.` : ""))
         : state.phase === "SUCCEEDED" ? "Координаты переданы главному центру."
@@ -576,7 +593,7 @@ function updateControls() {
         HITCH: held
     };
     for (const button of orderButtons) {
-        button.hidden = button.hasAttribute("data-assembly") && !assembly
+        button.hidden = camera || button.hasAttribute("data-assembly") && !assembly
             || button.hasAttribute("data-range") && !range;
         button.disabled = !manual || !eligible[button.dataset.order];
     }
@@ -644,8 +661,8 @@ async function openSpeedlink(current, control) {
         channel = new Speedlink(current, unit.id, control, !!current.demo, {
             frame(data) {
                 if (session !== current || current.speedlink !== channel || !current.latest) return;
-                current.live = data;
-                renderState({ ...current.latest, ...data }, current.scenario);
+                current.live = current.scenario === CAMERA_MISSION ? { ...data, relay: data.pursuer } : data;
+                renderState({ ...current.latest, ...current.live }, current.scenario);
             },
             ready() {
                 if (session !== current || current.speedlink !== channel) return;
@@ -656,7 +673,7 @@ async function openSpeedlink(current, control) {
                 if (session !== current || current.speedlink !== channel) return;
                 current.demo = null;
                 current.latest = { ...current.latest, phase: value };
-                feedback(value === "SUCCEEDED" ? "Цель догнали" : "Миссия завершена");
+                feedback(value === "SUCCEEDED" && current.scenario === "wave-speedlink" ? "Цель догнали" : "Миссия завершена");
                 showSnapshot(current, current.latest);
             },
             error(message) {
@@ -696,7 +713,8 @@ async function poll(current) {
             current.scenario = payload.campaign.mission;
             form.elements.mission.value = current.scenario;
         }
-        if (current.scenario !== "recon" && current.scenario !== "wave-speedlink" && !Object.hasOwn(state, "heldPart")) {
+        if (current.scenario !== "recon" && current.scenario !== "wave-speedlink" && current.scenario !== CAMERA_MISSION
+            && !Object.hasOwn(state, "heldPart")) {
             endPolling();
             showSnapshot(current, null);
             status("Для миссии «Сбор запчастей» нужен сервер версии 0.0.7 или новее", "error");
@@ -800,7 +818,7 @@ async function runDemo(current, demo) {
         if (!active()) throw new Error("Автопрохождение остановлено");
     };
     try {
-        await playMission(current.scenario, {
+        const game = {
             state() {
                 checkActive();
                 if (!current.latest) throw new Error("Телеметрия недоступна");
@@ -822,12 +840,15 @@ async function runDemo(current, demo) {
                 throw new Error("Время ожидания результата приказа истекло");
             },
             progress(message) { if (active()) feedback(message); }
-        });
+        };
+        if (current.scenario === CAMERA_MISSION) await playCameraMission(game, cameraPanel);
+        else await playMission(current.scenario, game);
         if (active()) feedback("Автопрохождение завершено");
     } catch (error) {
         if (active()) feedback(error.message, "error");
     } finally {
         if (active()) {
+            if (current.scenario === CAMERA_MISSION) cameraPanel.stop();
             current.demo = null;
             updateControls();
         }
@@ -900,6 +921,7 @@ stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;
     session.demo = null;
     releaseSpeedlink(session);
+    cameraPanel.stop();
     feedback("Автопрохождение остановлено. Можно продолжить вручную.");
     updateControls();
 });

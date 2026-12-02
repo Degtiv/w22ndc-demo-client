@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
     private static final int BACKGROUND = 0xff101619;
-    private static final String CSP = "default-src 'self'; connect-src ws: wss:; frame-src 'none'; object-src 'none'; "
+    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src ws: wss:; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
@@ -116,7 +116,7 @@ public final class MainActivity extends Activity {
             String type = switch (file) {
                 case "index.html" -> "text/html";
                 case "styles.css" -> "text/css";
-                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js" -> "text/javascript";
+                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js" -> "text/javascript";
                 default -> null;
             };
             if (type == null) {

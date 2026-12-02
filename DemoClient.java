@@ -21,21 +21,22 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.10";
+    public static final String VERSION = "0.0.11";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
-        "default-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final Set<String> LEGACY_MISSIONS = Set.of("recon", "assembly");
-    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink", "part-condition");
+    private static final String CAMERA_MISSION = "camera-training";
+    private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink", "part-condition", CAMERA_MISSION);
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
 
     private record Asset(String contentType, byte[] data) {}
     private record Route(URI endpoint, URI legacy, String mission) {}
 
     private enum Operation {
-        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE"), VERSION_INFO("GET");
+        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE"), VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
         private final String methods;
 
@@ -58,6 +59,7 @@ public class DemoClient {
         assets = Map.of(
             "/", asset("index.html", "text/html; charset=utf-8"),
             "/client.js", asset("client.js", "text/javascript; charset=utf-8"),
+            "/camera.js", asset("camera.js", "text/javascript; charset=utf-8"),
             "/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8"),
             "/android-transport.js", asset("android-transport.js", "text/javascript; charset=utf-8"),
             "/speedlink.js", asset("speedlink.js", "text/javascript; charset=utf-8"),
@@ -96,6 +98,8 @@ public class DemoClient {
                 case "/missions" -> Operation.CREATE;
                 case "/orders" -> Operation.ORDERS;
                 case "/server-version" -> Operation.VERSION_INFO;
+                case "/camera-aim" -> Operation.AIM;
+                case "/camera-photo" -> Operation.PHOTO;
                 default -> null;
             };
             if (operation != null) {
@@ -130,7 +134,7 @@ public class DemoClient {
             return;
         }
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-        boolean usesToken = operation == Operation.STATE || operation == Operation.ORDERS;
+        boolean usesToken = operation != Operation.CREATE && operation != Operation.VERSION_INFO;
         if (usesToken && (authorization == null || !BEARER.matcher(authorization).matches())) {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
@@ -144,7 +148,7 @@ public class DemoClient {
         }
         var request = HttpRequest.newBuilder(route.endpoint())
             .timeout(Duration.ofSeconds(5))
-            .header("Accept", "application/json");
+            .header("Accept", operation == Operation.PHOTO ? "image/jpeg, application/json" : "application/json");
         if (usesToken) {
             request.header("Authorization", authorization);
         }
@@ -153,7 +157,7 @@ public class DemoClient {
             body = HttpRequest.BodyPublishers.ofString("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\""
                 + route.mission() + "\"}}");
             request.header("Content-Type", JSON);
-        } else if (operation == Operation.ORDERS && method.equals("POST")) {
+        } else if (operation == Operation.AIM || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
                 error(exchange, 415, "JSON_REQUIRED");
@@ -187,10 +191,15 @@ public class DemoClient {
             return;
         }
         int code = response.statusCode();
+        String contentType = response.headers().firstValue("Content-Type").orElse("");
         if (code == 204) {
             send(exchange, code, JSON, response.body());
+        } else if (operation == Operation.PHOTO && code == 200 && contentType.startsWith("image/jpeg")) {
+            String tick = response.headers().firstValue("X-Game-Tick").filter(value -> value.matches("[0-9]{1,19}")).orElse("");
+            String jpeg = java.util.Base64.getEncoder().encodeToString(response.body());
+            send(exchange, code, JSON, ("{\"jpeg\":\"" + jpeg + "\",\"tick\":\"" + tick + "\"}").getBytes(StandardCharsets.UTF_8));
         } else if ((code >= 200 && code < 300 || code >= 400 && code < 600)
-                && response.headers().firstValue("Content-Type").orElse("").startsWith("application/json")) {
+                && contentType.startsWith("application/json")) {
             send(exchange, code, JSON, response.body());
         } else {
             error(exchange, code >= 400 && code <= 599 ? code : 502, "GAME_SERVER_RESPONSE");
@@ -213,6 +222,7 @@ public class DemoClient {
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
             case STATE, ORDERS -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
+            case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
         if (!validFields
             || origin.getHost() == null || origin.getPort() == 0 || origin.getPort() > 65535 || origin.getUserInfo() != null
@@ -226,6 +236,8 @@ public class DemoClient {
             case CREATE, VERSION_INFO -> "";
             case STATE -> "/" + id;
             case ORDERS -> "/" + id + "/orders";
+            case AIM -> "/" + id + "/camera/aim";
+            case PHOTO -> "/" + id + "/camera/photo";
         };
         URI endpoint = origin.resolve(operation == Operation.CREATE ? "/api/v1/create_game" : "/api/v1/games" + suffix);
         URI legacy = LEGACY_MISSIONS.contains(scenario) ? origin.resolve("/api/v1/" + scenario + suffix) : null;

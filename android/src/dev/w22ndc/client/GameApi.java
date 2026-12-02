@@ -44,11 +44,14 @@ final class GameApi {
         String path;
         byte[] data = null;
         boolean versionRequest = "/server-version".equals(operation) && "GET".equals(method);
+        boolean cameraLesson = "camera-training".equals(mission);
+        boolean photo = cameraLesson && "/camera-photo".equals(operation) && "POST".equals(method);
+        boolean aim = cameraLesson && "/camera-aim".equals(operation) && "POST".equals(method);
         if (versionRequest) {
             path = "/api/v1/version";
         } else if ("/missions".equals(operation) && "POST".equals(method)) {
             if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)
-                && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission)) {
+                && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission) && !cameraLesson) {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/api/v1/create_game";
@@ -60,8 +63,10 @@ final class GameApi {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/api/v1/games/" + id;
-            if ("/orders".equals(operation) && ("POST".equals(method) || "DELETE".equals(method))) {
-                path += "/orders";
+            if (photo) {
+                path += "/camera/photo";
+            } else if (aim || "/orders".equals(operation) && ("POST".equals(method) || "DELETE".equals(method))) {
+                path += aim ? "/camera/aim" : "/orders";
                 if ("POST".equals(method)) {
                     if (json == null || json.length() > MAX_ORDER_BYTES) {
                         return error(400, "INVALID_ORDER");
@@ -82,7 +87,7 @@ final class GameApi {
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setRequestMethod(method);
-            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Accept", photo ? "image/jpeg, application/json" : "application/json");
             if (!versionRequest && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
             }
@@ -102,7 +107,18 @@ final class GameApi {
                 return new Reply(status, "");
             }
             try (InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
-                return new Reply(status, input == null ? "" : readBody(input));
+                if (input == null) return new Reply(status, "");
+                byte[] bytes = readBody(input);
+                if (photo && status == 200) {
+                    if (connection.getContentType() == null || !connection.getContentType().startsWith("image/jpeg")) {
+                        return error(502, "GAME_SERVER_RESPONSE");
+                    }
+                    String tick = connection.getHeaderField("X-Game-Tick");
+                    if (tick == null || !tick.matches("[0-9]{1,19}")) tick = "";
+                    String jpeg = java.util.Base64.getEncoder().encodeToString(bytes);
+                    return new Reply(status, "{\"jpeg\":\"" + jpeg + "\",\"tick\":\"" + tick + "\"}");
+                }
+                return new Reply(status, new String(bytes, StandardCharsets.UTF_8));
             }
         } finally {
             connection.disconnect();
@@ -123,7 +139,7 @@ final class GameApi {
         return uri;
     }
 
-    private static String readBody(InputStream input) throws IOException {
+    private static byte[] readBody(InputStream input) throws IOException {
         var bytes = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
@@ -133,7 +149,7 @@ final class GameApi {
             }
             bytes.write(buffer, 0, count);
         }
-        return bytes.toString(StandardCharsets.UTF_8.name());
+        return bytes.toByteArray();
     }
 
     private static Reply error(int status, String code) {
