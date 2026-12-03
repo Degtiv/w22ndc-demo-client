@@ -53,7 +53,8 @@ export class CameraPanel {
                 + (camera.requiredVideoTicks / camera.ticksPerSecond).toFixed(0) + " с",
             "Фото " + camera.photoCondition + "% · видео " + camera.videoCondition + "% · до " + camera.videoFps + " кадр/с"
         ].join(" · ");
-        const running = this.state.phase === "RUNNING" && !!this.state.relay && !this.connection.demo;
+        this.root.querySelector(".camera-actions").hidden = !!this.connection.observe;
+        const running = this.state.phase === "RUNNING" && !!this.state.relay && !this.connection.demo && !this.connection.observe;
         const radio = running && this.state.radioLinked !== false;
         const wave = running && this.state.speedlinkLinked !== false;
         this.aimButtons.forEach(button => { button.disabled = !radio || this.aimBusy || !camera.photoCondition && !camera.videoCondition; });

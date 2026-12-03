@@ -20,6 +20,12 @@ const newMissionButton = document.querySelector("#new-mission");
 const demoMissionButton = document.querySelector("#demo-mission");
 const stopDemoButton = document.querySelector("#stop-demo");
 const controls = document.querySelector("#play-controls");
+const controlsTitle = document.querySelector("#controls-title");
+const campaignStats = document.querySelector("#campaign-stats");
+const campaignResult = document.querySelector("#campaign-result");
+const nextMissionButton = document.querySelector("#next-mission");
+const missionOptions = [...form.elements.mission.options];
+const campaignLog = new Map();
 const missionGoal = document.querySelector("#mission-goal");
 const moveForm = document.querySelector("#move-order");
 const commandRow = document.querySelector("#command-row");
@@ -270,7 +276,7 @@ function drawMap() {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.fillStyle = "#111b1e";
+    context.fillStyle = "#081827";
     context.fillRect(0, 0, width, height);
 
     const extents = scene.markers.map(({ x, y, radius = 0 }) => ({
@@ -304,9 +310,9 @@ function drawMap() {
     const magnitude = 10 ** Math.floor(Math.log10(target));
     const grid = [1, 2, 5, 10].find(step => step * magnitude >= target) * magnitude;
     mapScale.textContent = `${grid} м на клетку`;
-    context.strokeStyle = "#27383c";
-    context.fillStyle = "#819599";
-    context.font = "11px Segoe UI, sans-serif";
+    context.strokeStyle = "#254361";
+    context.fillStyle = "#97b8d5";
+    context.font = "11px Consolas, monospace";
     context.lineWidth = 1;
     context.beginPath();
     for (let x = Math.ceil(minX / grid) * grid; xAt(x) < width; x += grid) {
@@ -605,6 +611,52 @@ function updatePileChoices(piles) {
     if (choices.includes(previous)) sourcePile.value = previous;
 }
 
+function updateCampaign(current, state) {
+    campaignStats.closest("section").hidden = !state;
+    nextMissionButton.hidden = true;
+    if (!state) return;
+    const key = "w22ndc-campaign:" + new URL(current.server).origin;
+    if (!campaignLog.has(key)) {
+        let saved = {};
+        try {
+            const data = JSON.parse(localStorage.getItem(key));
+            if (data && typeof data === "object" && !Array.isArray(data)) saved = data;
+        } catch { /* Stats still work in memory. */ }
+        campaignLog.set(key, saved);
+    }
+    const log = campaignLog.get(key);
+    const finished = state.phase === "SUCCEEDED" || state.phase === "FAILED";
+    if (finished && !Object.hasOwn(log, current.id)) {
+        log[current.id] = {mission:current.scenario, phase:state.phase};
+        try { localStorage.setItem(key,JSON.stringify(log)); } catch { /* Stats still work in memory. */ }
+    }
+    const results = Object.values(log);
+    const wins = new Set(results.filter(r => r?.phase === "SUCCEEDED").map(r => r.mission));
+    const losses = results.filter(r => r?.phase === "FAILED").length;
+    const index = missionOptions.findIndex(opt => opt.value === current.scenario);
+    const next = missionOptions[index + 1];
+    const summary = [
+        ["Текущая миссия", index + 1 + " / " + missionOptions.length],
+        ["Пройдено", wins.size + " / " + missionOptions.length],
+        ["Неудачных попыток", losses]
+    ];
+    const signature = JSON.stringify(summary);
+    if (campaignStats.dataset.signature !== signature) {
+        campaignStats.dataset.signature = signature;
+        campaignStats.replaceChildren(...summary.map(([label, value]) => {
+            const cell = document.createElement("div");
+            cell.append(text("dt", label), text("dd", String(value)));
+            return cell;
+        }));
+    }
+    nextMissionButton.hidden = !next || state.phase !== "SUCCEEDED" || current.observe;
+    nextMissionButton.disabled = !!creation;
+    nextMissionButton.textContent = next ? "Далее · " + next.textContent : "";
+    campaignResult.textContent = finished ? current.observe && state.phase === "SUCCEEDED" && next
+        ? "Миссия выполнена. Для продолжения подключитесь к следующей игре по её ID."
+        : state.phase === "SUCCEEDED" && !next ? "Последняя миссия выполнена." : PHASE_NAME[state.phase] : "";
+}
+
 function updateControls() {
     const state = session?.latest;
     const pursuit = session?.scenario === "wave-speedlink";
@@ -614,7 +666,7 @@ function updateControls() {
     const range = session?.scenario === "training-range";
     const actor = assembly || camera || recovery ? state : state?.drone;
     const running = state?.phase === "RUNNING" && state.centerOnline;
-    const showCommands = running && !session.demo;
+    const showCommands = running && !session.demo && !session.observe;
     const piloting = (camera || recovery) && session.speedlink?.control;
     const optionEnabled = {
         SCOUT: assembly, COLLECTOR: (assembly || recovery) && !!state?.collector,
@@ -635,6 +687,7 @@ function updateControls() {
         || recovery && optionEnabled[unit.value]) && !pursuit;
     const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
+    controlsTitle.textContent = session?.observe ? "Наблюдение за миссией" : "Управление миссией";
     stopDemoButton.hidden = !session?.demo;
     unitLabel.hidden = !assembly && !recovery;
     moveForm.hidden = !showCommands || pursuit || camera && piloting;
@@ -660,6 +713,7 @@ function updateControls() {
     cancelButton.disabled = !(recovery ? canSend : manual) || !(actor?.active || actor?.pending.length);
     speedlinkControls.hidden = !pursuit && !camera && !recovery || !running;
     speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
+    startControl.hidden = !!session?.observe;
     startControl.disabled = startObserve.disabled = !!(session?.demo || session?.speedlinkOpening
         || recovery && !state?.relay?.speedlinkLinked || camera && state?.speedlinkLinked === false);
     closeLink.disabled = !session?.speedlink;
@@ -668,7 +722,8 @@ function updateControls() {
 
     missionGoal.textContent = state.phase === "FAILED" ? "Связь с главным центром потеряна."
         : pursuit ? (state.phase === "SUCCEEDED" ? "Цель догнали."
-            : "Держитесь в 2 м от цели полсекунды. Управление стрелками или WASD, высота Q и E.")
+            : session.observe ? "Захват засчитывается после полусекунды в пределах 2 м от цели."
+                : "Держитесь в 2 м от цели полсекунды. Управление стрелками или WASD, высота Q и E.")
         : camera ? state.phase === "SUCCEEDED" ? "Снимок и трансляция цели приняты."
             : "Поднимите Связного над стеной. Наведите камеру на оранжевую цель, сделайте снимок и держите её в эфире 5 секунд."
         : recovery ? GOAL[state.stage]
@@ -738,6 +793,7 @@ async function gameRequest(path, connection, method = "GET", order) {
 
 function showSnapshot(current, state) {
     current.latest = state;
+    updateCampaign(current, state);
     renderState(state && current.live ? { ...state, ...current.live } : state, current.scenario);
     updateControls();
 }
@@ -751,7 +807,7 @@ function releaseSpeedlink(current) {
 }
 
 async function openSpeedlink(current, control) {
-    if (!current || current.speedlinkOpening || current.speedlink?.control === control) return;
+    if (!current || control && current.observe || current.speedlinkOpening || current.speedlink?.control === control) return;
     current.speedlinkOpening = true;
     updateControls();
     let channel;
@@ -830,7 +886,7 @@ async function poll(current) {
         if (state.phase !== "RUNNING") return;
         if (current.scenario === "wave-speedlink" && !current.speedlinkStarted) {
             current.speedlinkStarted = true;
-            openSpeedlink(current, true);
+            openSpeedlink(current, !current.observe);
         } else if (current.scenario !== "wave-speedlink" && current.demo && !current.demo.started) {
             current.demo.started = true;
             void runDemo(current, current.demo);
@@ -870,6 +926,7 @@ async function createMission(auto) {
     const request = {
         server: form.elements.server.value.trim(), scenario: form.elements.mission.value, controller: new AbortController()
     };
+    updateCampaign(null, null);
     creation = request;
     renderState(null);
     updateControls();
@@ -902,7 +959,7 @@ function cancelCreation() {
 
 async function sendManual(order) {
     const current = session;
-    if (!current?.latest || current.sending || current.demo) return;
+    if (!current?.latest || current.sending || current.demo || current.observe) return;
     current.sending = true;
     updateControls();
     try {
@@ -973,17 +1030,27 @@ form.addEventListener("submit", event => {
     const values = new FormData(form);
     beginSession({
         server: values.get("server").trim(), scenario: values.get("mission"),
-        id: values.get("id").trim(), token: values.get("token").trim()
+        id: values.get("id").trim(), token: values.get("token").trim(), observe: values.has("observe")
     });
 });
 
 newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
+nextMissionButton.addEventListener("click", () => {
+    const current = session;
+    if (current?.latest?.phase !== "SUCCEEDED" || current.observe || creation) return;
+    const next = missionOptions[missionOptions.findIndex(opt => opt.value === current.scenario) + 1];
+    if (!next) return;
+    form.elements.server.value = current.server;
+    form.elements.mission.value = next.value;
+    void createMission(false);
+});
 disconnectButton.addEventListener("click", () => {
     cancelCreation();
     endPolling();
     document.querySelector("#token").value = "";
     renderState(null);
+    updateCampaign(null, null);
     updateControls();
     status("Отключено");
 });
@@ -1029,7 +1096,7 @@ for (const button of orderButtons) {
 scanButton.addEventListener("click", async () => {
     const current = session;
     const detector = locatorUnit(current);
-    if (!current || !detector || scanButton.disabled) return;
+    if (!current || current.observe || !detector || scanButton.disabled) return;
     current.scanning = true;
     updateControls();
     try {

@@ -43,10 +43,17 @@
             <button id="new-mission" type="button" class="primary">Новая миссия</button>
             <button id="demo-mission" type="button">Автопрохождение</button>
             <button id="join-toggle" type="button" aria-expanded="false" hidden>Войти по ID</button>
+            <label class="join-control observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
             <button class="join-control" type="submit">Подключить по токену</button>
             <button id="disconnect" type="button" disabled>Отключить</button>
         </div>
     </form>
+
+    <section class="card campaign-card" aria-labelledby="campaign-title" hidden>
+        <header class="section-header"><h2 id="campaign-title">Кампания</h2><button id="next-mission" type="button" class="primary" hidden></button></header>
+        <dl id="campaign-stats" class="campaign-stats"></dl>
+        <p id="campaign-result" class="notice"></p>
+    </section>
 
     <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
         <header class="section-header">
