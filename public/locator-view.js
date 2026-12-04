@@ -1,5 +1,19 @@
 export function projectLocatorView(summary, observations, previous, report) {
     const scenario = summary.objectives[0].id;
+    if (summary.mode === "pvp") {
+        const latest = observations.find(view => view.arena);
+        const objects = [...new Map(observations.flatMap(view => view.objects.map(item => [item.id,item]))).values()];
+        const piles = new Map();
+        for (const view of observations) {
+            for (const pile of view.arena?.piles ?? []) {
+                if (!piles.has(pile.id) || pile.canReach) piles.set(pile.id,pile);
+            }
+        }
+        const ownPrefix = summary.team.toLowerCase() + "-";
+        return { phase:summary.phase, competitive:summary, tick:latest?.tick ?? previous?.tick ?? 0,
+            arena:latest?.arena ?? null,piles:[...piles.values()],objects,
+            opponents:objects.filter(item => item.kind === "DRONE" && !item.id.slice(5).startsWith(ownPrefix)) };
+    }
     if (summary.phase !== "RUNNING" && previous) {
         return { ...previous, phase: summary.phase, centerOnline: summary.phase !== "FAILED",
             reportedParts: report?.objects.find(item => item.kind === "PILE")?.position ?? previous.reportedParts };

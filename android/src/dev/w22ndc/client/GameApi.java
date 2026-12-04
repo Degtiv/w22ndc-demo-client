@@ -48,6 +48,9 @@ final class GameApi {
         String path;
         byte[] data = null;
         boolean versionRequest = "/server-version".equals(operation) && "GET".equals(method);
+        boolean pvp = "artifact-hunt".equals(mission);
+        boolean rooms = pvp && "/public-rooms".equals(operation) && "GET".equals(method);
+        boolean join = pvp && "/join-room".equals(operation) && "POST".equals(method);
         boolean cameraLesson = "camera-training".equals(mission);
         boolean photo = cameraLesson && "/camera-photo".equals(operation) && "POST".equals(method);
         boolean aim = cameraLesson && "/camera-aim".equals(operation) && "POST".equals(method);
@@ -60,21 +63,31 @@ final class GameApi {
         var result = ORDER_RESULT.matcher(operation);
         if (versionRequest) {
             path = "/version";
+        } else if (rooms) {
+            path = "/public/rooms";
+        } else if (join) {
+            if (id == null || !UUID.fromString(id).toString().equalsIgnoreCase(id) || json == null || json.length() > MAX_ORDER_BYTES) {
+                return error(400, "INVALID_CONNECTION");
+            }
+            path = "/games/" + id + "/join";
+            data = json.getBytes(StandardCharsets.UTF_8);
         } else if ("/missions".equals(operation) && "POST".equals(method)) {
             if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)
                 && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission)
-                && !"recovery".equals(mission) && !cameraLesson) {
+                && !"recovery".equals(mission) && !cameraLesson && !pvp) {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/games";
-            data = ("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
+            data = (pvp ? "{\"mode\":\"pvp\"}" : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
                 .getBytes(StandardCharsets.UTF_8);
         } else {
             if (id == null || token == null || !UUID.fromString(id).toString().equalsIgnoreCase(id)
                     || !TOKEN.matcher(token).matches()) {
                 return error(400, "INVALID_CONNECTION");
             }
-            if (photo) {
+            if (pvp && "/resign".equals(operation) && "DELETE".equals(method)) {
+                path = "/center/link";
+            } else if (photo) {
                 path = "/camera/photo";
             } else if (scan) {
                 path = "/locators/" + locator.group(1) + "/report";
@@ -111,7 +124,7 @@ final class GameApi {
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", photo ? "image/jpeg, application/json" : "application/json");
-            if (!versionRequest && !"/missions".equals(operation)) {
+            if (!versionRequest && !rooms && !join && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
                 connection.setRequestProperty("X-Game-Id", id);
             }

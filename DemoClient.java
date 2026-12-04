@@ -21,15 +21,16 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.15";
+    public static final String VERSION = "0.0.16";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final String CAMERA_MISSION = "camera-training";
+    private static final String PVP = "artifact-hunt";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
-        "part-condition", CAMERA_MISSION, "recovery");
+        "part-condition", CAMERA_MISSION, "recovery", PVP);
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
     private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan|locator-view)/([a-z][a-z0-9-]{0,63})");
     private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
@@ -38,7 +39,8 @@ public class DemoClient {
     private record Route(URI endpoint, String mission, String gameId) {}
 
     private enum Operation {
-        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"),
+        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), ROOMS("GET"),
+        ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
         private final String methods;
@@ -106,6 +108,9 @@ public class DemoClient {
                 case "/state" -> Operation.STATE;
                 case "/locators" -> Operation.LOCATORS;
                 case "/missions" -> Operation.CREATE;
+                case "/join-room" -> Operation.JOIN;
+                case "/public-rooms" -> Operation.ROOMS;
+                case "/resign" -> Operation.RESIGN;
                 case "/workshop-actions" -> Operation.WORKSHOP;
                 case "/server-version" -> Operation.VERSION_INFO;
                 case "/camera-aim" -> Operation.AIM;
@@ -148,7 +153,8 @@ public class DemoClient {
             return;
         }
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-        boolean usesToken = operation != Operation.CREATE && operation != Operation.VERSION_INFO;
+        boolean usesToken = operation != Operation.CREATE && operation != Operation.VERSION_INFO
+            && operation != Operation.ROOMS && operation != Operation.JOIN;
         if (usesToken && (authorization == null || !BEARER.matcher(authorization).matches())) {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
@@ -168,10 +174,12 @@ public class DemoClient {
         }
         var body = HttpRequest.BodyPublishers.noBody();
         if (operation == Operation.CREATE) {
-            body = HttpRequest.BodyPublishers.ofString("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\""
-                + route.mission() + "\"}}");
+            var json = PVP.equals(route.mission()) ? "{\"mode\":\"pvp\"}"
+                : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + route.mission() + "\"}}";
+            body = HttpRequest.BodyPublishers.ofString(json);
             request.header("Content-Type", JSON);
-        } else if (operation == Operation.AIM || operation == Operation.WORKSHOP || operation == Operation.ORDERS && method.equals("POST")) {
+        } else if (operation == Operation.JOIN || operation == Operation.AIM || operation == Operation.WORKSHOP
+                || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
                 error(exchange, 415, "JSON_REQUIRED");
@@ -228,7 +236,9 @@ public class DemoClient {
         URI origin = URI.create(query.getOrDefault("server", ""));
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
+            case ROOMS -> query.size() == 2 && PVP.equals(scenario);
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
+            case JOIN, RESIGN -> query.size() == 3 && PVP.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case STATE, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
@@ -242,6 +252,9 @@ public class DemoClient {
         }
         String suffix = switch (operation) {
             case CREATE -> "/games";
+            case JOIN -> "/games/" + id + "/join";
+            case ROOMS -> "/public/rooms";
+            case RESIGN -> "/center/link";
             case VERSION_INFO -> "/version";
             case STATE -> "/session";
             case LOCATORS -> "/locators";

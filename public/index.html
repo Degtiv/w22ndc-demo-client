@@ -32,6 +32,7 @@
                 <option value="part-condition">Состояние деталей</option>
                 <option value="camera-training">Связной · камеры</option>
                 <option value="recovery">Восстановление</option>
+                <option value="artifact-hunt">PvP · Поиск артефакта</option>
             </select>
         </label>
         <label class="join-control">ID игры
@@ -43,12 +44,20 @@
         <div class="form-actions">
             <button id="new-mission" type="button" class="primary">Новая миссия</button>
             <button id="demo-mission" type="button">Автопрохождение</button>
+            <button id="find-rooms" type="button" hidden>Открытые комнаты</button>
+            <button id="join-room" type="button" hidden>Войти в PvP по ID</button>
             <button id="join-toggle" type="button" aria-expanded="false" hidden>Войти по ID</button>
             <label class="join-control observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
             <button class="join-control" type="submit">Подключить по токену</button>
             <button id="disconnect" type="button" disabled>Отключить</button>
         </div>
     </form>
+
+    <section id="room-list" class="card" hidden aria-labelledby="rooms-title">
+        <h2 id="rooms-title">Открытые комнаты</h2>
+        <p id="room-feedback" role="status"></p>
+        <div id="room-options" class="command-row"></div>
+    </section>
 
     <section class="card campaign-card" aria-labelledby="campaign-title" hidden>
         <header class="section-header"><h2 id="campaign-title">Кампания</h2><button id="next-mission" type="button" class="primary" hidden></button></header>
@@ -80,6 +89,7 @@
                 <button id="change-altitude" type="button" hidden>Только высота</button>
             </form>
             <div id="command-row" class="command-row">
+                <label id="pvp-target-label" hidden>Цель<select id="pvp-target"></select></label>
                 <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
                 <button type="button" data-order="TURN" data-assembly>Развернуть к X/Y</button>
                 <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
@@ -91,6 +101,7 @@
                 <button type="button" data-order="FIRE" data-range>Выстрелить</button>
                 <button id="cancel-orders" type="button">Отменить приказы дрона</button>
             </div>
+            <button id="resign-match" type="button" hidden>Сдаться</button>
             <div id="pile-controls" hidden class="pile-controls">
                 <label>Куча<select id="source-pile"></select></label>
                 <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>

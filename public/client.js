@@ -19,6 +19,14 @@ const rawDetails = document.querySelector("#raw-details");
 const rawState = document.querySelector("#raw-state");
 const newMissionButton = document.querySelector("#new-mission");
 const demoMissionButton = document.querySelector("#demo-mission");
+const findRoomsButton = document.querySelector("#find-rooms");
+const joinRoomButton = document.querySelector("#join-room");
+const roomList = document.querySelector("#room-list");
+const roomOptions = document.querySelector("#room-options");
+const roomFeedback = document.querySelector("#room-feedback");
+const pvpTarget = document.querySelector("#pvp-target");
+const pvpTargetLabel = document.querySelector("#pvp-target-label");
+const resignMatch = document.querySelector("#resign-match");
 const stopDemoButton = document.querySelector("#stop-demo");
 const controls = document.querySelector("#play-controls");
 const controlsTitle = document.querySelector("#controls-title");
@@ -58,6 +66,11 @@ const startObserve = document.querySelector("#speedlink-observe");
 const closeLink = document.querySelector("#speedlink-close");
 const cameraPanel = new CameraPanel(gameRequest);
 const RECOVERY = "recovery";
+const PVP = "artifact-hunt";
+const campaignOptions = missionOptions.filter(option => option.value !== PVP);
+const joinRequests = new Map();
+const PvPRoles = { SCOUT:"SCOUT", COLLECTOR:"COLLECTOR", COMBAT:"FIGHTER" };
+const PvPNames = { SCOUT:"Разведдрон", COLLECTOR:"Сборщик", FIGHTER:"Боевой дрон" };
 
 if (android) {
     document.documentElement.classList.add("android-client");
@@ -81,14 +94,14 @@ const PART_NAME = {
     PROCESSOR: "Процессор", LOCATOR: "Локатор", TRAINING_GUN: "Учебное орудие",
     AMMO_MAGAZINE: "Магазин с боезапасом", WAVESPEEDLINK_MODULE: "Модуль WaveSpeedlink", SCRAP: "Лом",
     PHOTO_CAMERA: "Фотомодуль", VIDEO_CAMERA: "Видеомодуль", BASIC_RADIO: "Базовый радиомодуль",
-    GROUND_ENGINE: "Наземный двигатель", LEFT_TRACK: "Левая гусеница", RIGHT_TRACK: "Правая гусеница"
+    GROUND_ENGINE: "Наземный двигатель", LEFT_TRACK: "Левая гусеница", RIGHT_TRACK: "Правая гусеница", ARTIFACT:"Артефакт"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
     ASSEMBLE: "Готово к сборке", SCOUT_TARGET: "Поиск мишени", DESTROY_TARGET: "Уничтожение мишени",
     SEARCH: "Поиск дрона", DELIVER: "Ремонт", RETURN: "Возвращение", COMPLETE: "Выполнено"
 };
-const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена" };
+const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена", WAITING:"Ожидание соперника", DRAW:"Ничья" };
 const GOAL = {
     FIND_PILE: "Найдите кучу разведдроном и выполните сканирование локатором.",
     ORDER_COLLECTOR: "Вызовите сборщика на площадку у базы.",
@@ -167,6 +180,7 @@ function position(point) {
 }
 
 function selectedFlyer(state) {
+    if (state?.competitive) return competitiveActor(state);
     if (session?.scenario === "recon") return state?.drone;
     if (session?.scenario === CAMERA_MISSION) return { position: state?.relay, altitudeMeters: state?.altitudeMeters };
     if (session?.scenario === RECOVERY) return unit.value === "RELAY" ? state?.relay : null;
@@ -180,6 +194,7 @@ function goOrder(target) {
 }
 
 function selectedUnitId(current) {
+    if (current?.scenario === PVP) return competitiveActor(current.latest)?.id;
     if (current?.scenario === "recon") return "scout";
     if (current?.scenario === CAMERA_MISSION) return "relay";
     return unit.value.toLowerCase();
@@ -191,6 +206,10 @@ function commandRequest(current, order) {
     const path = body.type === "ASSEMBLE" || body.type === "DEPLOY_COLLECTOR" ? "/workshop-actions"
         : "/orders/" + (unitId ?? (body.type === "FIRE" ? "combat" : "collector"));
     return gameRequest(path, current, "POST", body);
+}
+
+function competitiveActor(state, role = PvPRoles[unit.value]) {
+    return state?.arena?.units.find(item => item.role === role);
 }
 
 const DETECTION_NAME = {
@@ -225,6 +244,18 @@ function selectedHeading(collector) {
 }
 
 function observation(state, scenario) {
+    if (scenario === PVP) {
+        const arena = state.arena;
+        if (!arena) return EMPTY_SCENE;
+        const markers = [{ kind:"center", ...arena.base.position }];
+        for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(), ...drone.position });
+        for (const enemy of state.opponents) markers.push({kind:"evader", ...enemy.position,label:enemy.id.slice(5)});
+        for (const pile of state.piles) markers.push({kind:"pile",...pile.position,radius:pile.radiusMeters,label:String(pile.id)});
+        const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
+            ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
+        }));
+        return { markers,walls,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
+    }
     if (scenario === RECOVERY) {
         const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position],
             ["collector", state.collector?.position], ["recovered", state.recovered?.position]]
@@ -289,6 +320,7 @@ function drawMap() {
             top: wall.y - wall.height / 2, bottom: wall.y + wall.height / 2
         });
     }
+    if (scene.bounds) extents.push(scene.bounds);
     mapEmpty.hidden = extents.length !== 0;
     if (!extents.length) {
         projection = null;
@@ -474,6 +506,24 @@ function renderState(state, scenario) {
         return;
     }
 
+    if (scenario === PVP) {
+        const team = state.competitive.team === "BLUE" ? "Синяя" : "Красная";
+        const clock = state.arena && Math.ceil(state.arena.remainingTicks/60);
+        details.replaceChildren(stateRows([
+            ["Команда",team],["Матч",competitiveStatus(state)],
+            ["До конца",clock == null ? "—" : `${Math.floor(clock/60)}:${String(clock%60).padStart(2,"0")}`],
+            ["ID комнаты",state.competitive.gameId]
+        ]));
+        if (state.arena) {
+            const collector = competitiveActor(state,"COLLECTOR");
+            const rows = state.arena.units.map(drone => [PvPNames[drone.role], `${position(drone.position)} · прочность ${drone.health}/3${
+                drone.rounds == null ? "" : ` · боезапас ${drone.rounds}`}`]);
+            rows.push(["В захвате",collector?.heldPart ? partNames([collector.heldPart]) : "—"],["В кузове",partNames(collector?.cargo)]);
+            for (const pile of state.piles) rows.push([`Куча № ${pile.id}`,`${pile.count} шт.${pile.inspectedTop ? ` · ${partNames([pile.inspectedTop])}` : ""}`]);
+            details.append(stateRows(rows));
+        }
+        return;
+    }
     if (scenario === RECOVERY) {
         const groundRows = ground => ground ? [
             ["Координаты", position(ground.position)],
@@ -613,6 +663,7 @@ function updatePileChoices(piles) {
 }
 
 function updateCampaign(current, state) {
+    if (state?.competitive) state = null;
     campaignStats.closest("section").hidden = !state;
     nextMissionButton.hidden = true;
     if (!state) return;
@@ -634,11 +685,11 @@ function updateCampaign(current, state) {
     const results = Object.values(log);
     const wins = new Set(results.filter(r => r?.phase === "SUCCEEDED").map(r => r.mission));
     const losses = results.filter(r => r?.phase === "FAILED").length;
-    const index = missionOptions.findIndex(opt => opt.value === current.scenario);
-    const next = missionOptions[index + 1];
+    const index = campaignOptions.findIndex(opt => opt.value === current.scenario);
+    const next = campaignOptions[index + 1];
     const summary = [
-        ["Текущая миссия", index + 1 + " / " + missionOptions.length],
-        ["Пройдено", wins.size + " / " + missionOptions.length],
+        ["Текущая миссия", index + 1 + " / " + campaignOptions.length],
+        ["Пройдено", wins.size + " / " + campaignOptions.length],
         ["Неудачных попыток", losses]
     ];
     const signature = JSON.stringify(summary);
@@ -660,6 +711,17 @@ function updateCampaign(current, state) {
 
 function updateControls() {
     const state = session?.latest;
+    const pvp = form.elements.mission.value === PVP;
+    demoMissionButton.hidden = pvp;
+    newMissionButton.textContent = pvp ? "Создать комнату PvP" : "Новая миссия";
+    findRoomsButton.hidden = joinRoomButton.hidden = !pvp;
+    findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
+    if (!pvp) roomList.hidden = true;
+    if (session?.scenario === PVP) {
+        updateCompetitiveControls(state);
+        return;
+    }
+    pvpTargetLabel.hidden = resignMatch.hidden = true;
     const pursuit = session?.scenario === "wave-speedlink";
     const camera = session?.scenario === CAMERA_MISSION;
     const recovery = session?.scenario === RECOVERY;
@@ -757,6 +819,77 @@ function updateControls() {
     }
 }
 
+function competitiveStatus(state) {
+    if (state.phase === "SUCCEEDED") return "Победа";
+    if (state.phase === "FAILED") return state.competitive.winner ? "Поражение" : "Комната закрыта";
+    return PHASE_NAME[state.phase];
+}
+
+function updateCompetitiveControls(state) {
+    const running = state?.phase === "RUNNING";
+    const control = running && !session.observe && !session.sending;
+    const collector = competitiveActor(state,"COLLECTOR");
+    const usable = [...unit.options].filter(option => Object.hasOwn(PvPRoles,option.value));
+    for (const option of unit.options) {
+        option.hidden = !usable.includes(option);
+        option.disabled = !competitiveActor(state,PvPRoles[option.value]);
+    }
+    if (!competitiveActor(state)) unit.value = usable.find(option => !option.disabled)?.value ?? "SCOUT";
+    const actor = competitiveActor(state);
+    const actorOrders = actor?.orders ?? [];
+    const isCollector = actor?.role === "COLLECTOR";
+    const isFighter = actor?.role === "FIGHTER";
+    controls.hidden = !state;
+    controlsTitle.textContent = session.observe ? "Наблюдение за матчем" : "Поиск артефакта";
+    stopDemoButton.hidden = speedlinkControls.hidden = speedlinkInputs.hidden = true;
+    repairButton.disabled = true;
+    assemblyParts.hidden = recoveryControls.hidden = true;
+    moveForm.hidden = commandRow.hidden = !running || session.observe;
+    unitLabel.hidden = moveForm.hidden;
+    unit.disabled = !control;
+    canvas.dataset.target = String(!!(control && actor?.orders.includes("GO")));
+    for (const element of moveForm.elements) if (element !== unit) element.disabled = !control || !actor;
+    const canFly = Number.isFinite(actor?.altitudeMeters);
+    altitudeButton.hidden = altitudeLabel.hidden = !canFly;
+    targetZ.disabled = !control || !canFly;
+    if (canFly) targetZ.max = state.arena.maxAltitudeMeters;
+    altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
+    disconnectButton.disabled = false;
+    newMissionButton.disabled = !!creation;
+    cancelButton.disabled = !control || actor?.activeOrderId == null;
+    scanButton.hidden = !running || session.observe || !locatorUnit(session);
+    scanButton.disabled = !control || !!session.scanning;
+    cameraPanel.sync(session, null);
+    resignMatch.hidden = !state || session.observe || !["WAITING","RUNNING"].includes(state.phase);
+    resignMatch.textContent = state?.phase === "WAITING" ? "Закрыть комнату" : "Сдаться";
+    resignMatch.disabled = !!session.sending;
+    if (!state) return;
+    missionGoal.textContent = state.phase === "WAITING" ? "Передайте сопернику ID комнаты. Матч начнётся, когда он займёт второе место."
+        : running ? "Найдите артефакт в одной из куч, положите в кузов и разгрузите сборщика у своей базы."
+        : competitiveStatus(state);
+    updatePileChoices(state.piles);
+    pileControls.hidden = !control || !isCollector || !state.piles.length;
+    sourcePile.disabled = !control || !isCollector;
+    const pile = state.piles.find(item => String(item.id) === sourcePile.value);
+    const targetIds = state.opponents.map(enemy => enemy.id.slice(5));
+    if (targetIds.join(",") !== [...pvpTarget.options].map(option => option.value).join(",")) {
+        const previous = pvpTarget.value;
+        pvpTarget.replaceChildren(...targetIds.map(id => new Option(id,id)));
+        if (targetIds.includes(previous)) pvpTarget.value = previous;
+    }
+    pvpTargetLabel.hidden = !isFighter || !running || session.observe;
+    pvpTarget.disabled = !control;
+    const eligible = {
+        FIRE: actor?.rounds > 0 && !!pvpTarget.value, FACE_PILE: pile?.canReach, INSPECT: pile?.canInteract,
+        TAKE: pile?.canInteract && !collector?.heldPart, PUT_CARGO: collector?.heldPart, PUT_GROUND: collector?.heldPart,
+        TURN: selectedHeading(collector?.position) !== null, UNLOAD: collector?.cargo.length
+    };
+    for (const button of orderButtons) {
+        button.hidden = session.observe || !actorOrders.includes(button.dataset.order);
+        button.disabled = !control || !eligible[button.dataset.order];
+    }
+}
+
 function failMessage(code, reason) {
     if (reason === "NO_LINK") return "Дрон вне зоны связи";
     if (reason === "MISSION_ENDED") return "Миссия уже завершена";
@@ -774,7 +907,7 @@ async function gameRequest(path, connection, method = "GET", order) {
     const headers = {};
     if (connection.id) {
         query.id = connection.id;
-        headers.Authorization = "Bearer " + connection.token;
+        if (connection.token) headers.Authorization = "Bearer " + connection.token;
     }
     if (order) headers["Content-Type"] = "application/json";
     const response = android
@@ -867,7 +1000,11 @@ async function poll(current) {
         const state = await refreshLocatorView(current);
         if (session !== current) return;
         if (!state) return;
-        status(state.phase === "RUNNING" ? "Подключено" : "Миссия завершена", "live");
+        status(state.phase === "RUNNING" ? "Подключено" : state.competitive ? competitiveStatus(state) : "Миссия завершена", "live");
+        if (state.phase === "WAITING") {
+            current.timer = setTimeout(() => poll(current),nextDelay);
+            return;
+        }
         if (state.phase !== "RUNNING") return;
         if (current.scenario === "wave-speedlink" && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
             current.speedlinkStarted = true;
@@ -891,7 +1028,8 @@ async function refreshLocatorView(current) {
     const generation = ++current.viewGeneration;
     const summary = await gameRequest("/state", current);
     const scenario = summary?.objectives?.[0]?.id;
-    if (summary?.mode !== "campaign" || !Object.hasOwn(PHASE_NAME, summary.phase) || !missionOptions.some(opt => opt.value === scenario)) {
+    if ((summary?.mode !== "campaign" && summary?.mode !== "pvp") || !Object.hasOwn(PHASE_NAME, summary.phase)
+            || !missionOptions.some(opt => opt.value === scenario)) {
         const error = new Error("Для подключения нужен игровой сервер с API v2");
         error.status = 400;
         throw error;
@@ -931,7 +1069,7 @@ function beginSession(connection, auto = false) {
     scanPanel.hidden = true;
     scanPanel.open = false;
     endPolling();
-    session = { ...connection, controller: new AbortController(), demo: auto ? {} : null,
+    session = { ...connection, controller: new AbortController(), demo: auto && connection.scenario !== PVP ? {} : null,
         locators: new Set(), viewGeneration:0, appliedView:0 };
     moveForm.reset();
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
@@ -951,7 +1089,7 @@ async function createMission(auto) {
     creation = request;
     renderState(null);
     updateControls();
-    status("Создаём миссию…");
+    status(request.scenario === PVP ? "Создаём комнату…" : "Создаём миссию…");
     try {
         const mission = await gameRequest("/missions", request, "POST");
         if (creation !== request) return;
@@ -973,6 +1111,65 @@ async function createMission(auto) {
     }
 }
 
+function joinRequestId(server,id) {
+    const key = server + "/" + id;
+    if (!joinRequests.has(key)) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = [...bytes].map(value => value.toString(16).padStart(2,"0")).join("");
+        joinRequests.set(key,`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`);
+    }
+    return joinRequests.get(key);
+}
+
+async function joinCompetitiveRoom(id) {
+    if (creation || !form.elements.server.reportValidity()) return;
+    const gameId = id.trim();
+    if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(gameId)) {
+        status("Укажите ID комнаты PvP", "error");
+        if (android && form.dataset.join !== "true") document.querySelector("#join-toggle").click();
+        form.elements.id.focus();
+        return;
+    }
+    const request = {server:form.elements.server.value.trim(),scenario:PVP,id:gameId,controller:new AbortController()};
+    creation = request;
+    updateControls();
+    try {
+        const game = await gameRequest("/join-room",request,"POST",{requestId:joinRequestId(request.server,gameId)});
+        if (creation !== request) return;
+        form.elements.id.value = game.gameId;
+        form.elements.token.value = game.token;
+        roomList.hidden = true;
+        beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token});
+    } catch (error) {
+        if (creation === request) status(error.status === 409 ? "Комната заполнена или закрыта" : error.message,"error");
+    } finally {
+        if (creation === request) creation = null;
+        updateControls();
+    }
+}
+
+async function findCompetitiveRooms() {
+    if (!form.elements.server.reportValidity()) return;
+    const request = {server:form.elements.server.value.trim(),scenario:PVP,controller:new AbortController()};
+    findRoomsButton.disabled = true;
+    roomList.hidden = false;
+    roomFeedback.textContent = "Загружаем комнаты…";
+    roomOptions.replaceChildren();
+    try {
+        const {rooms} = await gameRequest("/public-rooms",request);
+        roomFeedback.textContent = rooms.length ? "Выберите комнату, чтобы занять второе место." : "Открытых комнат нет.";
+        for (const room of rooms) {
+            const button = text("button",`${room.title} · ${room.players}/${room.capacity} · ${room.id.slice(0,8)}`);
+            button.type = "button";
+            button.addEventListener("click",()=>joinCompetitiveRoom(room.id));
+            roomOptions.append(button);
+        }
+    } catch (error) { roomFeedback.textContent = error.message; }
+    finally { findRoomsButton.disabled = false; }
+}
+
 function cancelCreation() {
     creation?.controller.abort();
     creation = null;
@@ -988,11 +1185,29 @@ async function sendManual(order) {
         if (session !== current) return;
         if (order?.target?.z !== undefined) targetZ.value = "";
         feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
+        if (order && current.scenario === PVP) {
+            current.pvpReceipt = receipt.orderId;
+            void showCompetitiveResult(current,receipt.orderId);
+        }
     } catch (error) {
         if (session === current) feedback(error.message, "error");
     } finally {
         current.sending = false;
         updateControls();
+    }
+}
+
+async function showCompetitiveResult(current,orderId) {
+    const deadline = Date.now()+25000;
+    while (session === current && current.pvpReceipt === orderId && Date.now() < deadline) {
+        try {
+            const result = await gameRequest("/order-result/"+orderId,current);
+            if (session === current && current.pvpReceipt === orderId) feedback(`Приказ № ${orderId} · ${result.outcome}`);
+            return;
+        } catch (error) {
+            if (error.status !== 404) return;
+        }
+        await new Promise(resolve => setTimeout(resolve,240));
     }
 }
 
@@ -1055,10 +1270,22 @@ form.addEventListener("submit", event => {
 
 newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
+form.elements.mission.addEventListener("change",updateControls);
+joinRoomButton.addEventListener("click",()=>joinCompetitiveRoom(form.elements.id.value));
+findRoomsButton.addEventListener("click",findCompetitiveRooms);
+pvpTarget.addEventListener("change",updateControls);
+resignMatch.addEventListener("click",async () => {
+    const current = session;
+    if (current?.scenario !== PVP || !confirm(current.latest?.phase === "WAITING" ? "Закрыть комнату?" : "Сдаться и завершить матч?")) return;
+    try {
+        await gameRequest("/resign",current,"DELETE");
+        await refreshLocatorView(current);
+    } catch (error) { if (session === current) feedback(error.message,"error"); }
+});
 nextMissionButton.addEventListener("click", () => {
     const current = session;
     if (current?.latest?.phase !== "SUCCEEDED" || current.observe || creation) return;
-    const next = missionOptions[missionOptions.findIndex(opt => opt.value === current.scenario) + 1];
+    const next = campaignOptions[campaignOptions.findIndex(opt => opt.value === current.scenario) + 1];
     if (!next) return;
     form.elements.server.value = current.server;
     form.elements.mission.value = next.value;
@@ -1102,7 +1329,11 @@ for (const button of orderButtons) {
             order.pileId = Number(sourcePile.value);
         }
         if (type === "TURN") {
-            order.headingRadians = selectedHeading(session?.latest?.collector);
+            order.headingRadians = selectedHeading(session?.scenario === PVP ? competitiveActor(session.latest,"COLLECTOR")?.position : session?.latest?.collector);
+        }
+        if (session?.scenario === PVP) {
+            order.unitId = selectedUnitId(session);
+            if (type === "FIRE") order.targetUnitId = pvpTarget.value;
         }
         if (type === "ASSEMBLE") {
             const partIds = [...stockChoices.querySelectorAll("input:checked")].map(input => input.value);
