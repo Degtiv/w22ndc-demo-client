@@ -2,6 +2,7 @@ import { playMission, playRecovery } from "./autoplay.js";
 import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
+import { projectLocatorView } from "./locator-view.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
@@ -211,8 +212,8 @@ async function scanLocator(current, unitId) {
             `${DETECTION_NAME[item.kind] ?? item.kind} · ${item.id}`,
             position(item.position) + (item.altitudeMeters ? ` · высота ${item.altitudeMeters.toFixed(1)} м` : "")
         ])));
-        const payload = await gameRequest("/state", current);
-        if (session === current && payload.state.tick >= (current.latest?.tick ?? 0)) showSnapshot(current, payload.state);
+        current.report = scan;
+        await refreshLocatorView(current);
     }
     return scan;
 }
@@ -263,7 +264,7 @@ function observation(state, scenario) {
     } else if (validPoint(visible)) {
         markers.push({ kind: "pile", ...visible, radius: state.drone?.visiblePartsRadiusMeters });
     }
-    const walls = (assembly ? state.range?.visibleWalls ?? [] : state.drone?.visibleWalls ?? []).filter(
+    const walls = state.visibleWalls.filter(
         wall => validPoint(wall) && Number.isFinite(wall.width) && Number.isFinite(wall.height)
     );
     return { markers, walls, collectorHeading: assembly ? state.collectorHeadingRadians : null };
@@ -467,7 +468,7 @@ function renderState(state, scenario) {
     renderLegend();
     drawMap();
     rawDetails.hidden = !state;
-    rawState.textContent = state ? JSON.stringify(state, null, 2) : "";
+    rawState.textContent = state ? JSON.stringify(session?.wire, null, 2) : "";
     if (!state) {
         details.replaceChildren(text("p", "Состояние появится после подключения.", "notice"));
         return;
@@ -490,7 +491,7 @@ function renderState(state, scenario) {
             ["Базовое радио", state.relay?.radioLinked ? "На связи" : "Вне связи"],
             ["WaveSpeedlink", state.relay?.speedlinkLinked ? "На связи" : "Вне связи"],
             ["Ремонт", state.canRepair ? "Сборщик на месте" : "—"],
-            ["Текущий приказ", orderName(state.active)], ["В очереди", state.pending.length],
+            ["Текущий приказ", orderName(state.active)], ["В очереди", state.pendingCount],
             ["Последний результат", state.lastOutcome ? `№ ${state.lastOutcome.orderId} · ${state.lastOutcome.outcome}` : "—"],
             ["Снятые детали на земле", partNames(state.droppedParts.flatMap(drop => drop.parts))]
         ]));
@@ -533,7 +534,7 @@ function renderState(state, scenario) {
         rows.push(...powerRows(state.drone?.systems));
     }
     rows.push(["Куча в поле зрения", position(observed)], ["Передано центру", position(reported)],
-        ["Текущий приказ", orderName(actor?.active)], ["В очереди", actor?.pending.length ?? "—"],
+        ["Текущий приказ", orderName(actor?.active)], ["В очереди", actor?.pendingCount ?? "—"],
         ["Последний результат", actor?.lastOutcome ? `№ ${actor.lastOutcome.orderId} · ${actor.lastOutcome.outcome}` : "—"]);
     details.replaceChildren(stateRows(rows));
 
@@ -551,7 +552,7 @@ function renderState(state, scenario) {
         if (state.scoutSystems) details.append(text("h3", "Разведдрон"), stateRows(powerRows(state.scoutSystems)));
         if (state.piles.length) {
             details.append(text("h3", "Видимые кучи"), stateRows(state.piles.map(pile => [
-                `Куча № ${pile.id} · ${pile.count} шт.`,
+                `Куча № ${pile.id}${pile.count == null ? "" : ` · ${pile.count} шт.`}`,
                 `${position(pile.position)} · радиус ${pile.radiusMeters.toFixed(2)} м${pile.inspectedTop
                     ? ` · сверху ${partDetail(pile.inspectedTop)}` : ""}`
             ])));
@@ -683,7 +684,7 @@ function updateControls() {
     const detector = locatorUnit(session);
     scanButton.hidden = !showCommands || !detector;
     scanButton.disabled = !canSend || !!session?.scanning;
-    const manual = canSend && (assembly || state.droneLinked || camera && !piloting && state.relay && state.radioLinked !== false
+    const manual = canSend && (assembly && !!state.scout || state.droneLinked || camera && !piloting && state.relay && state.radioLinked !== false
         || recovery && optionEnabled[unit.value]) && !pursuit;
     const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
@@ -710,7 +711,7 @@ function updateControls() {
     targetZ.disabled = !manual || !canFly;
     if (canFly) targetZ.max = altitudeLimit;
     altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
-    cancelButton.disabled = !(recovery ? canSend : manual) || !(actor?.active || actor?.pending.length);
+    cancelButton.disabled = !(recovery ? canSend : manual) || !(actor?.active || actor?.pendingCount);
     speedlinkControls.hidden = !pursuit && !camera && !recovery || !running;
     speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
     startControl.hidden = !!session?.observe;
@@ -863,28 +864,12 @@ async function openSpeedlink(current, control) {
 async function poll(current) {
     let nextDelay = 500;
     try {
-        const payload = await gameRequest("/state", current);
+        const state = await refreshLocatorView(current);
         if (session !== current) return;
-        const state = payload?.mode === "campaign" ? payload.state : null;
-        if (!state || !Object.hasOwn(PHASE_NAME, state.phase) || !Number.isSafeInteger(state.tick)) {
-            endPolling();
-            showSnapshot(current, null);
-            status("По этому адресу получен ответ другого API", "error");
-            return;
-        }
-        if (!Array.isArray(payload.units)) {
-            endPolling();
-            showSnapshot(current, null);
-            status("Для управления дронами нужен игровой сервер версии 0.0.15", "error");
-            return;
-        }
-        current.scenario = payload.campaign.mission;
-        current.units = payload.units;
-        form.elements.mission.value = current.scenario;
-        showSnapshot(current, state);
+        if (!state) return;
         status(state.phase === "RUNNING" ? "Подключено" : "Миссия завершена", "live");
         if (state.phase !== "RUNNING") return;
-        if (current.scenario === "wave-speedlink" && !current.speedlinkStarted) {
+        if (current.scenario === "wave-speedlink" && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
             current.speedlinkStarted = true;
             openSpeedlink(current, !current.observe);
         } else if (current.scenario !== "wave-speedlink" && current.demo && !current.demo.started) {
@@ -902,6 +887,41 @@ async function poll(current) {
     if (session === current) current.timer = setTimeout(() => poll(current), nextDelay);
 }
 
+async function refreshLocatorView(current) {
+    const generation = ++current.viewGeneration;
+    const summary = await gameRequest("/state", current);
+    const scenario = summary?.objectives?.[0]?.id;
+    if (summary?.mode !== "campaign" || !Object.hasOwn(PHASE_NAME, summary.phase) || !missionOptions.some(opt => opt.value === scenario)) {
+        const error = new Error("Для подключения нужен игровой сервер с API v2");
+        error.status = 400;
+        throw error;
+    }
+    const observations = [];
+    if (summary.phase === "RUNNING") {
+        const listing = await gameRequest("/locators", current);
+        for (const id of listing.locators) current.locators.add(id);
+        const candidates = [...current.locators];
+        const reports = await Promise.all(candidates.map(async id => {
+            try { return await gameRequest("/locator-view/" + encodeURIComponent(id), current); }
+            catch (error) { if (error.status !== 409) throw error; }
+        }));
+        observations.push(...reports.filter(Boolean));
+        for (const view of observations) {
+            for (const unit of view.units) if (unit.locator) current.locators.add(unit.id);
+        }
+    }
+    if (session !== current) return null;
+    if (generation < current.appliedView) return current.latest;
+    current.appliedView = generation;
+    current.scenario = scenario;
+    current.units = [...new Map(observations.flatMap(view => view.units.map(unit => [unit.id,{ ...unit, present:true }]))).values()];
+    current.wire = { session:summary, observations };
+    form.elements.mission.value = scenario;
+    const state = projectLocatorView(summary, observations, current.latest, current.report);
+    showSnapshot(current, state);
+    return state;
+}
+
 function beginSession(connection, auto = false) {
     void showServerVersion();
     stockChoices.replaceChildren();
@@ -911,7 +931,8 @@ function beginSession(connection, auto = false) {
     scanPanel.hidden = true;
     scanPanel.open = false;
     endPolling();
-    session = { ...connection, controller: new AbortController(), demo: auto ? {} : null };
+    session = { ...connection, controller: new AbortController(), demo: auto ? {} : null,
+        locators: new Set(), viewGeneration:0, appliedView:0 };
     moveForm.reset();
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     feedback("");
@@ -975,10 +996,6 @@ async function sendManual(order) {
     }
 }
 
-function latestOutcome(current) {
-    return current.scenario === "recon" ? current.latest?.drone?.lastOutcome : current.latest?.lastOutcome;
-}
-
 async function runDemo(current, demo) {
     const active = () => session === current && current.demo === demo;
     const checkActive = () => {
@@ -997,12 +1014,14 @@ async function runDemo(current, demo) {
                 const deadline = Date.now() + 30000;
                 while (Date.now() < deadline) {
                     checkActive();
-                    const result = latestOutcome(current);
-                    if (result?.orderId === orderId) return result;
-                    if (current.latest && (current.latest.phase !== "RUNNING" || result?.orderId > orderId)) {
-                        throw new Error("Результат приказа не получен. Проверьте состояние миссии.");
+                    try {
+                        const result = await gameRequest("/order-result/" + orderId,current);
+                        await refreshLocatorView(current);
+                        return result;
+                    } catch (error) {
+                        if (error.status !== 404) throw error;
                     }
-                    await new Promise(resolve => setTimeout(resolve, 100));
+                    await new Promise(resolve => setTimeout(resolve, 200));
                 }
                 throw new Error("Время ожидания результата приказа истекло");
             },

@@ -18,6 +18,8 @@ final class GameApi {
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~+/=-]{1,512}");
     private static final Pattern UNIT_ORDERS = Pattern.compile("/orders/([a-z][a-z0-9-]{0,63})");
     private static final Pattern LOCATOR_SCAN = Pattern.compile("/locator-scan/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern LOCATOR_VIEW = Pattern.compile("/locator-view/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern ORDER_RESULT = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
 
     static final class Reply {
         final int status;
@@ -54,15 +56,17 @@ final class GameApi {
         boolean orders = unitOrders.matches() && ("POST".equals(method) || "DELETE".equals(method));
         var locator = LOCATOR_SCAN.matcher(operation);
         boolean scan = locator.matches() && "POST".equals(method);
+        var view = LOCATOR_VIEW.matcher(operation);
+        var result = ORDER_RESULT.matcher(operation);
         if (versionRequest) {
-            path = "/api/v1/version";
+            path = "/version";
         } else if ("/missions".equals(operation) && "POST".equals(method)) {
             if (!"recon".equals(mission) && !"assembly".equals(mission) && !"training-range".equals(mission)
                 && !"wave-speedlink".equals(mission) && !"part-condition".equals(mission)
                 && !"recovery".equals(mission) && !cameraLesson) {
                 return error(400, "INVALID_CONNECTION");
             }
-            path = "/api/v1/create_game";
+            path = "/games";
             data = ("{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
                 .getBytes(StandardCharsets.UTF_8);
         } else {
@@ -70,13 +74,12 @@ final class GameApi {
                     || !TOKEN.matcher(token).matches()) {
                 return error(400, "INVALID_CONNECTION");
             }
-            path = "/api/v1/games/" + id;
             if (photo) {
-                path += "/camera/photo";
+                path = "/camera/photo";
             } else if (scan) {
-                path += "/units/" + locator.group(1) + "/locator/scan";
+                path = "/locators/" + locator.group(1) + "/report";
             } else if (aim || workshop || orders) {
-                path += aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
+                path = aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
                 if ("POST".equals(method)) {
                     if (json == null || json.length() > MAX_ORDER_BYTES) {
                         return error(400, "INVALID_ORDER");
@@ -86,12 +89,22 @@ final class GameApi {
                         return error(400, "INVALID_ORDER");
                     }
                 }
-            } else if (!"/state".equals(operation) || !"GET".equals(method)) {
+            } else if (!"GET".equals(method)) {
+                return error(400, "INVALID_CONNECTION");
+            } else if ("/state".equals(operation)) {
+                path = "/session";
+            } else if ("/locators".equals(operation)) {
+                path = "/locators";
+            } else if (view.matches()) {
+                path = "/locators/" + view.group(1);
+            } else if (result.matches()) {
+                path = "/orders/" + result.group(1);
+            } else {
                 return error(400, "INVALID_CONNECTION");
             }
         }
 
-        HttpURLConnection connection = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
+        HttpURLConnection connection = (HttpURLConnection) origin.resolve("/api/v2" + path).toURL().openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(TIMEOUT_MS);
@@ -100,6 +113,7 @@ final class GameApi {
             connection.setRequestProperty("Accept", photo ? "image/jpeg, application/json" : "application/json");
             if (!versionRequest && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
+                connection.setRequestProperty("X-Game-Id", id);
             }
             if (data != null) {
                 connection.setDoOutput(true);

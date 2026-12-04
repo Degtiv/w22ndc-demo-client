@@ -112,14 +112,14 @@ export class CameraPanel {
     start() {
         if (this.socket) return;
         const current = this.connection;
-        const address = new URL("/api/v1/games/" + encodeURIComponent(current.id) + "/camera/video", current.server);
+        const address = new URL("/api/v2/camera/video", current.server);
         address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
         const socket = new WebSocket(address);
         this.socket = socket;
         this.lastFrameTick = -1;
         socket.binaryType = "arraybuffer";
         socket.addEventListener("open", () => {
-            if (this.socket === socket) socket.send(current.token);
+            if (this.socket === socket) socket.send(JSON.stringify([current.id, current.token]));
         });
         socket.addEventListener("message", event => {
             if (this.socket !== socket || !(event.data instanceof ArrayBuffer) || event.data.byteLength <= 8) return;

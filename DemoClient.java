@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.14";
+    public static final String VERSION = "0.0.15";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -31,13 +31,14 @@ public class DemoClient {
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
         "part-condition", CAMERA_MISSION, "recovery");
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
-    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan)/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan|locator-view)/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
 
     private record Asset(String contentType, byte[] data) {}
-    private record Route(URI endpoint, String mission) {}
+    private record Route(URI endpoint, String mission, String gameId) {}
 
     private enum Operation {
-        STATE("GET"), CREATE("POST"), ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"),
+        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
         private final String methods;
@@ -58,16 +59,18 @@ public class DemoClient {
 
     private DemoClient(int port) throws IOException {
         ownHosts = Set.of("127.0.0.1:" + port, "localhost:" + port);
-        assets = Map.of(
-            "/", asset("index.html", "text/html; charset=utf-8"),
-            "/client.js", asset("client.js", "text/javascript; charset=utf-8"),
-            "/camera.js", asset("camera.js", "text/javascript; charset=utf-8"),
-            "/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8"),
-            "/android-transport.js", asset("android-transport.js", "text/javascript; charset=utf-8"),
-            "/speedlink.js", asset("speedlink.js", "text/javascript; charset=utf-8"),
-            "/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8"),
-            "/styles.css", asset("styles.css", "text/css; charset=utf-8"),
-            "/client-version", new Asset(JSON, ("{\"version\":\"" + VERSION + "\"}").getBytes(StandardCharsets.UTF_8))
+        assets = Map.ofEntries(
+            Map.entry("/", asset("index.html", "text/html; charset=utf-8")),
+            Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
+            Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
+            Map.entry("/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8")),
+            Map.entry("/android-transport.js", asset("android-transport.js", "text/javascript; charset=utf-8")),
+            Map.entry("/speedlink.js", asset("speedlink.js", "text/javascript; charset=utf-8")),
+            Map.entry("/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8")),
+            Map.entry("/locator-view.js", asset("locator-view.js", "text/javascript; charset=utf-8")),
+            Map.entry("/styles.css", asset("styles.css", "text/css; charset=utf-8")),
+            Map.entry("/chassis-mark.png", asset("chassis-mark.png", "image/png")),
+            Map.entry("/client-version", new Asset(JSON, ("{\"version\":\"" + VERSION + "\"}").getBytes(StandardCharsets.UTF_8)))
         );
     }
 
@@ -96,18 +99,25 @@ public class DemoClient {
             }
             String path = exchange.getRequestURI().getPath();
             var unitPath = UNIT_PATH.matcher(path);
+            var resultPath = RESULT_PATH.matcher(path);
+            boolean unitAddress = unitPath.matches();
+            boolean resultAddress = resultPath.matches();
             Operation operation = switch (path) {
                 case "/state" -> Operation.STATE;
+                case "/locators" -> Operation.LOCATORS;
                 case "/missions" -> Operation.CREATE;
                 case "/workshop-actions" -> Operation.WORKSHOP;
                 case "/server-version" -> Operation.VERSION_INFO;
                 case "/camera-aim" -> Operation.AIM;
                 case "/camera-photo" -> Operation.PHOTO;
-                default -> unitPath.matches() ? unitPath.group(1).equals("orders") ? Operation.ORDERS : Operation.SCAN : null;
+                default -> unitAddress ? switch (unitPath.group(1)) {
+                    case "orders" -> Operation.ORDERS;
+                    case "locator-scan" -> Operation.SCAN;
+                    default -> Operation.LOCATOR_VIEW;
+                } : resultAddress ? Operation.RESULT : null;
             };
             if (operation != null) {
-                forwardGameRequest(exchange, host, operation, operation == Operation.ORDERS || operation == Operation.SCAN
-                    ? unitPath.group(2) : null);
+                forwardGameRequest(exchange, host, operation, unitAddress ? unitPath.group(2) : resultAddress ? resultPath.group(1) : null);
                 return;
             }
             if (!exchange.getRequestMethod().equals("GET")) {
@@ -132,7 +142,7 @@ public class DemoClient {
             return;
         }
         String origin = exchange.getRequestHeaders().getFirst("Origin");
-        if (origin == null ? operation != Operation.STATE && operation != Operation.VERSION_INFO
+        if (origin == null ? !method.equals("GET")
                 : !origin.equalsIgnoreCase("http://" + host)) {
             error(exchange, 403, "ORIGIN_MISMATCH");
             return;
@@ -154,7 +164,7 @@ public class DemoClient {
             .timeout(Duration.ofSeconds(5))
             .header("Accept", operation == Operation.PHOTO ? "image/jpeg, application/json" : "application/json");
         if (usesToken) {
-            request.header("Authorization", authorization);
+            request.header("Authorization", authorization).header("X-Game-Id", route.gameId());
         }
         var body = HttpRequest.BodyPublishers.noBody();
         if (operation == Operation.CREATE) {
@@ -219,7 +229,7 @@ public class DemoClient {
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
-            case STATE, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
+            case STATE, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
@@ -230,18 +240,20 @@ public class DemoClient {
             || !("http".equalsIgnoreCase(origin.getScheme()) || "https".equalsIgnoreCase(origin.getScheme()))) {
             throw new IllegalArgumentException();
         }
-        if (operation == Operation.VERSION_INFO) return new Route(origin.resolve("/api/v1/version"), null);
         String suffix = switch (operation) {
-            case CREATE, VERSION_INFO -> "";
-            case STATE -> "/" + id;
-            case ORDERS -> "/" + id + "/units/" + unitId + "/orders";
-            case SCAN -> "/" + id + "/units/" + unitId + "/locator/scan";
-            case WORKSHOP -> "/" + id + "/workshop/actions";
-            case AIM -> "/" + id + "/camera/aim";
-            case PHOTO -> "/" + id + "/camera/photo";
+            case CREATE -> "/games";
+            case VERSION_INFO -> "/version";
+            case STATE -> "/session";
+            case LOCATORS -> "/locators";
+            case LOCATOR_VIEW -> "/locators/" + unitId;
+            case RESULT -> "/orders/" + unitId;
+            case ORDERS -> "/units/" + unitId + "/orders";
+            case SCAN -> "/locators/" + unitId + "/report";
+            case WORKSHOP -> "/workshop/actions";
+            case AIM -> "/camera/aim";
+            case PHOTO -> "/camera/photo";
         };
-        URI endpoint = origin.resolve(operation == Operation.CREATE ? "/api/v1/create_game" : "/api/v1/games" + suffix);
-        return new Route(endpoint, scenario);
+        return new Route(origin.resolve("/api/v2" + suffix), scenario, id);
     }
 
     private static Asset asset(String name, String contentType) throws IOException {

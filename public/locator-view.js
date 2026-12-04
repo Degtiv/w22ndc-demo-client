@@ -1,0 +1,64 @@
+export function projectLocatorView(summary, observations, previous, report) {
+    const scenario = summary.objectives[0].id;
+    if (summary.phase !== "RUNNING" && previous) {
+        return { ...previous, phase: summary.phase, centerOnline: summary.phase !== "FAILED",
+            reportedParts: report?.objects.find(item => item.kind === "PILE")?.position ?? previous.reportedParts };
+    }
+    const lead = observations[0];
+    const facts = lead?.telemetry;
+    const objects = [...new Map(observations.flatMap(view => view.objects.map(item => [item.id, item]))).values()];
+    const aircraft = Object.assign({}, ...observations.map(view => view.telemetry.aircraft));
+    const ground = Object.assign({}, ...observations.map(view => view.telemetry.ground));
+    const visibleWalls = objects.filter(item => item.kind === "WALL").map(item => ({
+        ...item.position, width: item.widthMeters, height: item.depthMeters, heightMeters: item.heightMeters
+    }));
+    const pile = objects.find(item => item.kind === "PILE");
+    const target = objects.find(item => item.kind === "TARGET");
+    const orders = { active: facts?.orders.active, pendingCount: facts?.orders.pending ?? 0, lastOutcome: facts?.orders.last };
+    const core = { ...orders, tick: Math.max(previous?.tick ?? 0, ...observations.map(view => view.tick)),
+        phase: summary.phase, centerOnline: summary.phase !== "FAILED", center: facts?.center ?? previous?.center,
+        maxAltitudeMeters: facts?.maxAltitudeMeters, visibleWalls, stage: facts?.stage };
+
+    if (scenario === "recon") {
+        const scout = aircraft.scout;
+        return { ...core, droneLinked: !!scout, reportedParts: facts?.reportedPile?.position,
+            drone: scout && { ...scout, ...orders, maxAltitudeMeters: facts.maxAltitudeMeters, visibleWalls,
+                visibleParts: pile?.position, visiblePartsId: pile && Number(pile.id.split(":")[1]),
+                visiblePartsRadiusMeters: pile?.radiusMeters } };
+    }
+    if (scenario === "wave-speedlink" || scenario === "camera-training") {
+        const flyer = aircraft.pursuer ?? aircraft.relay;
+        const units = Object.entries(aircraft).map(([id, drone]) => ({ id,
+            abilities: drone.speedlinkLinked ? ["WAVESPEEDLINK"] : [] }));
+        return { ...core, units, pursuer: aircraft.pursuer?.position, relay: aircraft.relay?.position,
+            altitudeMeters: flyer?.altitudeMeters, systems: flyer?.systems, visibleTarget: target,
+            radioLinked: flyer?.radioLinked, speedlinkLinked: flyer?.speedlinkLinked, camera: lead?.locator.camera,
+            captureTicks: facts?.capture?.ticks, requiredTicks: facts?.capture?.requiredTicks ?? 0 };
+    }
+    if (scenario === "recovery") {
+        const recovery = facts?.recovery;
+        return { ...core, relay: aircraft.relay, collector: ground.collector, recovered: ground.recovered,
+            recoveryPad: recovery?.pad ?? previous?.recoveryPad, repairRangeMeters: recovery?.rangeMeters,
+            droppedParts: recovery?.drops ?? [], spares: recovery?.spares ?? [], canRepair: !!recovery?.canRepair };
+    }
+    const workshop = facts?.workshop;
+    const collector = ground.collector;
+    const cargo = collector?.cargo;
+    const assembledDrone = aircraft.assembled ?? aircraft.combat;
+    const visiblePiles = new Map(observations.flatMap(view => view.telemetry.nearbyPiles.map(item => [item.id, item])));
+    for (const item of objects.filter(item => item.kind === "PILE")) {
+        const id = Number(item.id.split(":")[1]);
+        if (!visiblePiles.has(id)) visiblePiles.set(id,{ id, position: item.position, radiusMeters: item.radiusMeters });
+    }
+    return { ...core, workshop: core.center, scout: aircraft.scout?.position, scoutAltitudeMeters: aircraft.scout?.altitudeMeters,
+        scoutSystems: aircraft.scout?.systems, collector: collector?.position, collectorHeadingRadians: collector?.headingRadians,
+        assembledDrone, visiblePile: pile?.position, reportedPile: facts?.reportedPile?.position ?? previous?.reportedPile,
+        reportedPileId: facts?.reportedPile?.id ?? previous?.reportedPileId, piles: [...visiblePiles.values()],
+        heldPart: cargo?.heldPart, cargoCapacityM2: cargo?.capacityM2 ?? 0, cargoAreaM2: cargo?.areaM2 ?? 0,
+        cargoMassKg: cargo?.massKg ?? 0, cargo: cargo?.parts ?? [], towMassKg: cargo?.towMassKg ?? 0,
+        wagons: cargo?.wagons ?? [], collectorMaxSpeedMps: cargo?.maxSpeedMps ?? 0,
+        stock: workshop?.stock ?? [], recipe: workshop?.recipe ?? [], missing: workshop?.missing ?? [],
+        requiredPartCondition: workshop?.requiredPartCondition,
+        range: scenario === "training-range" ? { visibleWalls, target: facts?.reportedTarget, targetInSight: !!target,
+            weapon: assembledDrone?.weapon } : null };
+}

@@ -1,7 +1,7 @@
 import { decodeCbor, encodeCbor } from "./speedlink-codec.js";
 
-const CBOR = "w22ndc.v2.cbor";
-const TEXT = "w22ndc.v2.text";
+const CBOR = "w22ndc.v3.cbor";
+const TEXT = "w22ndc.v3.text";
 const PHASES = { 1: "RUNNING", 2: "SUCCEEDED", 3: "FAILED" };
 const ERRORS = {
     1: "Токен WaveSpeedlink отклонён", 2: "Дрон вне зоны связи",
@@ -24,7 +24,7 @@ function point(x, y, z) {
 
 export class Speedlink {
     constructor(connection, unit, control, automatic, handlers) {
-        const address = new URL("/api/v1/games/" + encodeURIComponent(connection.id) + "/speedlink", connection.server);
+        const address = new URL("/api/v2/speedlink", connection.server);
         address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
         this.socket = new WebSocket(address, [CBOR, TEXT]);
         this.socket.binaryType = "arraybuffer";
@@ -34,7 +34,7 @@ export class Speedlink {
         this.automatic = automatic;
         this.control = control;
         this.handlers = handlers;
-        this.socket.addEventListener("open", () => this.send([1, ++requestId, connection.token, clientId]));
+        this.socket.addEventListener("open", () => this.send([1, ++requestId, connection.token, clientId, connection.id]));
         this.socket.addEventListener("message", event => {
             try {
                 this.receive(typeof event.data === "string" ? JSON.parse(event.data) : decodeCbor(event.data), unit);

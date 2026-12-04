@@ -116,7 +116,9 @@ public final class MainActivity extends Activity {
             String type = switch (file) {
                 case "index.html" -> "text/html";
                 case "styles.css" -> "text/css";
-                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js" -> "text/javascript";
+                case "chassis-mark.png" -> "image/png";
+                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js",
+                     "locator-view.js" -> "text/javascript";
                 default -> null;
             };
             if (type == null) {

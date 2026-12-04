@@ -190,7 +190,12 @@ export async function playMission(scenario, game) {
         }
         game.progress("Автопрохождение · выход на дистанцию выстрела");
         const { target, weapon } = game.state().range;
-        const combat = () => game.state().assembledDrone.position;
+        if (!target || !weapon) throw new Error("Мишень или боевой дрон недоступны через локатор");
+        const combat = () => {
+            const point = game.state().assembledDrone?.position;
+            if (!point) throw new Error("Потеряна связь с боевым дроном");
+            return point;
+        };
         const from = bearing(target.position, combat());
         for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
             const aim = offset(target.position, from + turn * TWO_PI / 8, weapon.rangeMeters * .78);
