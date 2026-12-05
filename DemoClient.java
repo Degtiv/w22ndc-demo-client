@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.18";
+    public static final String VERSION = "0.0.19";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -70,6 +70,7 @@ public class DemoClient {
             Map.entry("/speedlink.js", asset("speedlink.js", "text/javascript; charset=utf-8")),
             Map.entry("/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8")),
             Map.entry("/locator-view.js", asset("locator-view.js", "text/javascript; charset=utf-8")),
+            Map.entry("/map-controls.js", asset("map-controls.js", "text/javascript; charset=utf-8")),
             Map.entry("/styles.css", asset("styles.css", "text/css; charset=utf-8")),
             Map.entry("/chassis-mark.png", asset("chassis-mark.png", "image/png")),
             Map.entry("/client-version", new Asset(JSON, ("{\"version\":\"" + VERSION + "\"}").getBytes(StandardCharsets.UTF_8)))

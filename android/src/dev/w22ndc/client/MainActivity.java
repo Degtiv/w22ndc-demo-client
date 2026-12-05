@@ -1,6 +1,8 @@
 package dev.w22ndc.client;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -101,6 +103,13 @@ public final class MainActivity extends Activity {
     private final class LocalContent extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (request.isForMainFrame() && "https://w22ndc.sknt.ru/mcp/".equals(request.getUrl().toString())) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                } catch (ActivityNotFoundException ignored) {
+                    android.widget.Toast.makeText(MainActivity.this, "Браузер недоступен", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            }
             return true;
         }
 
@@ -118,7 +127,7 @@ public final class MainActivity extends Activity {
                 case "styles.css" -> "text/css";
                 case "chassis-mark.png" -> "image/png";
                 case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js",
-                     "locator-view.js" -> "text/javascript";
+                     "locator-view.js", "map-controls.js" -> "text/javascript";
                 default -> null;
             };
             if (type == null) {

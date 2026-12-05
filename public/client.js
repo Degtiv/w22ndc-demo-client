@@ -3,6 +3,7 @@ import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
 import { projectLocatorView } from "./locator-view.js";
+import { DRAG_THRESHOLD, formation, hitMarker, rectangle, toWorld, unitsInRectangle } from "./map-controls.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
@@ -13,6 +14,19 @@ const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
 const mapEmpty = document.querySelector("#map-empty");
 const mapScale = document.querySelector("#map-scale");
+const mapFit = document.querySelector("#map-fit");
+const mapCommandBar = document.querySelector("#map-command-bar");
+const mapHint = document.querySelector("#map-hint");
+const mapStatus = document.querySelector("#map-command-status");
+const mapTouchOrder = document.querySelector("#map-touch-order");
+const touchMap = android || window.matchMedia("(any-pointer: coarse)").matches;
+const mcpOpen = document.querySelector("#mcp-open");
+const mcpPanel = document.querySelector("#mcp-connection");
+const mcpMessage = document.querySelector("#mcp-message");
+const mcpPrompt = document.querySelector("#mcp-prompt");
+const mcpPromptLabel = document.querySelector("#mcp-prompt-label");
+const mcpCopy = document.querySelector("#mcp-copy");
+const mcpCopyStatus = document.querySelector("#mcp-copy-status");
 const legend = document.querySelector("#legend");
 const details = document.querySelector("#state-details");
 const rawDetails = document.querySelector("#raw-details");
@@ -139,6 +153,11 @@ let session = null;
 let creation = null;
 let scene = EMPTY_SCENE;
 let projection = null;
+let mapCamera = null;
+let mapGesture = null;
+let mapSelection = new Set();
+let mapDestination = null;
+let touchOrder = false;
 let versionRequest;
 
 async function showServerVersion() {
@@ -184,8 +203,9 @@ function position(point) {
 
 function selectedFlyer(state) {
     if (state?.competitive) return competitiveActor(state);
-    if (session?.scenario === "recon") return state?.drone;
-    if (session?.scenario === CAMERA_MISSION) return { position: state?.relay, altitudeMeters: state?.altitudeMeters };
+    if (session?.scenario === "recon") return unit.value === "SCOUT" ? state?.drone : null;
+    if (session?.scenario === CAMERA_MISSION) return unit.value === "RELAY" ? { position: state?.relay, altitudeMeters: state?.altitudeMeters } : null;
+    if (session?.scenario === "wave-speedlink") return unit.value === "PURSUER" ? { position: state?.pursuer, altitudeMeters: state?.altitudeMeters } : null;
     if (session?.scenario === RECOVERY) return unit.value === "RELAY" ? state?.relay : null;
     if (unit.value === "COLLECTOR" || !state) return null;
     if (unit.value === "COMBAT") return state.assembledDrone;
@@ -196,14 +216,9 @@ function goOrder(target) {
     return { type: "GO", unitId: selectedUnitId(session), target };
 }
 
-function selectedUnitId(current) {
-    if (current?.scenario === PVP) return competitiveActor(current.latest)?.id;
-    if (unit.value !== "COLLECTOR") {
-        if (current?.scenario === "recon") return "scout";
-        if (current?.scenario === CAMERA_MISSION) return "relay";
-        if (current?.scenario === "wave-speedlink") return "pursuer";
-    }
-    return unit.value.toLowerCase();
+function selectedUnitId(current, option = unit.value) {
+    if (current?.scenario === PVP) return PvPRoles[option] && competitiveActor(current.latest, PvPRoles[option])?.id;
+    return option.toLowerCase();
 }
 
 function commandRequest(current, order) {
@@ -263,26 +278,26 @@ function projectScene(state, scenario) {
         const arena = state.arena;
         if (!arena) return EMPTY_SCENE;
         const markers = [{ kind:"center", ...arena.base.position }];
-        for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(), ...drone.position });
-        for (const enemy of state.opponents) markers.push({kind:"evader", ...enemy.position,width:enemy.widthMeters,depth:enemy.depthMeters,radius:enemy.radiusMeters,label:enemy.id.slice(5)});
-        for (const pile of state.piles) markers.push({kind:"pile",...pile.position,radius:pile.radiusMeters,label:String(pile.id)});
+        for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(), ...drone.position, unitId:drone.id });
+        for (const enemy of state.opponents) markers.push({kind:"evader", ...enemy.position,width:enemy.widthMeters,depth:enemy.depthMeters,radius:enemy.radiusMeters,label:enemy.id.slice(5), targetUnitId:enemy.id.slice(5)});
+        for (const pile of state.piles) markers.push({kind:"pile",...pile.position,radius:pile.radiusMeters,label:String(pile.id), pileId:pile.id});
         const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
             ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
         }));
         return { markers,walls,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
     }
     if (scenario === RECOVERY) {
-        const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position],
-            ["collector", state.collector?.position], ["recovered", state.recovered?.position]]
-            .filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+        const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position, "relay"],
+            ["collector", state.collector?.position, "collector"], ["recovered", state.recovered?.position, "recovered"]]
+            .filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId }));
         for (const drop of state.droppedParts) markers.push({ kind: "pile", ...drop.position, radius: drop.radiusMeters });
         return { markers, walls: state.visibleWalls ?? [] };
     }
     if (scenario === "wave-speedlink" || scenario === CAMERA_MISSION) {
         const camera = scenario === CAMERA_MISSION;
-        const markers = [["center", state.center?.position], [camera ? "relay" : "pursuer", camera ? state.relay : state.pursuer],
-            [camera ? "target" : "evader", state.visibleTarget?.position], ["collector", state.collector]]
-            .filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+        const markers = [["center", state.center?.position], [camera ? "relay" : "pursuer", camera ? state.relay : state.pursuer, camera ? "relay" : "pursuer"],
+            [camera ? "target" : "evader", state.visibleTarget?.position], ["collector", state.collector, "collector"]]
+            .filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId }));
         const mark = markers.find(item => item.kind === "target" || item.kind === "evader");
         if (mark && state.visibleTarget) Object.assign(mark, {width:state.visibleTarget.widthMeters,
             depth:state.visibleTarget.depthMeters,radius:state.visibleTarget.radiusMeters});
@@ -294,14 +309,14 @@ function projectScene(state, scenario) {
     const center = assembly ? state.workshop?.position : state.center?.position;
     const scout = assembly ? state.scout : state.drone?.position;
     const markers = [
-        ["center", center], ["scout", scout], ["collector", state.collector],
-        ["built", assembly ? state.assembledDrone?.position : null],
+        ["center", center], ["scout", scout, "scout"], ["collector", state.collector, "collector"],
+        ["built", assembly ? state.assembledDrone?.position : null, scenario === "training-range" ? "combat" : "assembled"],
         ["reported", (assembly ? !state.piles.some(pile => pile.id === state.reportedPileId) : !visible)
             ? reported : null]
-    ].filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+    ].filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId }));
     if (assembly) {
         for (const pile of state.piles) {
-            markers.push({ kind: "pile", ...pile.position, radius: pile.radiusMeters, label: String(pile.id) });
+            markers.push({ kind: "pile", ...pile.position, radius: pile.radiusMeters, label: String(pile.id), pileId:pile.id });
         }
         for (const wagon of state.wagons) {
             markers.push({ kind: "wagon", ...wagon.position, radius: wagon.radiusMeters });
@@ -323,8 +338,9 @@ function drawMap() {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (!width || !height) return;
     const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.fillStyle = "#081827";
     context.fillRect(0, 0, width, height);
@@ -340,6 +356,7 @@ function drawMap() {
     }
     if (scene.bounds) extents.push(scene.bounds);
     mapEmpty.hidden = extents.length !== 0;
+    mapFit.hidden = !extents.length;
     if (!extents.length) {
         projection = null;
         mapScale.textContent = "Координаты в метрах";
@@ -350,10 +367,11 @@ function drawMap() {
     const right = Math.max(...extents.map(item => item.right));
     const top = Math.min(...extents.map(item => item.top));
     const bottom = Math.max(...extents.map(item => item.bottom));
-    const scale = Math.min(Math.max(1, width - 80) / Math.max(25, right - left),
-        Math.max(1, height - 80) / Math.max(25, bottom - top));
-    const minX = (left + right) / 2 - width / (2 * scale);
-    const minY = (top + bottom) / 2 - height / (2 * scale);
+    const fitScale = Math.min(Math.max(1, width - 64) / Math.max(25, right - left),
+        Math.max(1, height - 64) / Math.max(25, bottom - top));
+    const {x:mapX, y:mapY, scale} = mapCamera ?? {x:(left + right) / 2, y:(top + bottom) / 2, scale:fitScale};
+    const minX = mapX - width / (2 * scale);
+    const minY = mapY - height / (2 * scale);
     projection = { minX, minY, scale };
     const xAt = x => (x - minX) * scale;
     const yAt = y => (y - minY) * scale;
@@ -415,7 +433,18 @@ function drawMap() {
         } else {
             context.fill();
         }
-        if (marker.label) context.fillText(marker.label, x + radius + 4, y - radius);
+        if (mapSelection.has(marker.unitId)) {
+            const ring = Math.max(10, radius + 5, (marker.width ?? 0) * scale / 2 + 5, (marker.depth ?? 0) * scale / 2 + 5);
+            context.beginPath();
+            context.arc(x, y, ring, 0, Math.PI * 2);
+            context.strokeStyle = "#83f7b3";
+            context.lineWidth = 2;
+            context.stroke();
+        }
+        if (marker.label) {
+            context.fillStyle = MARKER[marker.kind].color;
+            context.fillText(marker.label, x + radius + 4, y - radius);
+        }
     }
     if (collector && Number.isFinite(scene.collectorHeading)) {
         const x = xAt(collector.x);
@@ -433,6 +462,24 @@ function drawMap() {
         context.strokeStyle = MARKER.collector.color;
         context.lineWidth = 2;
         context.stroke();
+    }
+    if (mapDestination && performance.now() < mapDestination.expires) {
+        const x = xAt(mapDestination.x), y = yAt(mapDestination.y);
+        context.beginPath();
+        context.arc(x, y, 9, 0, Math.PI * 2);
+        context.moveTo(x - 4, y); context.lineTo(x + 4, y);
+        context.moveTo(x, y - 4); context.lineTo(x, y + 4);
+        context.strokeStyle = "#83f7b3";
+        context.lineWidth = 1.5;
+        context.stroke();
+    }
+    if (mapGesture?.type === "select" && mapGesture.dragging) {
+        const area = rectangle(mapGesture.start, mapGesture.end);
+        context.fillStyle = "rgba(110, 233, 178, .18)";
+        context.strokeStyle = "#83f7b3";
+        context.lineWidth = 1;
+        context.fillRect(area.left, area.top, area.width, area.height);
+        context.strokeRect(area.left, area.top, area.width, area.height);
     }
 }
 
@@ -660,6 +707,7 @@ function renderState(state, scenario) {
 }
 
 function endPolling() {
+    resetMapInput();
     if (session) {
         const current = session;
         session = null;
@@ -743,6 +791,8 @@ function updateControls() {
     observationCode.textContent = session?.observationCode ? "Ключ наблюдателя · " + session.observationCode : "";
     handoffSlot.hidden = !session?.roomCode || session.observe || session.scenario === PVP;
     handoffSlot.disabled = !!session?.sending;
+    if (!mcpPanel.hidden) updateMcpPanel();
+    updateMapControls();
     findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (!pvp) roomList.hidden = true;
     if (session?.scenario === PVP) {
@@ -760,23 +810,16 @@ function updateControls() {
     const showCommands = running && !session.demo && !session.observe;
     const piloting = (camera || recovery) && session.speedlink?.control;
     const optionEnabled = {
-        SCOUT: assembly, COLLECTOR: (assembly || recovery) && !!state?.collector,
-        COMBAT: range && !!state?.assembledDrone, RELAY: recovery && !piloting && !!state?.relay?.radioLinked,
+        SCOUT: !recovery && !camera && !pursuit && (assembly ? !!state?.scout : !!state?.droneLinked),
+        PURSUER: pursuit && !session.speedlink?.control && !!state?.pursuer && state.radioLinked !== false,
+        COLLECTOR: !!state?.collector,
+        COMBAT: range && !!state?.assembledDrone,
+        RELAY: (recovery || camera) && !piloting && (camera ? !!state?.relay && state.radioLinked !== false : !!state?.relay?.radioLinked),
         RECOVERED: recovery && state?.stage === "RETURN"
     };
     for (const option of unit.options) {
-        option.hidden = option.value === "SCOUT" ? !assembly : option.value === "COLLECTOR" ? !assembly && !recovery
-            : option.value === "COMBAT" ? !range : !recovery;
-        option.disabled = !optionEnabled[option.value];
-    }
-    optionEnabled.SCOUT = !recovery && !camera && !pursuit && (assembly ? !!state?.scout : !!state?.droneLinked);
-    optionEnabled.COLLECTOR = !!state?.collector;
-    optionEnabled.RELAY = camera ? !piloting && !!state?.relay && state.radioLinked !== false : optionEnabled.RELAY;
-    for (const option of unit.options) {
-        if (["SCOUT","RELAY","COLLECTOR"].includes(option.value)) {
-            option.hidden = option.value === "RELAY" ? !recovery && !camera : option.value === "SCOUT" ? recovery || camera || pursuit : false;
-            option.disabled = !optionEnabled[option.value];
-        }
+        option.hidden = !optionEnabled[option.value];
+        option.disabled = option.hidden;
     }
     if (state && !optionEnabled[unit.value]) unit.value = Object.keys(optionEnabled).find(key => optionEnabled[key]) ?? "SCOUT";
     const canSend = showCommands && !session.sending;
@@ -788,8 +831,8 @@ function updateControls() {
     controls.hidden = !state;
     controlsTitle.textContent = session?.observe ? "Наблюдение за миссией" : "Управление миссией";
     stopDemoButton.hidden = !session?.demo;
+    moveForm.hidden = !showCommands;
     unitLabel.hidden = moveForm.hidden;
-    moveForm.hidden = !showCommands || pursuit || camera && piloting;
     commandRow.hidden = moveForm.hidden;
     pileControls.hidden = !showCommands || !piles.length;
     assemblyParts.hidden = !manual || !assembly || !state?.stock?.length;
@@ -799,11 +842,10 @@ function updateControls() {
     repairButton.disabled = !canSend || !state?.canRepair || !spareChoices.querySelector("input:checked");
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
-    canvas.dataset.target = String(!!manual);
     for (const element of moveForm.elements) element.disabled = !manual;
     unit.disabled = !canSend;
     const flyer = selectedFlyer(state);
-    const altitudeLimit = assembly || camera || recovery ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
+    const altitudeLimit = assembly || camera || recovery || pursuit ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
     const canFly = validPoint(flyer?.position) && Number.isFinite(flyer.altitudeMeters) && Number.isFinite(altitudeLimit);
     altitudeLabel.hidden = altitudeButton.hidden = !canFly;
     targetZ.disabled = !manual || !canFly;
@@ -884,7 +926,6 @@ function updateCompetitiveControls(state) {
     moveForm.hidden = commandRow.hidden = !running || session.observe;
     unitLabel.hidden = moveForm.hidden;
     unit.disabled = !control;
-    canvas.dataset.target = String(!!(control && actor?.orders.includes("GO")));
     for (const element of moveForm.elements) if (element !== unit) element.disabled = !control || !actor;
     const canFly = Number.isFinite(actor?.altitudeMeters);
     altitudeButton.hidden = altitudeLabel.hidden = !canFly;
@@ -901,7 +942,7 @@ function updateCompetitiveControls(state) {
     resignMatch.textContent = state?.phase === "WAITING" ? "Закрыть комнату" : "Сдаться";
     resignMatch.disabled = !!session.sending;
     if (!state) return;
-    missionGoal.textContent = state.phase === "WAITING" ? "Передайте сопернику ID комнаты. Матч начнётся, когда он займёт второе место."
+    missionGoal.textContent = state.phase === "WAITING" ? "Передайте сопернику ключ игрока. Матч начнётся, когда он займёт второе место."
         : running ? "Найдите артефакт в одной из куч, положите в кузов и разгрузите сборщика у своей базы."
         : competitiveStatus(state);
     updatePileChoices(state.piles);
@@ -930,6 +971,7 @@ function updateCompetitiveControls(state) {
 function failMessage(code, reason) {
     if (reason === "NO_LINK") return "Дрон вне зоны связи";
     if (reason === "MISSION_ENDED") return "Миссия уже завершена";
+    if (reason === "UNIT_BUSY") return "Юнит выполняет другой приказ";
     if (reason === "ORDER_QUEUE_FULL" || reason === "INBOX_FULL") return "Очередь приказов заполнена";
     if (reason === "INVALID_ORDER") return "Сервер отклонил параметры приказа";
     if (code === 401) return "Токен игрока отклонён";
@@ -957,6 +999,7 @@ async function gameRequest(path, connection, method = "GET", order) {
         const body = await response.json().catch(() => ({}));
         const error = new Error(failMessage(response.status, body.error));
         error.status = response.status;
+        error.code = body.error;
         throw error;
     }
     return response.status === 204 ? null : response.json();
@@ -1077,6 +1120,7 @@ async function refreshLocatorView(current) {
     }
     if (session !== current || generation < current.appliedView) return current.latest;
     if (current.scenario !== scenario) {
+        resetMapInput();
         releaseSpeedlink(current);
         current.speedlinkStarted = false;
         current.locators.clear();
@@ -1111,6 +1155,7 @@ async function refreshLocatorView(current) {
 }
 
 function beginSession(connection, auto = false) {
+    resetMapInput();
     void showServerVersion();
     stockChoices.replaceChildren();
     delete stockChoices.dataset.signature;
@@ -1471,10 +1516,6 @@ sourcePile.addEventListener("change", updateControls);
 targetX.addEventListener("input", updateControls);
 targetY.addEventListener("input", updateControls);
 targetZ.addEventListener("input", updateControls);
-unit.addEventListener("change", () => {
-    targetZ.value = "";
-    updateControls();
-});
 cancelButton.addEventListener("click", () => sendManual());
 stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;
@@ -1493,12 +1534,284 @@ closeLink.addEventListener("click", () => {
     updateControls();
 });
 bindSteering(speedlinkInputs, () => session?.speedlink);
-canvas.addEventListener("click", event => {
-    if (!projection || canvas.dataset.target !== "true") return;
-    const bounds = canvas.getBoundingClientRect();
-    targetX.value = (projection.minX + (event.clientX - bounds.left) / projection.scale).toFixed(1);
-    targetY.value = (projection.minY + (event.clientY - bounds.top) / projection.scale).toFixed(1);
+function resetMapInput() {
+    mapCamera = null;
+    mapGesture = null;
+    mapSelection.clear();
+    mapDestination = null;
+    touchOrder = false;
+    mapFeedback("Выберите юниты.");
+}
+
+function mapOrdersAvailable() {
+    return session?.latest?.phase === "RUNNING" && !session.observe && !session.demo;
+}
+
+function commandsFor(marker) {
+    if (!marker.unitId) return [];
+    const channel = session?.speedlink;
+    if (channel?.control && channel.stream && ["pursuer", "relay"].includes(marker.unitId)) return [];
+    return session?.units?.find(unit => unit.id === marker.unitId)?.orders ?? [];
+}
+
+function selectableMarkers() { return scene.markers.filter(marker => commandsFor(marker).length > 0); }
+
+function updateMapControls() {
+    const enabled = mapOrdersAvailable();
+    const selectable = new Set(enabled ? selectableMarkers().map(marker => marker.unitId) : []);
+    const previousCount = mapSelection.size;
+    for (const id of mapSelection) if (!selectable.has(id)) mapSelection.delete(id);
+    if (mapSelection.size !== previousCount) {
+        mapFeedback(mapSelection.size ? "Выделено юнитов — " + mapSelection.size : "Выберите юниты.");
+        drawMap();
+    }
+    if (!mapSelection.size) touchOrder = false;
+    mapCommandBar.hidden = !enabled;
+    mapHint.textContent = touchMap ? "Касание или рамка выделяет юниты. «Указать цель» отправляет их по следующему касанию."
+        : "ЛКМ или рамка — выделить. Shift — добавить. ПКМ — приказ. Колесо и средняя кнопка — масштаб и обзор.";
+    canvas.dataset.select = String(enabled);
+    canvas.dataset.target = String(enabled && touchOrder);
+    mapTouchOrder.hidden = !touchMap;
+    mapTouchOrder.disabled = !mapSelection.size || !!session?.sending;
+    mapTouchOrder.setAttribute("aria-pressed", String(touchOrder));
+}
+
+function mapFeedback(message, tone = "") {
+    mapStatus.textContent = message;
+    mapStatus.dataset.tone = tone;
+}
+
+function setMapSelection(ids, extend, toggle = false) {
+    if (!extend) mapSelection.clear();
+    for (const id of ids) {
+        if (extend && toggle && mapSelection.has(id)) mapSelection.delete(id);
+        else mapSelection.add(id);
+    }
+    const lead = mapSelection.values().next().value;
+    const option = lead && [...unit.options].find(item => selectedUnitId(session, item.value) === lead);
+    if (option && unit.value !== option.value) {
+        unit.value = option.value;
+        targetZ.value = "";
+    }
+    mapFeedback(mapSelection.size ? "Выделено юнитов — " + mapSelection.size : "Выберите юниты.");
     updateControls();
+    drawMap();
+}
+
+function screenPoint(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return { x:event.clientX - bounds.left, y:event.clientY - bounds.top };
+}
+
+function cameraFromProjection() {
+    return { ...toWorld({x:canvas.clientWidth / 2, y:canvas.clientHeight / 2}, projection), scale:projection.scale };
+}
+
+function drawTarget(point) {
+    const target = { ...point, expires:performance.now() + 1200 };
+    mapDestination = target;
+    drawMap();
+    setTimeout(() => {
+        if (mapDestination !== target) return;
+        mapDestination = null;
+        drawMap();
+    }, 1200);
+}
+
+function mapIntents(point, screen, markers) {
+    const state = session.latest;
+    const target = hitMarker(scene.markers.filter(marker => marker.targetUnitId
+        || marker.kind === "target" && state.range?.target?.integrity > 0), screen, projection);
+    if (target) {
+        const shots = markers.filter(marker => commandsFor(marker).includes("FIRE"));
+        return shots.map(({unitId}) => target.targetUnitId ? {type:"FIRE", unitId, targetUnitId:target.targetUnitId} : {type:"FIRE", unitId});
+    }
+    const mobile = markers.filter(marker => commandsFor(marker).includes("GO"));
+    const pileMarker = hitMarker(scene.markers.filter(marker => marker.pileId != null), screen, projection);
+    const collector = pileMarker && markers.find(marker => commandsFor(marker).includes("TAKE"));
+    if (collector) {
+        const pile = state.piles.find(item => item.id === pileMarker.pileId);
+        const carrying = state.competitive ? competitiveActor(state, "COLLECTOR")?.heldPart : state.heldPart;
+        if (pile?.canInteract && !carrying) return [{type:"TAKE", unitId:collector.unitId, pileId:pile.id}];
+        if (pile?.canReach && !carrying) return [{type:"FACE_PILE", unitId:collector.unitId, pileId:pile.id}];
+        if (pile?.canReach && carrying) { mapFeedback("Сначала положите удерживаемую деталь.", "error"); return null; }
+        const angle = Math.atan2(collector.y - pileMarker.y, collector.x - pileMarker.x);
+        const distance = (pileMarker.radius ?? 0) + 1.65;
+        return [{type:"GO", unitId:collector.unitId, target:{x:pileMarker.x + Math.cos(angle) * distance, y:pileMarker.y + Math.sin(angle) * distance}}];
+    }
+    return formation(mobile, point, scene.bounds).map(order => ({type:"GO", ...order}));
+}
+
+async function sendMapOrder(current, order) {
+    try {
+        return await commandRequest(current, order);
+    } catch (error) {
+        if (session !== current || current.scenario !== PVP || error.code !== "UNIT_BUSY") throw error;
+        await gameRequest("/orders/" + order.unitId, current, "DELETE");
+        return commandRequest(current, order);
+    }
+}
+
+async function orderFromMap(screen) {
+    const current = session;
+    if (!projection || !mapOrdersAvailable() || current.sending) return;
+    const markers = selectableMarkers().filter(marker => mapSelection.has(marker.unitId));
+    if (!markers.length) { mapFeedback("Сначала выделите свои юниты."); return; }
+    const point = toWorld(screen, projection);
+    const orders = mapIntents(point, screen, markers);
+    if (!orders) return;
+    if (!orders.length) { mapFeedback("Выделенные юниты не могут выполнить этот приказ.", "error"); return; }
+    targetX.value = point.x.toFixed(1);
+    targetY.value = point.y.toFixed(1);
+    current.sending = true;
+    updateControls();
+    drawTarget(point);
+    try {
+        const results = await Promise.allSettled(orders.map(order => sendMapOrder(current, order)));
+        if (session !== current) return;
+        const accepted = results.filter(result => result.status === "fulfilled");
+        const failure = results.find(result => result.status === "rejected");
+        const message = failure ? "Принято " + accepted.length + " из " + results.length + ". " + failure.reason.message
+            : results.length === 1 ? "Приказ № " + accepted[0].value.orderId + " принят" : "Приказы приняты — " + accepted.length;
+        feedback(message, failure ? "error" : "");
+        mapFeedback(message, failure ? "error" : "");
+    } finally {
+        current.sending = false;
+        updateControls();
+    }
+}
+
+canvas.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || !projection || mapGesture || (event.button !== 0 && event.button !== 1)) return;
+    if (event.button === 0 && !mapOrdersAvailable()) return;
+    event.preventDefault();
+    canvas.focus({preventScroll:true});
+    canvas.setPointerCapture(event.pointerId);
+    const point = screenPoint(event);
+    mapCamera ??= cameraFromProjection();
+    mapGesture = {id:event.pointerId, start:point, end:point, projection, camera:{...mapCamera},
+        type:event.button === 1 ? "pan" : "select", dragging:false, extend:event.shiftKey};
+});
+canvas.addEventListener("pointermove", event => {
+    if (mapGesture?.id !== event.pointerId) return;
+    const point = screenPoint(event);
+    const dx = point.x - mapGesture.start.x, dy = point.y - mapGesture.start.y;
+    mapGesture.end = point;
+    mapGesture.dragging ||= Math.hypot(dx, dy) >= DRAG_THRESHOLD;
+    if (mapGesture.type === "pan") {
+        const {x, y, scale} = mapGesture.camera;
+        mapCamera = { x:x - dx / scale, y:y - dy / scale, scale };
+    }
+    drawMap();
+});
+canvas.addEventListener("pointerup", event => {
+    if (mapGesture?.id !== event.pointerId) return;
+    const gesture = mapGesture;
+    mapGesture = null;
+    if (gesture.type === "pan" || !mapOrdersAvailable()) { drawMap(); return; }
+    const point = screenPoint(event);
+    if (!gesture.dragging && touchOrder) {
+        touchOrder = false;
+        updateMapControls();
+        void orderFromMap(point);
+        return;
+    }
+    const candidates = selectableMarkers();
+    if (gesture.dragging) setMapSelection(unitsInRectangle(candidates, rectangle(gesture.start, point), gesture.projection), gesture.extend);
+    else {
+        const marker = hitMarker(candidates, point, gesture.projection);
+        setMapSelection(marker ? [marker.unitId] : [], gesture.extend, true);
+    }
+});
+function cancelMapGesture(event) {
+    if (mapGesture?.id !== event.pointerId) return;
+    mapGesture = null;
+    drawMap();
+}
+canvas.addEventListener("pointercancel", cancelMapGesture);
+canvas.addEventListener("lostpointercapture", cancelMapGesture);
+canvas.addEventListener("contextmenu", event => {
+    if (!mapOrdersAvailable()) return;
+    event.preventDefault();
+    void orderFromMap(screenPoint(event));
+});
+canvas.addEventListener("wheel", event => {
+    if (!projection || mapGesture) return;
+    event.preventDefault();
+    const point = screenPoint(event);
+    const pivot = toWorld(point, projection);
+    const scale = Math.min(64, Math.max(.25, projection.scale * Math.exp(-Math.sign(event.deltaY) * .17)));
+    mapCamera = {x:pivot.x + (canvas.clientWidth / 2 - point.x) / scale,
+        y:pivot.y + (canvas.clientHeight / 2 - point.y) / scale, scale};
+    drawMap();
+}, {passive:false});
+canvas.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    touchOrder = false;
+    setMapSelection([], false);
+});
+unit.addEventListener("change", () => {
+    targetZ.value = "";
+    const id = selectedUnitId(session);
+    if (selectableMarkers().some(marker => marker.unitId === id)) setMapSelection([id], false);
+    else updateControls();
+});
+mapFit.addEventListener("click", () => { mapCamera = null; drawMap(); });
+mapTouchOrder.addEventListener("click", () => {
+    touchOrder = !touchOrder;
+    mapFeedback(touchOrder ? "Коснитесь точки назначения или цели." : "Выделено юнитов — " + mapSelection.size);
+    updateMapControls();
+});
+
+function updateMcpPanel() {
+    const current = session;
+    const pvp = current?.scenario === PVP;
+    const pvpOccupied = pvp && current.latest && current.latest.phase !== "WAITING";
+    const playerCode = !pvpOccupied && current?.roomCode;
+    const code = playerCode || current?.observationCode;
+    const guide = mcpPanel.querySelector(".action-link").href;
+    mcpPromptLabel.hidden = mcpCopy.hidden = !code;
+    const text = !current ? "Создайте комнату или подключитесь к игре, чтобы получить ключ."
+        : !code ? "Для подключения нейросети нужен ключ, который выдал сервер при создании комнаты."
+        : !playerCode ? (pvpOccupied ? "Оба места в PvP заняты. По этому ключу нейросеть может наблюдать вашу сторону."
+            : "По этому ключу нейросеть подключится как наблюдатель.")
+        : pvp ? "В PvP нейросеть займёт свободную сторону по ключу игрока."
+        : current.observe ? "Передайте текст нейросети для входа в слот управления."
+        : "Нажмите «Передать место управления», затем отправьте текст нейросети. Карта останется открытой.";
+    mcpMessage.textContent = text;
+    const role = playerCode ? "как игрок" : "как наблюдатель";
+    const prompt = code ? [
+        "Подключись к действующей игре W22NDC " + role + ".",
+        "Инструкция — " + guide,
+        "Для входа по ключу используй MCP 0.0.6 или новее — https://github.com/Degtiv/w22ndc-mcp/releases/tag/v0.0.6",
+        "Игровой сервер — " + current.server,
+        "Вызови join_room с roomCode " + code + " и проверь состояние игры."
+    ].join("\n") : "";
+    if (mcpPrompt.value !== prompt) { mcpPrompt.value = prompt; mcpCopyStatus.textContent = ""; }
+}
+
+mcpOpen.addEventListener("click", event => {
+    event.preventDefault();
+    mcpPanel.hidden = false;
+    mcpOpen.setAttribute("aria-expanded", "true");
+    updateMcpPanel();
+    mcpPanel.scrollIntoView({block:"nearest"});
+});
+document.querySelector("#mcp-close").addEventListener("click", () => {
+    mcpPanel.hidden = true;
+    mcpOpen.setAttribute("aria-expanded", "false");
+    mcpOpen.focus();
+});
+mcpCopy.addEventListener("click", async () => {
+    try {
+        if (navigator.clipboard) await navigator.clipboard.writeText(mcpPrompt.value);
+        else { mcpPrompt.focus(); mcpPrompt.select(); if (!document.execCommand("copy")) throw Error("Copy failed"); }
+        mcpCopyStatus.textContent = "Текст скопирован.";
+    } catch {
+        mcpPrompt.focus();
+        mcpPrompt.select();
+        mcpCopyStatus.textContent = "Скопируйте выделенный текст.";
+    }
 });
 
 new ResizeObserver(drawMap).observe(canvas);
