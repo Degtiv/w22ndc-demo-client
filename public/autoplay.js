@@ -228,7 +228,7 @@ export async function playMission(scenario, game) {
     if (!assembly) return;
 
     game.progress("Автопрохождение · вызов сборщика");
-    await action("DEPLOY_COLLECTOR");
+    if (!game.state().collector) await action("DEPLOY_COLLECTOR");
     const { reportedPileId, reportedPile } = game.state();
     const trips = inspection ? [...sources] : Array.from({ length: 5 }, () => [reportedPileId, reportedPile]);
     for (const [id, point] of trips) {

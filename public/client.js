@@ -24,6 +24,7 @@ const joinRoomButton = document.querySelector("#join-room");
 const roomList = document.querySelector("#room-list");
 const roomOptions = document.querySelector("#room-options");
 const roomFeedback = document.querySelector("#room-feedback");
+const activeRoomCode = document.querySelector("#active-room-code");
 const pvpTarget = document.querySelector("#pvp-target");
 const pvpTargetLabel = document.querySelector("#pvp-target-label");
 const resignMatch = document.querySelector("#resign-match");
@@ -69,7 +70,7 @@ const RECOVERY = "recovery";
 const PVP = "artifact-hunt";
 const campaignOptions = missionOptions.filter(option => option.value !== PVP);
 const joinRequests = new Map();
-const PvPRoles = { SCOUT:"SCOUT", COLLECTOR:"COLLECTOR", COMBAT:"FIGHTER" };
+const PvPRoles = { SCOUT:"SCOUT", COLLECTOR:"COLLECTOR" };
 const PvPNames = { SCOUT:"Разведдрон", COLLECTOR:"Сборщик", FIGHTER:"Боевой дрон" };
 
 if (android) {
@@ -195,15 +196,18 @@ function goOrder(target) {
 
 function selectedUnitId(current) {
     if (current?.scenario === PVP) return competitiveActor(current.latest)?.id;
-    if (current?.scenario === "recon") return "scout";
-    if (current?.scenario === CAMERA_MISSION) return "relay";
+    if (unit.value !== "COLLECTOR") {
+        if (current?.scenario === "recon") return "scout";
+        if (current?.scenario === CAMERA_MISSION) return "relay";
+        if (current?.scenario === "wave-speedlink") return "pursuer";
+    }
     return unit.value.toLowerCase();
 }
 
 function commandRequest(current, order) {
     if (!order) return gameRequest("/orders/" + selectedUnitId(current), current, "DELETE");
     const { unitId, ...body } = order;
-    const path = body.type === "ASSEMBLE" || body.type === "DEPLOY_COLLECTOR" ? "/workshop-actions"
+    const path = ["ASSEMBLE","ASSEMBLE_COLLECTOR","DEPLOY_COLLECTOR"].includes(body.type) ? "/workshop-actions"
         : "/orders/" + (unitId ?? (body.type === "FIRE" ? "combat" : "collector"));
     return gameRequest(path, current, "POST", body);
 }
@@ -244,12 +248,21 @@ function selectedHeading(collector) {
 }
 
 function observation(state, scenario) {
+    const scene = projectScene(state, scenario);
+    if (!state?.objects?.length) return scene;
+    return { ...scene, markers:scene.markers.map(marker => {
+        const contact = state.objects.find(item => item.kind !== "WALL" && item.position.x === marker.x && item.position.y === marker.y);
+        return contact ? { ...marker, width:contact.widthMeters, depth:contact.depthMeters, radius:contact.radiusMeters ?? marker.radius } : marker;
+    }) };
+}
+
+function projectScene(state, scenario) {
     if (scenario === PVP) {
         const arena = state.arena;
         if (!arena) return EMPTY_SCENE;
         const markers = [{ kind:"center", ...arena.base.position }];
         for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(), ...drone.position });
-        for (const enemy of state.opponents) markers.push({kind:"evader", ...enemy.position,label:enemy.id.slice(5)});
+        for (const enemy of state.opponents) markers.push({kind:"evader", ...enemy.position,width:enemy.widthMeters,depth:enemy.depthMeters,radius:enemy.radiusMeters,label:enemy.id.slice(5)});
         for (const pile of state.piles) markers.push({kind:"pile",...pile.position,radius:pile.radiusMeters,label:String(pile.id)});
         const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
             ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
@@ -266,8 +279,11 @@ function observation(state, scenario) {
     if (scenario === "wave-speedlink" || scenario === CAMERA_MISSION) {
         const camera = scenario === CAMERA_MISSION;
         const markers = [["center", state.center?.position], [camera ? "relay" : "pursuer", camera ? state.relay : state.pursuer],
-            [camera ? "target" : "evader", state.visibleTarget?.position]]
+            [camera ? "target" : "evader", state.visibleTarget?.position], ["collector", state.collector]]
             .filter(([, point]) => validPoint(point)).map(([kind, point]) => ({ kind, ...point }));
+        const mark = markers.find(item => item.kind === "target" || item.kind === "evader");
+        if (mark && state.visibleTarget) Object.assign(mark, {width:state.visibleTarget.widthMeters,
+            depth:state.visibleTarget.depthMeters,radius:state.visibleTarget.radiusMeters});
         return { markers, walls: state.visibleWalls ?? [] };
     }
     const assembly = scenario !== "recon";
@@ -276,7 +292,7 @@ function observation(state, scenario) {
     const center = assembly ? state.workshop?.position : state.center?.position;
     const scout = assembly ? state.scout : state.drone?.position;
     const markers = [
-        ["center", center], ["scout", scout], ["collector", assembly ? state.collector : null],
+        ["center", center], ["scout", scout], ["collector", state.collector],
         ["built", assembly ? state.assembledDrone?.position : null],
         ["reported", (assembly ? !state.piles.some(pile => pile.id === state.reportedPileId) : !visible)
             ? reported : null]
@@ -385,7 +401,10 @@ function drawMap() {
         const y = yAt(marker.y);
         context.beginPath();
         const radius = marker.radius ? Math.max(2, marker.radius * scale) : marker.kind === "center" ? 7 : 6;
-        context.arc(x, y, radius, 0, Math.PI * 2);
+        if (!marker.radius && marker.width && marker.depth) {
+            const w = marker.width * scale, h = marker.depth * scale;
+            context.rect(x - w / 2, y - h / 2, w, h);
+        } else context.arc(x, y, radius, 0, Math.PI * 2);
         context.fillStyle = MARKER[marker.kind].color;
         if (marker.kind === "reported" || marker.outline) {
             context.strokeStyle = context.fillStyle;
@@ -714,7 +733,9 @@ function updateControls() {
     const pvp = form.elements.mission.value === PVP;
     demoMissionButton.hidden = pvp;
     newMissionButton.textContent = pvp ? "Создать комнату PvP" : "Новая миссия";
-    findRoomsButton.hidden = joinRoomButton.hidden = !pvp;
+    findRoomsButton.hidden = !pvp;
+    activeRoomCode.hidden = !session?.roomCode;
+    activeRoomCode.textContent = session?.roomCode ? "Ключ комнаты · " + session.roomCode : "";
     findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (!pvp) roomList.hidden = true;
     if (session?.scenario === PVP) {
@@ -741,22 +762,30 @@ function updateControls() {
             : option.value === "COMBAT" ? !range : !recovery;
         option.disabled = !optionEnabled[option.value];
     }
-    if (state && !optionEnabled[unit.value]) unit.value = recovery && optionEnabled.RELAY ? "RELAY" : recovery ? "COLLECTOR" : "SCOUT";
+    optionEnabled.SCOUT = !recovery && !camera && !pursuit && (assembly ? !!state?.scout : !!state?.droneLinked);
+    optionEnabled.COLLECTOR = !!state?.collector;
+    optionEnabled.RELAY = camera ? !piloting && !!state?.relay && state.radioLinked !== false : optionEnabled.RELAY;
+    for (const option of unit.options) {
+        if (["SCOUT","RELAY","COLLECTOR"].includes(option.value)) {
+            option.hidden = option.value === "RELAY" ? !recovery && !camera : option.value === "SCOUT" ? recovery || camera || pursuit : false;
+            option.disabled = !optionEnabled[option.value];
+        }
+    }
+    if (state && !optionEnabled[unit.value]) unit.value = Object.keys(optionEnabled).find(key => optionEnabled[key]) ?? "SCOUT";
     const canSend = showCommands && !session.sending;
     const detector = locatorUnit(session);
     scanButton.hidden = !showCommands || !detector;
     scanButton.disabled = !canSend || !!session?.scanning;
-    const manual = canSend && (assembly && !!state.scout || state.droneLinked || camera && !piloting && state.relay && state.radioLinked !== false
-        || recovery && optionEnabled[unit.value]) && !pursuit;
+    const manual = canSend && optionEnabled[unit.value];
     const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state;
     controlsTitle.textContent = session?.observe ? "Наблюдение за миссией" : "Управление миссией";
     stopDemoButton.hidden = !session?.demo;
-    unitLabel.hidden = !assembly && !recovery;
+    unitLabel.hidden = moveForm.hidden;
     moveForm.hidden = !showCommands || pursuit || camera && piloting;
     commandRow.hidden = moveForm.hidden;
     pileControls.hidden = !showCommands || !piles.length;
-    assemblyParts.hidden = !manual || !assembly || !state?.stock?.length || !!state.assembledDrone;
+    assemblyParts.hidden = !manual || !assembly || !state?.stock?.length;
     if (!assemblyParts.hidden) updatePartChoices(stockChoices, state.stock);
     recoveryControls.hidden = !showCommands || !recovery || !state?.spares?.length || !state.recovered;
     if (!recoveryControls.hidden) updatePartChoices(spareChoices, state.spares, true);
@@ -805,6 +834,7 @@ function updateControls() {
         FACE_PILE: state.reportedPile && selected?.canReach,
         UNLOAD: state.cargo?.length || state.wagons?.length,
         DETACH: state.wagons?.length,
+        ASSEMBLE_COLLECTOR: !!state.collector && !!state.stock?.length,
         ASSEMBLE: !state.assembledDrone && state.missing?.length === 0,
         INSPECT: selected?.canInteract,
         TAKE: selected?.canInteract && !held,
@@ -838,7 +868,7 @@ function updateCompetitiveControls(state) {
     const actor = competitiveActor(state);
     const actorOrders = actor?.orders ?? [];
     const isCollector = actor?.role === "COLLECTOR";
-    const isFighter = actor?.role === "FIGHTER";
+    const isFighter = actorOrders.includes("FIRE");
     controls.hidden = !state;
     controlsTitle.textContent = session.observe ? "Наблюдение за матчем" : "Поиск артефакта";
     stopDemoButton.hidden = speedlinkControls.hidden = speedlinkInputs.hidden = true;
@@ -1005,7 +1035,11 @@ async function poll(current) {
             current.timer = setTimeout(() => poll(current),nextDelay);
             return;
         }
-        if (state.phase !== "RUNNING") return;
+        if (state.phase !== "RUNNING") {
+            if (state.competitive || state.phase === "FAILED") return;
+            current.timer = setTimeout(() => poll(current), 1200);
+            return;
+        }
         if (current.scenario === "wave-speedlink" && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
             current.speedlinkStarted = true;
             openSpeedlink(current, !current.observe);
@@ -1033,6 +1067,15 @@ async function refreshLocatorView(current) {
         const error = new Error("Для подключения нужен игровой сервер с API v2");
         error.status = 400;
         throw error;
+    }
+    if (session !== current || generation < current.appliedView) return current.latest;
+    if (current.scenario !== scenario) {
+        releaseSpeedlink(current);
+        current.speedlinkStarted = false;
+        current.locators.clear();
+        current.latest = current.report = null;
+        current.demo = null;
+        scanPanel.hidden = true;
     }
     const observations = [];
     if (summary.phase === "RUNNING") {
@@ -1100,7 +1143,7 @@ async function createMission(auto) {
         form.elements.id.value = id;
         form.elements.token.value = mission.token;
         form.elements.mission.value = request.scenario;
-        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token }, auto);
+        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, roomCode:mission.roomCode }, auto);
     } catch (error) {
         if (creation === request) {
             status(error.status === 404 ? "На этом сервере выбранная миссия недоступна" : error.message, "error");
@@ -1141,9 +1184,35 @@ async function joinCompetitiveRoom(id) {
         form.elements.id.value = game.gameId;
         form.elements.token.value = game.token;
         roomList.hidden = true;
-        beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token});
+        beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token,roomCode:game.roomCode});
     } catch (error) {
         if (creation === request) status(error.status === 409 ? "Комната заполнена или закрыта" : error.message,"error");
+    } finally {
+        if (creation === request) creation = null;
+        updateControls();
+    }
+}
+
+async function joinByCode() {
+    const roomCode = form.elements.roomCode.value.trim().toUpperCase();
+    if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(roomCode)) {
+        status("Введите ключ комнаты из восьми символов.", "error");
+        return;
+    }
+    if (creation) return;
+    const request = {server:form.elements.server.value.trim(), scenario:form.elements.mission.value, controller:new AbortController()};
+    creation = request;
+    updateControls();
+    try {
+        const game = await gameRequest("/join-code", request, "POST", {roomCode, requestId:joinRequestId(request.server, roomCode)});
+        if (creation !== request) return;
+        form.elements.id.value = game.gameId;
+        form.elements.token.value = game.token;
+        form.elements.mission.value = game.mission;
+        beginSession({server:request.server, scenario:game.mission, id:game.gameId, token:game.token,
+            roomCode:game.roomCode, observe:form.elements.observe.checked});
+    } catch (error) {
+        if (creation === request) status(error.message, "error");
     } finally {
         if (creation === request) creation = null;
         updateControls();
@@ -1271,7 +1340,7 @@ form.addEventListener("submit", event => {
 newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
 form.elements.mission.addEventListener("change",updateControls);
-joinRoomButton.addEventListener("click",()=>joinCompetitiveRoom(form.elements.id.value));
+joinRoomButton.addEventListener("click",joinByCode);
 findRoomsButton.addEventListener("click",findCompetitiveRooms);
 pvpTarget.addEventListener("change",updateControls);
 resignMatch.addEventListener("click",async () => {
@@ -1282,14 +1351,20 @@ resignMatch.addEventListener("click",async () => {
         await refreshLocatorView(current);
     } catch (error) { if (session === current) feedback(error.message,"error"); }
 });
-nextMissionButton.addEventListener("click", () => {
+nextMissionButton.addEventListener("click", async () => {
     const current = session;
-    if (current?.latest?.phase !== "SUCCEEDED" || current.observe || creation) return;
-    const next = campaignOptions[campaignOptions.findIndex(opt => opt.value === current.scenario) + 1];
-    if (!next) return;
-    form.elements.server.value = current.server;
-    form.elements.mission.value = next.value;
-    void createMission(false);
+    if (current?.latest?.phase !== "SUCCEEDED" || current.observe || current.sending || creation) return;
+    current.sending = true;
+    nextMissionButton.disabled = true;
+    try {
+        await gameRequest("/advance", current, "POST", {fromMission:current.scenario});
+        if (session === current) await refreshLocatorView(current);
+    } catch (error) {
+        if (session === current) feedback(error.message, "error");
+    } finally {
+        current.sending = false;
+        updateControls();
+    }
 });
 disconnectButton.addEventListener("click", () => {
     cancelCreation();
@@ -1335,8 +1410,13 @@ for (const button of orderButtons) {
             order.unitId = selectedUnitId(session);
             if (type === "FIRE") order.targetUnitId = pvpTarget.value;
         }
-        if (type === "ASSEMBLE") {
+        if (type === "ASSEMBLE" || type === "ASSEMBLE_COLLECTOR") {
             const partIds = [...stockChoices.querySelectorAll("input:checked")].map(input => input.value);
+            if (type === "ASSEMBLE_COLLECTOR" && partIds.length === 0) {
+                assemblyParts.open = true;
+                feedback("Выберите корпус и модули сборщика в списке деталей.", "error");
+                return;
+            }
             if (partIds.length) order.partIds = partIds;
         }
         void sendManual(order);

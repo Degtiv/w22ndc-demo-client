@@ -41,13 +41,17 @@
         <label class="join-control">Токен игрока
             <input id="token" name="token" type="password" placeholder="token" required>
         </label>
+        <label>Ключ комнаты
+            <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
+        </label>
+        <p id="active-room-code" class="versions" hidden></p>
         <div class="form-actions">
             <button id="new-mission" type="button" class="primary">Новая миссия</button>
             <button id="demo-mission" type="button">Автопрохождение</button>
             <button id="find-rooms" type="button" hidden>Открытые комнаты</button>
-            <button id="join-room" type="button" hidden>Войти в PvP по ID</button>
+            <button id="join-room" type="button">Войти по ключу</button>
             <button id="join-toggle" type="button" aria-expanded="false" hidden>Войти по ID</button>
-            <label class="join-control observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
+            <label class="observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
             <button class="join-control" type="submit">Подключить по токену</button>
             <button id="disconnect" type="button" disabled>Отключить</button>
         </div>
@@ -98,6 +102,7 @@
                 <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
                 <button type="button" data-order="DETACH" data-assembly>Отцепить последний вагон</button>
                 <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
+                <button type="button" data-order="ASSEMBLE_COLLECTOR" data-assembly>Собрать сборщик</button>
                 <button type="button" data-order="FIRE" data-range>Выстрелить</button>
                 <button id="cancel-orders" type="button">Отменить приказы дрона</button>
             </div>

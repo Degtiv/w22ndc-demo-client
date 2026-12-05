@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.16";
+    public static final String VERSION = "0.0.17";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -39,7 +39,7 @@ public class DemoClient {
     private record Route(URI endpoint, String mission, String gameId) {}
 
     private enum Operation {
-        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), ROOMS("GET"),
+        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), ADVANCE("POST"), ROOMS("GET"),
         ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
@@ -109,6 +109,8 @@ public class DemoClient {
                 case "/locators" -> Operation.LOCATORS;
                 case "/missions" -> Operation.CREATE;
                 case "/join-room" -> Operation.JOIN;
+                case "/join-code" -> Operation.JOIN_CODE;
+                case "/advance" -> Operation.ADVANCE;
                 case "/public-rooms" -> Operation.ROOMS;
                 case "/resign" -> Operation.RESIGN;
                 case "/workshop-actions" -> Operation.WORKSHOP;
@@ -154,7 +156,7 @@ public class DemoClient {
         }
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
         boolean usesToken = operation != Operation.CREATE && operation != Operation.VERSION_INFO
-            && operation != Operation.ROOMS && operation != Operation.JOIN;
+            && operation != Operation.ROOMS && operation != Operation.JOIN && operation != Operation.JOIN_CODE;
         if (usesToken && (authorization == null || !BEARER.matcher(authorization).matches())) {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
@@ -178,7 +180,8 @@ public class DemoClient {
                 : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + route.mission() + "\"}}";
             body = HttpRequest.BodyPublishers.ofString(json);
             request.header("Content-Type", JSON);
-        } else if (operation == Operation.JOIN || operation == Operation.AIM || operation == Operation.WORKSHOP
+        } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.ADVANCE
+                || operation == Operation.AIM || operation == Operation.WORKSHOP
                 || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
@@ -237,9 +240,10 @@ public class DemoClient {
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
             case ROOMS -> query.size() == 2 && PVP.equals(scenario);
+            case JOIN_CODE -> query.size() == 2;
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
             case JOIN, RESIGN -> query.size() == 3 && PVP.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case STATE, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
+            case ADVANCE, STATE, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
@@ -253,6 +257,8 @@ public class DemoClient {
         String suffix = switch (operation) {
             case CREATE -> "/games";
             case JOIN -> "/games/" + id + "/join";
+            case JOIN_CODE -> "/rooms/join";
+            case ADVANCE -> "/campaign/advance";
             case ROOMS -> "/public/rooms";
             case RESIGN -> "/center/link";
             case VERSION_INFO -> "/version";

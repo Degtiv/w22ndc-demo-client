@@ -51,6 +51,8 @@ final class GameApi {
         boolean pvp = "artifact-hunt".equals(mission);
         boolean rooms = pvp && "/public-rooms".equals(operation) && "GET".equals(method);
         boolean join = pvp && "/join-room".equals(operation) && "POST".equals(method);
+        boolean joinCode = "/join-code".equals(operation) && "POST".equals(method);
+        boolean advance = "/advance".equals(operation) && "POST".equals(method);
         boolean cameraLesson = "camera-training".equals(mission);
         boolean photo = cameraLesson && "/camera-photo".equals(operation) && "POST".equals(method);
         boolean aim = cameraLesson && "/camera-aim".equals(operation) && "POST".equals(method);
@@ -65,6 +67,10 @@ final class GameApi {
             path = "/version";
         } else if (rooms) {
             path = "/public/rooms";
+        } else if (joinCode) {
+            if (json == null || json.length() > MAX_ORDER_BYTES) return error(400, "INVALID_CONNECTION");
+            path = "/rooms/join";
+            data = json.getBytes(StandardCharsets.UTF_8);
         } else if (join) {
             if (id == null || !UUID.fromString(id).toString().equalsIgnoreCase(id) || json == null || json.length() > MAX_ORDER_BYTES) {
                 return error(400, "INVALID_CONNECTION");
@@ -91,8 +97,8 @@ final class GameApi {
                 path = "/camera/photo";
             } else if (scan) {
                 path = "/locators/" + locator.group(1) + "/report";
-            } else if (aim || workshop || orders) {
-                path = aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
+            } else if (aim || workshop || orders || advance) {
+                path = advance ? "/campaign/advance" : aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
                 if ("POST".equals(method)) {
                     if (json == null || json.length() > MAX_ORDER_BYTES) {
                         return error(400, "INVALID_ORDER");

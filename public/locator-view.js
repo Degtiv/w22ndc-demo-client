@@ -1,12 +1,13 @@
 export function projectLocatorView(summary, observations, previous, report) {
     const scenario = summary.objectives[0].id;
+    observations = [...observations].sort((a, b) => a.tick - b.tick || a.locator.id.localeCompare(b.locator.id));
     if (summary.mode === "pvp") {
-        const latest = observations.find(view => view.arena);
+        const latest = observations.findLast(view => view.arena);
         const objects = [...new Map(observations.flatMap(view => view.objects.map(item => [item.id,item]))).values()];
         const piles = new Map();
         for (const view of observations) {
             for (const pile of view.arena?.piles ?? []) {
-                if (!piles.has(pile.id) || pile.canReach) piles.set(pile.id,pile);
+                piles.set(pile.id,pile);
             }
         }
         const ownPrefix = summary.team.toLowerCase() + "-";
@@ -18,7 +19,7 @@ export function projectLocatorView(summary, observations, previous, report) {
         return { ...previous, phase: summary.phase, centerOnline: summary.phase !== "FAILED",
             reportedParts: report?.objects.find(item => item.kind === "PILE")?.position ?? previous.reportedParts };
     }
-    const lead = observations[0];
+    const lead = observations.at(-1);
     const facts = lead?.telemetry;
     const objects = [...new Map(observations.flatMap(view => view.objects.map(item => [item.id, item]))).values()];
     const aircraft = Object.assign({}, ...observations.map(view => view.telemetry.aircraft));
@@ -30,12 +31,12 @@ export function projectLocatorView(summary, observations, previous, report) {
     const target = objects.find(item => item.kind === "TARGET");
     const orders = { active: facts?.orders.active, pendingCount: facts?.orders.pending ?? 0, lastOutcome: facts?.orders.last };
     const core = { ...orders, tick: Math.max(previous?.tick ?? 0, ...observations.map(view => view.tick)),
-        phase: summary.phase, centerOnline: summary.phase !== "FAILED", center: facts?.center ?? previous?.center,
+        phase: summary.phase, objects, centerOnline: summary.phase !== "FAILED", center: facts?.center ?? previous?.center,
         maxAltitudeMeters: facts?.maxAltitudeMeters, visibleWalls, stage: facts?.stage };
 
     if (scenario === "recon") {
         const scout = aircraft.scout;
-        return { ...core, droneLinked: !!scout, reportedParts: facts?.reportedPile?.position,
+        return { ...core, collector:ground.collector?.position, droneLinked: !!scout, reportedParts: facts?.reportedPile?.position,
             drone: scout && { ...scout, ...orders, maxAltitudeMeters: facts.maxAltitudeMeters, visibleWalls,
                 visibleParts: pile?.position, visiblePartsId: pile && Number(pile.id.split(":")[1]),
                 visiblePartsRadiusMeters: pile?.radiusMeters } };
@@ -44,7 +45,7 @@ export function projectLocatorView(summary, observations, previous, report) {
         const flyer = aircraft.pursuer ?? aircraft.relay;
         const units = Object.entries(aircraft).map(([id, drone]) => ({ id,
             abilities: drone.speedlinkLinked ? ["WAVESPEEDLINK"] : [] }));
-        return { ...core, units, pursuer: aircraft.pursuer?.position, relay: aircraft.relay?.position,
+        return { ...core, units, collector:ground.collector?.position, pursuer: aircraft.pursuer?.position, relay: aircraft.relay?.position,
             altitudeMeters: flyer?.altitudeMeters, systems: flyer?.systems, visibleTarget: target,
             radioLinked: flyer?.radioLinked, speedlinkLinked: flyer?.speedlinkLinked, camera: lead?.locator.camera,
             captureTicks: facts?.capture?.ticks, requiredTicks: facts?.capture?.requiredTicks ?? 0 };

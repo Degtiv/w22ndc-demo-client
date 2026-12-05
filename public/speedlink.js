@@ -127,7 +127,11 @@ export class Speedlink {
         const contact = this.groups.get(2)?.values().next().value;
         const objective = this.groups.get(64)?.get(0);
         const pursuer = self ? point(...self.slice(1)) : null;
-        const target = contact ? point(...contact.slice(2)) : null;
+        const target = contact ? { ...point(...contact.slice(2, 5)),
+            widthMeters:contact[5] == null ? null : contact[5] / 100,
+            depthMeters:contact[6] == null ? null : contact[6] / 100,
+            heightMeters:contact[7] == null ? null : contact[7] / 100,
+            radiusMeters:contact[8] == null ? null : contact[8] / 100 } : null;
         if (target && this.target && tick > this.lastTick) {
             const elapsed = (tick - this.lastTick) / this.tickHz;
             this.targetVelocity = { x: (target.x - this.target.x) / elapsed, y: (target.y - this.target.y) / elapsed };
