@@ -18,14 +18,12 @@
         </div>
         <div class="page-actions">
             <div id="connection-status" class="status" role="status">Ожидание подключения</div>
+            <button type="button" id="disconnect" hidden>В лобби</button>
             <a href="#mcp-connection" id="mcp-open" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
         </div>
     </header>
 
     <form id="connection" method="post" autocomplete="off">
-        <label>Адрес сервера
-            <input id="server" name="server" type="url" value="http://127.0.0.1:18080" required>
-        </label>
         <label>Миссия
             <select id="scenario" name="mission">
                 <option value="recon">Разведка</option>
@@ -38,42 +36,58 @@
                 <option value="artifact-hunt">PvP · Поиск артефакта</option>
             </select>
         </label>
-        <label class="join-control">ID игры
-            <input id="mission-id" name="id" placeholder="gameId" spellcheck="false" required>
-        </label>
-        <label class="join-control">Токен игрока
-            <input id="token" name="token" type="password" placeholder="token" required>
-        </label>
-        <label>Ключ комнаты
-            <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
-        </label>
-        <div class="versions">
-            <p id="active-room-code" hidden></p>
-            <p id="observation-code" hidden></p>
-        </div>
         <div class="form-actions">
             <button id="new-mission" type="button" class="primary">Новая миссия</button>
             <button id="demo-mission" type="button">Автопрохождение</button>
             <button id="find-rooms" type="button" hidden>Открытые комнаты</button>
-            <button id="join-room" type="button">Войти по ключу</button>
-            <button id="join-toggle" type="button" aria-expanded="false" hidden>Войти по ID</button>
-            <label class="join-control observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
-            <button class="join-control" type="submit">Подключить по токену</button>
-            <button id="disconnect" type="button" disabled>Отключить</button>
         </div>
+        <div class="lobby-join">
+            <label>Ключ комнаты
+                <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
+            </label>
+            <button id="join-room" type="button">Войти по ключу</button>
+        </div>
+        <details class="lobby-settings" id="lobby-settings">
+            <summary>Сервер и доступ с другого устройства</summary>
+            <label>Адрес сервера
+                <input id="server" name="server" type="url" value="http://127.0.0.1:18080" required>
+            </label>
+            <button id="import-access" type="button">Открыть файл доступа</button>
+            <input type="file" id="access-file" accept=".json,application/json" hidden>
+        </details>
     </form>
 
     <section class="card mcp-card" id="mcp-connection" aria-labelledby="mcp-title" hidden>
         <header class="section-header"><h2 id="mcp-title">Подключение MCP</h2><button id="mcp-close" type="button">Закрыть</button></header>
         <div class="controls-body">
-            <p id="mcp-message" class="notice"></p>
-            <label id="mcp-prompt-label" hidden>Текст для нейросети<textarea id="mcp-prompt" rows="5" readonly></textarea></label>
-            <div class="command-row">
-                <a class="action-link" href="https://w22ndc.sknt.ru/mcp/" rel="noreferrer">Инструкция по настройке MCP</a>
-                <button type="button" id="handoff-slot" hidden>Передать место управления</button>
-                <button id="mcp-copy" type="button" class="primary" hidden>Скопировать текст</button>
-                <span id="mcp-copy-status" role="status"></span>
+            <div class="command-row" id="mcp-join-actions">
+                <button type="button" id="mcp-enter-code">Ввести код</button>
+                <button type="button" id="mcp-scan-code" hidden>Сканировать QR</button>
             </div>
+            <p id="mcp-message" class="notice"></p>
+            <ul id="room-slots" class="room-slots" aria-label="Места управления" hidden></ul>
+            <section id="invite-details" class="invite-details" hidden aria-label="Доступы к комнате">
+                <div id="own-access" hidden>
+                    <h3>Моя сторона · управление</h3>
+                    <p class="notice">Для нейросети или второго клиента. Оба смогут отдавать приказы за вашу сторону.</p>
+                    <button id="export-access" type="button">Сохранить файл доступа</button>
+                    <button type="button" id="mcp-copy">Скопировать инструкцию для нейросети</button>
+                    <details id="handoff-details" hidden>
+                        <summary>Передать управление целиком</summary>
+                        <button type="button" id="handoff-slot">Освободить своё место</button>
+                    </details>
+                </div>
+                <div id="opponent-access" hidden>
+                    <h3>Соперник · управление другой стороной</h3>
+                    <p class="notice" id="active-room-code"></p>
+                </div>
+                <div id="observer-access" hidden>
+                    <h3>Наблюдение за моей стороной</h3>
+                    <p class="notice" id="observation-code"></p>
+                </div>
+            </section>
+            <a class="action-link" href="https://w22ndc.sknt.ru/mcp/" rel="noreferrer">Настройка MCP</a>
+            <p id="mcp-copy-status" class="notice" role="status"></p>
         </div>
     </section>
 
@@ -83,7 +97,15 @@
         <div id="room-options" class="command-row"></div>
     </section>
 
-    <div class="dashboard">
+    <section id="mission-result" class="card result-card" aria-labelledby="result-title" tabindex="-1" hidden>
+        <header class="section-header"><h2 id="result-title">Итог игры</h2><button id="next-mission" type="button" class="primary" hidden></button></header>
+        <div class="controls-body">
+            <p id="result-summary"></p>
+            <dl class="campaign-stats" id="result-stats"></dl>
+        </div>
+    </section>
+
+    <div class="dashboard" hidden>
         <section class="card map-card" aria-labelledby="map-title">
             <header class="section-header">
                 <h2 id="map-title">Карта наблюдений</h2>
@@ -91,27 +113,31 @@
                     <button id="map-fit" type="button" hidden>Вписать</button></div>
             </header>
             <div id="map-command-bar" class="map-command-bar" hidden>
-                <div><p id="map-hint"></p><p id="map-command-status" role="status">Выберите юниты.</p></div>
-                <button type="button" id="map-touch-order" aria-pressed="false" hidden>Указать цель</button>
+                <p id="map-command-status" role="status">Выберите юниты.</p>
+                <div class="command-row">
+                    <button type="button" id="map-touch-order" aria-pressed="false">Указать цель</button>
+                    <button type="button" id="map-turn" aria-pressed="false" hidden>Развернуть</button>
+                    <div class="altitude-control" id="altitude-controls" hidden>
+                        <button type="button" id="altitude-down" aria-label="Снизиться на 2 метра">−</button>
+                        <output id="altitude-value">0 м</output>
+                        <button type="button" id="altitude-up" aria-label="Подняться на 2 метра">+</button>
+                    </div>
+                </div>
+                <p id="map-hint"></p>
             </div>
             <div class="map-field">
                 <canvas id="map" tabindex="0" aria-label="Карта объектов из телеметрии игрока" aria-describedby="map-hint"></canvas>
                 <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
             </div>
             <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
+            <p id="mission-goal" class="notice"></p>
         </section>
-        <section class="card state-card" aria-labelledby="state-title">
-            <header class="section-header"><h2 id="state-title">Состояние миссии</h2></header>
+        <details id="telemetry-panel" class="card state-card" hidden>
+            <summary class="section-header">Телеметрия и диагностика</summary>
             <div id="state-details"></div>
             <details id="raw-details" hidden><summary>Ответ API</summary><pre id="raw-state"></pre></details>
-        </section>
+        </details>
     </div>
-
-    <section class="card campaign-card" aria-labelledby="campaign-title" hidden>
-        <header class="section-header"><h2 id="campaign-title">Кампания</h2><button id="next-mission" type="button" class="primary" hidden></button></header>
-        <dl id="campaign-stats" class="campaign-stats"></dl>
-        <p id="campaign-result" class="notice"></p>
-    </section>
 
     <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
         <header class="section-header">
@@ -119,8 +145,7 @@
             <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
         </header>
         <div class="controls-body">
-            <p id="mission-goal" class="notice"></p>
-            <form id="move-order" method="post" class="move-form">
+            <div id="move-order" class="move-form">
                 <label id="unit-label">Юнит
                     <select id="order-unit">
                         <option value="SCOUT">Разведдрон</option>
@@ -131,16 +156,10 @@
                         <option value="RECOVERED">Восстанавливаемый дрон</option>
                     </select>
                 </label>
-                <label>X, м<input id="target-x" type="number" step="any" required></label>
-                <label>Y, м<input id="target-y" type="number" step="any" required></label>
-                <label id="altitude-label" hidden>Z, м<input id="target-z" type="number" min="0" step="any"></label>
-                <button id="send-go" type="submit" class="primary">Двигаться</button>
-                <button id="change-altitude" type="button" hidden>Только высота</button>
-            </form>
+            </div>
             <div id="command-row" class="command-row">
                 <label id="pvp-target-label" hidden>Цель<select id="pvp-target"></select></label>
                 <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
-                <button type="button" data-order="TURN" data-assembly>Развернуть к X/Y</button>
                 <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
                 <button type="button" data-order="PUT_GROUND" data-assembly>Положить на землю</button>
                 <button type="button" data-order="HITCH" data-assembly>Прицепить к буксиру</button>
@@ -211,6 +230,12 @@
         </div>
     </section>
 
+    <section class="card campaign-card" aria-labelledby="campaign-title" hidden>
+        <header class="section-header"><h2 id="campaign-title">Прогресс кампании</h2></header>
+        <dl id="campaign-stats" class="campaign-stats"></dl>
+    </section>
+
+    <footer id="mobile-privacy" hidden><a href="https://w22ndc.sknt.ru/privacy/" rel="noreferrer">Конфиденциальность</a></footer>
 </main>
 </body>
 </html>

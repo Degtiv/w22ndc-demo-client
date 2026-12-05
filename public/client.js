@@ -23,8 +23,14 @@ const touchMap = android || window.matchMedia("(any-pointer: coarse)").matches;
 const mcpOpen = document.querySelector("#mcp-open");
 const mcpPanel = document.querySelector("#mcp-connection");
 const mcpMessage = document.querySelector("#mcp-message");
-const mcpPrompt = document.querySelector("#mcp-prompt");
-const mcpPromptLabel = document.querySelector("#mcp-prompt-label");
+const inviteDetails = document.querySelector("#invite-details");
+const ownAccess = document.querySelector("#own-access");
+const roomSlots = document.querySelector("#room-slots");
+const opponentAccess = document.querySelector("#opponent-access");
+const observerAccess = document.querySelector("#observer-access");
+const handoffDetails = document.querySelector("#handoff-details");
+const accessFile = document.querySelector("#access-file");
+const lobbySettings = document.querySelector("#lobby-settings");
 const mcpCopy = document.querySelector("#mcp-copy");
 const mcpCopyStatus = document.querySelector("#mcp-copy-status");
 const legend = document.querySelector("#legend");
@@ -48,7 +54,12 @@ const stopDemoButton = document.querySelector("#stop-demo");
 const controls = document.querySelector("#play-controls");
 const controlsTitle = document.querySelector("#controls-title");
 const campaignStats = document.querySelector("#campaign-stats");
-const campaignResult = document.querySelector("#campaign-result");
+const resultPanel = document.querySelector("#mission-result");
+const resultTitle = document.querySelector("#result-title");
+const resultSummary = document.querySelector("#result-summary");
+const resultStats = document.querySelector("#result-stats");
+const dashboard = document.querySelector(".dashboard");
+const telemetryPanel = document.querySelector("#telemetry-panel");
 const nextMissionButton = document.querySelector("#next-mission");
 const missionOptions = [...form.elements.mission.options];
 const campaignLog = new Map();
@@ -57,11 +68,12 @@ const moveForm = document.querySelector("#move-order");
 const commandRow = document.querySelector("#command-row");
 const unitLabel = document.querySelector("#unit-label");
 const unit = document.querySelector("#order-unit");
-const targetX = document.querySelector("#target-x");
-const targetY = document.querySelector("#target-y");
-const targetZ = document.querySelector("#target-z");
-const altitudeLabel = document.querySelector("#altitude-label");
-const altitudeButton = document.querySelector("#change-altitude");
+const mapTurn = document.querySelector("#map-turn");
+const altitudeControls = document.querySelector("#altitude-controls");
+const altitudeDown = document.querySelector("#altitude-down");
+const altitudeUp = document.querySelector("#altitude-up");
+const altitudeValue = document.querySelector("#altitude-value");
+const ALTITUDE_STEP = 2;
 const cancelButton = document.querySelector("#cancel-orders");
 const pileControls = document.querySelector("#pile-controls");
 const sourcePile = document.querySelector("#source-pile");
@@ -84,6 +96,7 @@ const closeLink = document.querySelector("#speedlink-close");
 const cameraPanel = new CameraPanel(gameRequest);
 const RECOVERY = "recovery";
 const PVP = "artifact-hunt";
+const PUBLIC_SERVER = "https://w22ndc.sknt.ru";
 const campaignOptions = missionOptions.filter(option => option.value !== PVP);
 const joinRequests = new Map();
 const PvPRoles = { SCOUT:"SCOUT", COLLECTOR:"COLLECTOR" };
@@ -91,19 +104,13 @@ const PvPNames = { SCOUT:"Разведдрон", COLLECTOR:"Сборщик", FIG
 
 if (android) {
     document.documentElement.classList.add("android-client");
-    form.elements.server.value = localStorage.getItem("w22ndc-server") ?? "";
-    form.elements.server.placeholder = "http://192.168.1.10:18080";
-    form.elements.server.addEventListener("change", () => {
-        localStorage.setItem("w22ndc-server", form.elements.server.value.trim());
-    });
-    const join = document.querySelector("#join-toggle");
-    join.hidden = false;
-    join.addEventListener("click", () => {
-        const show = form.dataset.join !== "true";
-        form.dataset.join = String(show);
-        join.setAttribute("aria-expanded", String(show));
-        join.textContent = show ? "Скрыть поля входа" : "Войти по ID";
-    });
+    form.elements.server.value = localStorage.getItem("w22ndc-server") || PUBLIC_SERVER;
+    form.elements.server.placeholder = PUBLIC_SERVER;
+    form.elements.server.pattern = "https://.*";
+    document.querySelector("#mobile-privacy").hidden = false;
+    const qr = document.querySelector("#mcp-scan-code");
+    qr.hidden = false;
+    qr.addEventListener("click", () => android.scanRoomCode());
 }
 
 const PART_NAME = {
@@ -151,13 +158,14 @@ const EMPTY_SCENE = { markers: [], walls: [] };
 
 let session = null;
 let creation = null;
+let pendingRoomInvitation = null;
 let scene = EMPTY_SCENE;
 let projection = null;
 let mapCamera = null;
 let mapGesture = null;
 let mapSelection = new Set();
 let mapDestination = null;
-let touchOrder = false;
+let mapMode = null;
 let versionRequest;
 
 async function showServerVersion() {
@@ -226,7 +234,10 @@ function commandRequest(current, order) {
     const { unitId, ...body } = order;
     const path = ["ASSEMBLE","ASSEMBLE_COLLECTOR","DEPLOY_COLLECTOR"].includes(body.type) ? "/workshop-actions"
         : "/orders/" + (unitId ?? (body.type === "FIRE" ? "combat" : "collector"));
-    return gameRequest(path, current, "POST", body);
+    return gameRequest(path, current, "POST", body).then(result => {
+        if (result?.orderId) current.matchStats.orders++;
+        return result;
+    });
 }
 
 function competitiveActor(state, role = PvPRoles[unit.value]) {
@@ -256,12 +267,6 @@ async function scanLocator(current, unitId) {
         await refreshLocatorView(current);
     }
     return scan;
-}
-
-function selectedHeading(collector) {
-    const target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
-    if (!collector || !validPoint(target) || target.x === collector.x && target.y === collector.y) return null;
-    return Math.atan2(target.y - collector.y, target.x - collector.x);
 }
 
 function observation(state, scenario) {
@@ -762,41 +767,90 @@ function updateCampaign(current, state) {
         ["Пройдено", wins.size + " / " + campaignOptions.length],
         ["Неудачных попыток", losses]
     ];
-    const signature = JSON.stringify(summary);
-    if (campaignStats.dataset.signature !== signature) {
-        campaignStats.dataset.signature = signature;
-        campaignStats.replaceChildren(...summary.map(([label, value]) => {
-            const cell = document.createElement("div");
-            cell.append(text("dt", label), text("dd", String(value)));
-            return cell;
-        }));
-    }
+    renderMetrics(campaignStats, summary);
     nextMissionButton.hidden = !next || state.phase !== "SUCCEEDED" || current.observe;
     nextMissionButton.disabled = !!creation;
     nextMissionButton.textContent = next ? "Далее · " + next.textContent : "";
-    campaignResult.textContent = finished ? current.observe && state.phase === "SUCCEEDED" && next
-        ? "Миссия выполнена. Для продолжения подключитесь к следующей игре по её ID."
-        : state.phase === "SUCCEEDED" && !next ? "Последняя миссия выполнена." : PHASE_NAME[state.phase] : "";
+}
+
+function renderMetrics(list, summary) {
+    const signature = JSON.stringify(summary);
+    if (list.dataset.signature === signature) return;
+    list.dataset.signature = signature;
+    list.replaceChildren(...summary.map(([label, value]) => {
+        const cell = document.createElement("div");
+        cell.append(text("dt", label), text("dd", String(value)));
+        return cell;
+    }));
+}
+
+function newMatchStats() {
+    return {firstTick:null, lastTick:0, seen:new Set(), orders:0};
+}
+
+const TEAM_NAME = {BLUE:"Синие", RED:"Красные"};
+const END_REASON = {DELIVERED:"Артефакт доставлен на базу.", OPPONENT_RESIGNED:"Одна из сторон сдалась.",
+    TIME_LIMIT:"Истекло время матча.", COLLECTORS_DISABLED:"Сборщики обеих сторон обездвижены."};
+
+function renderMatchResult(current, state) {
+    const finished = ["SUCCEEDED","FAILED","DRAW"].includes(state?.phase);
+    const show = finished && resultPanel.hidden;
+    resultPanel.hidden = !finished;
+    if (!finished) return;
+    const match = state.competitive;
+    const mission = missionOptions.find(option => option.value === current.scenario)?.textContent;
+    resultTitle.textContent = match ? "Матч завершён" : "Миссия завершена · " + mission;
+    const reason = match && END_REASON[match.end];
+    const winner = match?.winner ? "Победитель — " + TEAM_NAME[match.winner] : state.phase === "DRAW" ? "Ничья" : "Комната закрыта";
+    resultSummary.textContent = match ? winner + (reason ? ". " + reason : "")
+        : state.phase === "SUCCEEDED" ? "Цель выполнена." : "Связь с главным центром потеряна.";
+    const stats = current.matchStats;
+    const info = [];
+    if (stats.firstTick !== null) {
+        const seconds = Math.max(0, Math.floor((stats.lastTick - stats.firstTick) / 60));
+        const elapsed = Math.floor(seconds / 60) + " мин " + seconds % 60 + " с";
+        info.push(["Время наблюдения", elapsed], ["Замечено объектов", stats.seen.size]);
+    }
+    if (!current.observe) info.push(["Приказы этого клиента", stats.orders]);
+    renderMetrics(resultStats, info);
+    resultStats.hidden = info.length === 0;
+    if (show) resultPanel.scrollIntoView({block:"start"});
+}
+
+function validServerInput() {
+    if (form.elements.server.checkValidity()) return true;
+    form.hidden = false;
+    lobbySettings.open = true;
+    return form.elements.server.reportValidity();
 }
 
 function updateControls() {
+    if (!creation && pendingRoomInvitation) {
+        const {code, usePublicServer} = pendingRoomInvitation;
+        pendingRoomInvitation = null;
+        form.elements.roomCode.value = code;
+        if (usePublicServer) form.elements.server.value = PUBLIC_SERVER;
+        queueMicrotask(() => void joinByCode());
+    }
     const state = session?.latest;
+    form.hidden = !!session;
+    dashboard.hidden = !session;
+    telemetryPanel.hidden = !state;
+    disconnectButton.hidden = !session;
     const pvp = form.elements.mission.value === PVP;
     demoMissionButton.hidden = pvp;
     newMissionButton.textContent = pvp ? "Создать комнату PvP" : "Новая миссия";
     findRoomsButton.hidden = !pvp;
-    activeRoomCode.hidden = !session?.roomCode;
-    activeRoomCode.textContent = session?.roomCode ? "Ключ игрока · " + session.roomCode : "";
-    observationCode.hidden = !session?.observationCode;
-    observationCode.textContent = session?.observationCode ? "Ключ наблюдателя · " + session.observationCode : "";
-    handoffSlot.hidden = !session?.roomCode || session.observe || session.scenario === PVP;
     handoffSlot.disabled = !!session?.sending;
-    if (!mcpPanel.hidden) updateMcpPanel();
-    updateMapControls();
+    if (!mcpPanel.hidden) {
+        updateMcpPanel();
+        if (state && session.slotsPhase !== state.phase) void refreshRoomSlots(session);
+    }
     findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (!pvp) roomList.hidden = true;
     if (session?.scenario === PVP) {
         updateCompetitiveControls(state);
+        updateMapControls();
         return;
     }
     pvpTargetLabel.hidden = resignMatch.hidden = true;
@@ -828,13 +882,13 @@ function updateControls() {
     scanButton.disabled = !canSend || !!session?.scanning;
     const manual = canSend && optionEnabled[unit.value];
     const piles = assembly ? state?.piles ?? [] : [];
-    controls.hidden = !state;
-    controlsTitle.textContent = session?.observe ? "Наблюдение за миссией" : "Управление миссией";
+    controls.hidden = !state || !running || session.observe && !pursuit && !camera && !recovery;
+    controlsTitle.textContent = session?.observe ? "Канал наблюдения" : "Действия юнита";
     stopDemoButton.hidden = !session?.demo;
     moveForm.hidden = !showCommands;
     unitLabel.hidden = moveForm.hidden;
     commandRow.hidden = moveForm.hidden;
-    pileControls.hidden = !showCommands || !piles.length;
+    pileControls.hidden = !showCommands || unit.value !== "COLLECTOR" || !piles.length;
     assemblyParts.hidden = !manual || !assembly || !state?.stock?.length;
     if (!assemblyParts.hidden) updatePartChoices(stockChoices, state.stock);
     recoveryControls.hidden = !showCommands || !recovery || !state?.spares?.length || !state.recovered;
@@ -842,15 +896,8 @@ function updateControls() {
     repairButton.disabled = !canSend || !state?.canRepair || !spareChoices.querySelector("input:checked");
     disconnectButton.disabled = !session && !creation;
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
-    for (const element of moveForm.elements) element.disabled = !manual;
     unit.disabled = !canSend;
-    const flyer = selectedFlyer(state);
-    const altitudeLimit = assembly || camera || recovery || pursuit ? state?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters;
-    const canFly = validPoint(flyer?.position) && Number.isFinite(flyer.altitudeMeters) && Number.isFinite(altitudeLimit);
-    altitudeLabel.hidden = altitudeButton.hidden = !canFly;
-    targetZ.disabled = !manual || !canFly;
-    if (canFly) targetZ.max = altitudeLimit;
-    altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
+    updateMapControls();
     cancelButton.disabled = !(recovery ? canSend : manual) || !(actor?.active || actor?.pendingCount);
     speedlinkControls.hidden = !pursuit && !camera && !recovery || !running;
     speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
@@ -879,7 +926,6 @@ function updateControls() {
     const eligible = {
         FIRE: state.range?.weapon?.rounds && state.range.target?.integrity,
         DEPLOY_COLLECTOR: !state.collector,
-        TURN: selectedHeading(state.collector) !== null,
         FACE_PILE: state.reportedPile && selected?.canReach,
         UNLOAD: state.cargo?.length || state.wagons?.length,
         DETACH: state.wagons?.length,
@@ -892,8 +938,11 @@ function updateControls() {
         HITCH: held
     };
     for (const button of orderButtons) {
-        button.hidden = camera || recovery || button.hasAttribute("data-assembly") && !assembly
+        const workshop = ["DEPLOY_COLLECTOR","ASSEMBLE","ASSEMBLE_COLLECTOR"].includes(button.dataset.order);
+        const actorHasOrder = session.units?.find(item => item.id === selectedUnitId(session))?.orders.includes(button.dataset.order);
+        button.hidden = camera || recovery || !workshop && !actorHasOrder || button.hasAttribute("data-assembly") && !assembly
             || button.hasAttribute("data-range") && !range;
+        if (workshop && !eligible[button.dataset.order]) button.hidden = true;
         button.disabled = !manual || !eligible[button.dataset.order];
     }
 }
@@ -918,20 +967,14 @@ function updateCompetitiveControls(state) {
     const actorOrders = actor?.orders ?? [];
     const isCollector = actor?.role === "COLLECTOR";
     const isFighter = actorOrders.includes("FIRE");
-    controls.hidden = !state;
-    controlsTitle.textContent = session.observe ? "Наблюдение за матчем" : "Поиск артефакта";
+    controls.hidden = !state || session.observe || !running && state.phase !== "WAITING";
+    controlsTitle.textContent = running ? "Действия юнита" : "Комната PvP";
     stopDemoButton.hidden = speedlinkControls.hidden = speedlinkInputs.hidden = true;
     repairButton.disabled = true;
     assemblyParts.hidden = recoveryControls.hidden = true;
     moveForm.hidden = commandRow.hidden = !running || session.observe;
     unitLabel.hidden = moveForm.hidden;
     unit.disabled = !control;
-    for (const element of moveForm.elements) if (element !== unit) element.disabled = !control || !actor;
-    const canFly = Number.isFinite(actor?.altitudeMeters);
-    altitudeButton.hidden = altitudeLabel.hidden = !canFly;
-    targetZ.disabled = !control || !canFly;
-    if (canFly) targetZ.max = state.arena.maxAltitudeMeters;
-    altitudeButton.disabled = targetZ.disabled || !Number.isFinite(targetZ.valueAsNumber) || !targetZ.checkValidity();
     disconnectButton.disabled = false;
     newMissionButton.disabled = !!creation;
     cancelButton.disabled = !control || actor?.activeOrderId == null;
@@ -942,7 +985,7 @@ function updateCompetitiveControls(state) {
     resignMatch.textContent = state?.phase === "WAITING" ? "Закрыть комнату" : "Сдаться";
     resignMatch.disabled = !!session.sending;
     if (!state) return;
-    missionGoal.textContent = state.phase === "WAITING" ? "Передайте сопернику ключ игрока. Матч начнётся, когда он займёт второе место."
+    missionGoal.textContent = state.phase === "WAITING" ? "Откройте «Подключить MCP» и передайте сопернику его ключ. Матч начнётся с двумя сторонами."
         : running ? "Найдите артефакт в одной из куч, положите в кузов и разгрузите сборщика у своей базы."
         : competitiveStatus(state);
     updatePileChoices(state.piles);
@@ -960,7 +1003,7 @@ function updateCompetitiveControls(state) {
     const eligible = {
         FIRE: actor?.rounds > 0 && !!pvpTarget.value, FACE_PILE: pile?.canReach, INSPECT: pile?.canInteract,
         TAKE: pile?.canInteract && !collector?.heldPart, PUT_CARGO: collector?.heldPart, PUT_GROUND: collector?.heldPart,
-        TURN: selectedHeading(collector?.position) !== null, UNLOAD: collector?.cargo.length
+        UNLOAD: collector?.cargo.length
     };
     for (const button of orderButtons) {
         button.hidden = session.observe || !actorOrders.includes(button.dataset.order);
@@ -969,13 +1012,14 @@ function updateCompetitiveControls(state) {
 }
 
 function failMessage(code, reason) {
+    if (reason === "SLOT_OCCUPIED" || reason === "ROOM_FULL_OR_ENDED") return "Место занято или игра завершена";
     if (reason === "NO_LINK") return "Дрон вне зоны связи";
     if (reason === "MISSION_ENDED") return "Миссия уже завершена";
     if (reason === "UNIT_BUSY") return "Юнит выполняет другой приказ";
     if (reason === "ORDER_QUEUE_FULL" || reason === "INBOX_FULL") return "Очередь приказов заполнена";
     if (reason === "INVALID_ORDER") return "Сервер отклонил параметры приказа";
     if (code === 401) return "Токен игрока отклонён";
-    if (code === 404) return "Игра не найдена. Проверьте ID.";
+    if (code === 404) return "Игра не найдена. Проверьте приглашение и сервер.";
     if (code === 400) return "Проверьте адрес сервера и ID игры";
     if (code === 403) return "Доступ отклонён";
     return "Игровой сервер временно недоступен";
@@ -1008,6 +1052,7 @@ async function gameRequest(path, connection, method = "GET", order) {
 function showSnapshot(current, state) {
     current.latest = state;
     updateCampaign(current, state);
+    renderMatchResult(current, state);
     renderState(state && current.live ? { ...state, ...current.live } : state, current.scenario);
     updateControls();
 }
@@ -1125,6 +1170,8 @@ async function refreshLocatorView(current) {
         current.speedlinkStarted = false;
         current.locators.clear();
         current.latest = current.report = null;
+        current.matchStats = newMatchStats();
+        resultPanel.hidden = true;
         current.demo = null;
         scanPanel.hidden = true;
     }
@@ -1150,6 +1197,12 @@ async function refreshLocatorView(current) {
     current.wire = { session:summary, observations };
     form.elements.mission.value = scenario;
     const state = projectLocatorView(summary, observations, current.latest, current.report);
+    for (const view of observations) {
+        const stats = current.matchStats;
+        stats.firstTick ??= view.tick;
+        stats.lastTick = Math.max(stats.lastTick, view.tick);
+        for (const object of view.objects) stats.seen.add(object.id);
+    }
     showSnapshot(current, state);
     return state;
 }
@@ -1165,8 +1218,7 @@ function beginSession(connection, auto = false) {
     scanPanel.open = false;
     endPolling();
     session = { ...connection, controller: new AbortController(), demo: auto && connection.scenario !== PVP ? {} : null,
-        locators: new Set(), viewGeneration:0, appliedView:0 };
-    moveForm.reset();
+        locators: new Set(), viewGeneration:0, appliedView:0, matchStats:newMatchStats() };
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     feedback("");
     showSnapshot(session, null);
@@ -1175,7 +1227,7 @@ function beginSession(connection, auto = false) {
 }
 
 async function createMission(auto) {
-    if (creation || !form.elements.server.reportValidity()) return;
+    if (creation || !validServerInput()) return;
     endPolling();
     const request = {
         server: form.elements.server.value.trim(), scenario: form.elements.mission.value, controller: new AbortController()
@@ -1192,8 +1244,6 @@ async function createMission(auto) {
         if (typeof id !== "string" || typeof mission?.token !== "string") {
             throw new Error("Сервер не вернул данные новой миссии");
         }
-        form.elements.id.value = id;
-        form.elements.token.value = mission.token;
         form.elements.mission.value = request.scenario;
         beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, roomCode:mission.roomCode, observationCode:mission.observationCode }, auto);
     } catch (error) {
@@ -1219,12 +1269,10 @@ function joinRequestId(server,id) {
 }
 
 async function joinCompetitiveRoom(id) {
-    if (creation || !form.elements.server.reportValidity()) return;
+    if (creation || !validServerInput()) return;
     const gameId = id.trim();
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(gameId)) {
         status("Укажите ID комнаты PvP", "error");
-        if (android && form.dataset.join !== "true") document.querySelector("#join-toggle").click();
-        form.elements.id.focus();
         return;
     }
     const request = {server:form.elements.server.value.trim(),scenario:PVP,id:gameId,controller:new AbortController()};
@@ -1233,8 +1281,6 @@ async function joinCompetitiveRoom(id) {
     try {
         const game = await gameRequest("/join-room",request,"POST",{requestId:joinRequestId(request.server,gameId)});
         if (creation !== request) return;
-        form.elements.id.value = game.gameId;
-        form.elements.token.value = game.token;
         roomList.hidden = true;
         beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token,roomCode:game.roomCode,observationCode:game.observationCode});
     } catch (error) {
@@ -1251,19 +1297,20 @@ async function joinByCode() {
         status("Введите ключ комнаты из восьми символов.", "error");
         return;
     }
-    if (creation) return;
+    if (creation || !validServerInput()) return;
     const request = {server:form.elements.server.value.trim(), scenario:form.elements.mission.value, controller:new AbortController()};
     creation = request;
     updateControls();
+    status("Подключаемся по ключу…");
     try {
         const game = await gameRequest("/join-code", request, "POST", {roomCode, requestId:joinRequestId(request.server, roomCode)});
         if (creation !== request) return;
-        form.elements.id.value = game.gameId;
-        form.elements.token.value = game.token;
         form.elements.mission.value = game.mission;
         beginSession({server:request.server, scenario:game.mission, id:game.gameId, token:game.token,
             roomCode:game.roomCode, observationCode:game.observationCode,
             observe:game.role === "OBSERVER"});
+        mcpPanel.hidden = true;
+        mcpOpen.setAttribute("aria-expanded", "false");
     } catch (error) {
         if (creation === request) status(error.message, "error");
     } finally {
@@ -1273,7 +1320,7 @@ async function joinByCode() {
 }
 
 async function findCompetitiveRooms() {
-    if (!form.elements.server.reportValidity()) return;
+    if (!validServerInput()) return;
     const request = {server:form.elements.server.value.trim(),scenario:PVP,controller:new AbortController()};
     findRoomsButton.disabled = true;
     roomList.hidden = false;
@@ -1305,7 +1352,6 @@ async function sendManual(order) {
     try {
         const receipt = await commandRequest(current, order);
         if (session !== current) return;
-        if (order?.target?.z !== undefined) targetZ.value = "";
         feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
         if (order && current.scenario === PVP) {
             current.pvpReceipt = receipt.orderId;
@@ -1382,12 +1428,7 @@ async function runDemo(current, demo) {
 
 form.addEventListener("submit", event => {
     event.preventDefault();
-    cancelCreation();
-    const values = new FormData(form);
-    beginSession({
-        server: values.get("server").trim(), scenario: values.get("mission"),
-        id: values.get("id").trim(), token: values.get("token").trim(), observe: values.has("observe")
-    });
+    if (form.elements.roomCode.value.trim()) void joinByCode();
 });
 
 newMissionButton.addEventListener("click", () => createMission(false));
@@ -1402,7 +1443,6 @@ handoffSlot.addEventListener("click", async () => {
     try {
         const viewer = await gameRequest("/handoff", current, "POST");
         if (session !== current) return;
-        form.elements.token.value = viewer.token;
         beginSession({server:current.server, scenario:viewer.mission, id:viewer.gameId, token:viewer.token,
             roomCode:current.roomCode, observationCode:viewer.observationCode, observe:true});
         feedback("Место свободно. Передайте ключ игрока нейросети.");
@@ -1441,26 +1481,29 @@ nextMissionButton.addEventListener("click", async () => {
 disconnectButton.addEventListener("click", () => {
     cancelCreation();
     endPolling();
-    document.querySelector("#token").value = "";
     renderState(null);
     updateCampaign(null, null);
+    renderMatchResult(null, null);
     updateControls();
     status("Отключено");
 });
 
-moveForm.addEventListener("submit", event => {
-    event.preventDefault();
-    const target = { x: targetX.valueAsNumber, y: targetY.valueAsNumber };
-    if (!targetZ.disabled && Number.isFinite(targetZ.valueAsNumber)) target.z = targetZ.valueAsNumber;
-    void sendManual(goOrder(target));
-});
+function altitudeTarget(state) {
+    const flyer = selectedFlyer(state);
+    const limit = state?.competitive ? state.arena?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters ?? state?.maxAltitudeMeters;
+    return validPoint(flyer?.position) && Number.isFinite(flyer.altitudeMeters) && Number.isFinite(limit)
+        ? {position:flyer.position, height:flyer.altitudeMeters, limit} : null;
+}
 
-altitudeButton.addEventListener("click", () => {
-    const current = selectedFlyer(session?.latest)?.position;
-    if (!altitudeButton.disabled && validPoint(current)) {
-        void sendManual(goOrder({ x: current.x, y: current.y, z: targetZ.valueAsNumber }));
-    }
-});
+function adjustAltitude(step) {
+    const flyer = altitudeTarget(session?.latest);
+    if (!flyer) return;
+    const z = Math.max(0, Math.min(flyer.limit, Math.round((flyer.height + step) * 10) / 10));
+    void sendManual(goOrder({x:flyer.position.x, y:flyer.position.y, z}));
+}
+
+altitudeDown.addEventListener("click", () => adjustAltitude(-ALTITUDE_STEP));
+altitudeUp.addEventListener("click", () => adjustAltitude(ALTITUDE_STEP));
 
 spareChoices.addEventListener("change", updateControls);
 repairButton.addEventListener("click", () => {
@@ -1474,9 +1517,6 @@ for (const button of orderButtons) {
         const order = { type };
         if (["FACE_PILE", "INSPECT", "TAKE"].includes(type)) {
             order.pileId = Number(sourcePile.value);
-        }
-        if (type === "TURN") {
-            order.headingRadians = selectedHeading(session?.scenario === PVP ? competitiveActor(session.latest,"COLLECTOR")?.position : session?.latest?.collector);
         }
         if (session?.scenario === PVP) {
             order.unitId = selectedUnitId(session);
@@ -1513,9 +1553,6 @@ scanButton.addEventListener("click", async () => {
 });
 
 sourcePile.addEventListener("change", updateControls);
-targetX.addEventListener("input", updateControls);
-targetY.addEventListener("input", updateControls);
-targetZ.addEventListener("input", updateControls);
 cancelButton.addEventListener("click", () => sendManual());
 stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;
@@ -1539,7 +1576,7 @@ function resetMapInput() {
     mapGesture = null;
     mapSelection.clear();
     mapDestination = null;
-    touchOrder = false;
+    mapMode = null;
     mapFeedback("Выберите юниты.");
 }
 
@@ -1565,15 +1602,25 @@ function updateMapControls() {
         mapFeedback(mapSelection.size ? "Выделено юнитов — " + mapSelection.size : "Выберите юниты.");
         drawMap();
     }
-    if (!mapSelection.size) touchOrder = false;
+    const marker = mapSelection.size === 1 && selectableMarkers().find(item => mapSelection.has(item.unitId));
+    const canTurn = !!marker && commandsFor(marker).includes("TURN");
+    if (!mapSelection.size || mapMode === "turn" && !canTurn) mapMode = null;
     mapCommandBar.hidden = !enabled;
-    mapHint.textContent = touchMap ? "Касание или рамка выделяет юниты. «Указать цель» отправляет их по следующему касанию."
-        : "ЛКМ или рамка — выделить. Shift — добавить. ПКМ — приказ. Колесо и средняя кнопка — масштаб и обзор.";
+    mapHint.textContent = touchMap ? "Коснитесь юнита или обведите группу." : "ЛКМ или рамка выделяет юнитов. ПКМ отдаёт приказ.";
     canvas.dataset.select = String(enabled);
-    canvas.dataset.target = String(enabled && touchOrder);
-    mapTouchOrder.hidden = !touchMap;
+    canvas.dataset.target = String(enabled && !!mapMode);
     mapTouchOrder.disabled = !mapSelection.size || !!session?.sending;
-    mapTouchOrder.setAttribute("aria-pressed", String(touchOrder));
+    mapTouchOrder.setAttribute("aria-pressed", String(mapMode === "order"));
+    mapTurn.hidden = !canTurn;
+    mapTurn.disabled = !!session?.sending;
+    mapTurn.setAttribute("aria-pressed", String(mapMode === "turn"));
+    const flyer = enabled && marker && commandsFor(marker).includes("GO") && altitudeTarget(session.latest);
+    altitudeControls.hidden = !flyer;
+    if (flyer) {
+        altitudeValue.textContent = flyer.height.toFixed(1) + " м";
+        altitudeDown.disabled = flyer.height <= 0.05 || !!session.sending;
+        altitudeUp.disabled = flyer.height >= flyer.limit - 0.05 || !!session.sending;
+    }
 }
 
 function mapFeedback(message, tone = "") {
@@ -1589,10 +1636,7 @@ function setMapSelection(ids, extend, toggle = false) {
     }
     const lead = mapSelection.values().next().value;
     const option = lead && [...unit.options].find(item => selectedUnitId(session, item.value) === lead);
-    if (option && unit.value !== option.value) {
-        unit.value = option.value;
-        targetZ.value = "";
-    }
+    if (option) unit.value = option.value;
     mapFeedback(mapSelection.size ? "Выделено юнитов — " + mapSelection.size : "Выберите юниты.");
     updateControls();
     drawMap();
@@ -1642,32 +1686,23 @@ function mapIntents(point, screen, markers) {
     return formation(mobile, point, scene.bounds).map(order => ({type:"GO", ...order}));
 }
 
-async function sendMapOrder(current, order) {
-    try {
-        return await commandRequest(current, order);
-    } catch (error) {
-        if (session !== current || current.scenario !== PVP || error.code !== "UNIT_BUSY") throw error;
-        await gameRequest("/orders/" + order.unitId, current, "DELETE");
-        return commandRequest(current, order);
-    }
-}
-
-async function orderFromMap(screen) {
+async function orderFromMap(screen, mode = "order") {
     const current = session;
     if (!projection || !mapOrdersAvailable() || current.sending) return;
     const markers = selectableMarkers().filter(marker => mapSelection.has(marker.unitId));
     if (!markers.length) { mapFeedback("Сначала выделите свои юниты."); return; }
     const point = toWorld(screen, projection);
-    const orders = mapIntents(point, screen, markers);
+    const [lead] = markers;
+    const orders = mode === "turn" ? markers.length === 1 && commandsFor(lead).includes("TURN")
+        ? [{type:"TURN",unitId:lead.unitId,headingRadians:Math.atan2(point.y - lead.y, point.x - lead.x)}] : []
+        : mapIntents(point, screen, markers);
     if (!orders) return;
     if (!orders.length) { mapFeedback("Выделенные юниты не могут выполнить этот приказ.", "error"); return; }
-    targetX.value = point.x.toFixed(1);
-    targetY.value = point.y.toFixed(1);
     current.sending = true;
     updateControls();
     drawTarget(point);
     try {
-        const results = await Promise.allSettled(orders.map(order => sendMapOrder(current, order)));
+        const results = await Promise.allSettled(orders.map(order => commandRequest(current, order)));
         if (session !== current) return;
         const accepted = results.filter(result => result.status === "fulfilled");
         const failure = results.find(result => result.status === "rejected");
@@ -1710,10 +1745,11 @@ canvas.addEventListener("pointerup", event => {
     mapGesture = null;
     if (gesture.type === "pan" || !mapOrdersAvailable()) { drawMap(); return; }
     const point = screenPoint(event);
-    if (!gesture.dragging && touchOrder) {
-        touchOrder = false;
+    if (!gesture.dragging && mapMode) {
+        const mode = mapMode;
+        mapMode = null;
         updateMapControls();
-        void orderFromMap(point);
+        void orderFromMap(point, mode);
         return;
     }
     const candidates = selectableMarkers();
@@ -1747,70 +1783,164 @@ canvas.addEventListener("wheel", event => {
 }, {passive:false});
 canvas.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
-    touchOrder = false;
+    mapMode = null;
     setMapSelection([], false);
 });
 unit.addEventListener("change", () => {
-    targetZ.value = "";
     const id = selectedUnitId(session);
     if (selectableMarkers().some(marker => marker.unitId === id)) setMapSelection([id], false);
     else updateControls();
 });
 mapFit.addEventListener("click", () => { mapCamera = null; drawMap(); });
-mapTouchOrder.addEventListener("click", () => {
-    touchOrder = !touchOrder;
-    mapFeedback(touchOrder ? "Коснитесь точки назначения или цели." : "Выделено юнитов — " + mapSelection.size);
+function changeMapMode(mode, message) {
+    mapMode = mapMode === mode ? null : mode;
+    mapFeedback(mapMode ? message : "Выделено юнитов — " + mapSelection.size);
     updateMapControls();
-});
+}
+
+mapTouchOrder.addEventListener("click", () => changeMapMode("order", "Укажите точку назначения или объект на карте."));
+mapTurn.addEventListener("click", () => changeMapMode("turn", "Укажите на карте направление разворота."));
+
+async function refreshRoomSlots(current) {
+    if (!current?.latest || current.loadingSlots) return;
+    current.loadingSlots = true;
+    const phase = current.latest.phase;
+    try {
+        const {slots} = await gameRequest("/slots", current);
+        if (session !== current) return;
+        current.slots = slots;
+        current.slotsPhase = phase;
+    } catch (error) {
+        if (session !== current) return;
+        current.slots = [];
+        current.slotsPhase = phase;
+    } finally {
+        current.loadingSlots = false;
+        if (session === current && !mcpPanel.hidden) updateMcpPanel();
+    }
+}
 
 function updateMcpPanel() {
     const current = session;
-    const pvp = current?.scenario === PVP;
-    const pvpOccupied = pvp && current.latest && current.latest.phase !== "WAITING";
-    const playerCode = !pvpOccupied && current?.roomCode;
-    const code = playerCode || current?.observationCode;
-    const guide = mcpPanel.querySelector(".action-link").href;
-    mcpPromptLabel.hidden = mcpCopy.hidden = !code;
-    const text = !current ? "Создайте комнату или подключитесь к игре, чтобы получить ключ."
-        : !code ? "Для подключения нейросети нужен ключ, который выдал сервер при создании комнаты."
-        : !playerCode ? (pvpOccupied ? "Оба места в PvP заняты. По этому ключу нейросеть может наблюдать вашу сторону."
-            : "По этому ключу нейросеть подключится как наблюдатель.")
-        : pvp ? "В PvP нейросеть займёт свободную сторону по ключу игрока."
-        : current.observe ? "Передайте текст нейросети для входа в слот управления."
-        : "Нажмите «Передать место управления», затем отправьте текст нейросети. Карта останется открытой.";
-    mcpMessage.textContent = text;
-    const role = playerCode ? "как игрок" : "как наблюдатель";
-    const prompt = code ? [
-        "Подключись к действующей игре W22NDC " + role + ".",
-        "Инструкция — " + guide,
-        "Для входа по ключу используй MCP 0.0.6 или новее — https://github.com/Degtiv/w22ndc-mcp/releases/tag/v0.0.6",
-        "Игровой сервер — " + current.server,
-        "Вызови join_room с roomCode " + code + " и проверь состояние игры."
-    ].join("\n") : "";
-    if (mcpPrompt.value !== prompt) { mcpPrompt.value = prompt; mcpCopyStatus.textContent = ""; }
+    const ready = !!current?.latest;
+    const side = current?.latest?.competitive?.team ?? "PLAYER";
+    const team = TEAM_NAME[side];
+    const slots = current?.slots ?? [];
+    const key = JSON.stringify([slots, side]);
+    if (roomSlots.dataset.key !== key) {
+        roomSlots.dataset.key = key;
+        roomSlots.replaceChildren(...slots.map(slot => text("li",
+            (TEAM_NAME[slot.id] ?? "Кампания") + (slot.id === side ? " · моя сторона" : "")
+            + (slot.occupied ? " · занято" : " · свободно"))));
+    }
+    roomSlots.hidden = !slots.length;
+    inviteDetails.hidden = !ready;
+    ownAccess.hidden = !ready || current.observe;
+    const joinOpponent = ready && current.scenario === PVP && current.latest.phase === "WAITING";
+    opponentAccess.hidden = !joinOpponent || !current.roomCode;
+    observerAccess.hidden = !ready || !current.observationCode;
+    handoffDetails.hidden = !ready || current.scenario === PVP || !current.roomCode || current.observe;
+    activeRoomCode.textContent = current?.roomCode ?? "";
+    observationCode.textContent = current?.observationCode ?? "";
+    mcpMessage.textContent = ready ? (team ? "Ваша сторона — " + team + ". " : "") + (current.observe ? "Режим наблюдения." : "Доступно управление.")
+        : "Войдите по приглашению из чата или подключите нейросеть к своей стороне после создания игры.";
 }
 
 mcpOpen.addEventListener("click", event => {
     event.preventDefault();
     mcpPanel.hidden = false;
     mcpOpen.setAttribute("aria-expanded", "true");
+    mcpCopyStatus.textContent = "";
     updateMcpPanel();
-    mcpPanel.scrollIntoView({block:"nearest"});
+    void refreshRoomSlots(session);
+    mcpPanel.scrollIntoView({block:"start"});
 });
 document.querySelector("#mcp-close").addEventListener("click", () => {
     mcpPanel.hidden = true;
     mcpOpen.setAttribute("aria-expanded", "false");
     mcpOpen.focus();
 });
-mcpCopy.addEventListener("click", async () => {
+document.querySelector("#mcp-enter-code").addEventListener("click", () => {
+    if (session) disconnectButton.click();
+    mcpPanel.hidden = true;
+    mcpOpen.setAttribute("aria-expanded", "false");
+    form.elements.roomCode.focus();
+    form.elements.roomCode.scrollIntoView({block:"center"});
+});
+
+function restoreAccessFile(json) {
     try {
-        if (navigator.clipboard) await navigator.clipboard.writeText(mcpPrompt.value);
-        else { mcpPrompt.focus(); mcpPrompt.select(); if (!document.execCommand("copy")) throw Error("Copy failed"); }
-        mcpCopyStatus.textContent = "Текст скопирован.";
+        if (typeof json !== "string" || json.length > 4096) throw new Error();
+        const data = JSON.parse(json);
+        const origin = new URL(data.server);
+        const allowed = android ? ["https:"] : ["https:", "http:"];
+        if (!allowed.includes(origin.protocol) || origin.username || origin.password || origin.pathname !== "/"
+                || origin.search || origin.hash || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.gameId ?? "")
+                || !/^[A-Za-z0-9._~+/=-]{1,512}$/.test(data.token ?? "")) throw new Error();
+        if (creation) return;
+        form.elements.server.value = origin.origin;
+        beginSession({server:origin.origin, id:data.gameId, token:data.token, scenario:missionOptions.some(opt => opt.value === data.mission)
+            ? data.mission : form.elements.mission.value, observe:data.role === "OBSERVER",
+            roomCode:data.roomCode, observationCode:data.observationCode});
+        mcpPanel.hidden = true;
+        mcpOpen.setAttribute("aria-expanded", "false");
     } catch {
-        mcpPrompt.focus();
-        mcpPrompt.select();
-        mcpCopyStatus.textContent = "Скопируйте выделенный текст.";
+        status("Не удалось открыть файл доступа к комнате.", "error");
+    }
+}
+
+document.querySelector("#import-access").addEventListener("click", () => {
+    if (android) android.openAccessFile();
+    else accessFile.click();
+});
+accessFile.addEventListener("change", async () => {
+    const [file] = accessFile.files;
+    accessFile.value = "";
+    if (!file) return;
+    try {
+        restoreAccessFile(file.size <= 4096 ? await file.text() : null);
+    } catch {
+        restoreAccessFile(null);
+    }
+});
+document.querySelector("#export-access").addEventListener("click", () => {
+    const current = session;
+    if (!current?.latest || current.observe) return;
+    const json = JSON.stringify({server:new URL(current.server).origin, gameId:current.id, token:current.token,
+        role:"PLAYER", mission:current.scenario, roomCode:current.roomCode, observationCode:current.observationCode}, null, 2);
+    if (android) android.saveAccessFile(json);
+    else {
+        const url = URL.createObjectURL(new Blob([json], {type:"application/json"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "w22ndc-access.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    mcpCopyStatus.textContent = "Файл даёт управление этой стороной. Выберите его в другом клиенте или передайте локальному MCP.";
+});
+mcpCopy.addEventListener("click", async () => {
+    const current = session;
+    if (!current?.latest || current.observe) return;
+    const instruction = [
+        "Подключись к моей стороне действующей игры W22NDC. Я останусь подключён.",
+        "Настрой W22NDC MCP по https://w22ndc.sknt.ru/mcp/ с --server " + current.server + " и --credentials с абсолютным путём к моему локальному файлу w22ndc-access.json.",
+        "Вызови connect_game с gameId " + current.id + ". Для моей стороны не вызывай join_room."
+    ].join("\n");
+    try {
+        if (navigator.clipboard) await navigator.clipboard.writeText(instruction);
+        else {
+            const field = document.createElement("textarea");
+            field.value = instruction;
+            mcpPanel.append(field);
+            field.select();
+            const copied = document.execCommand("copy");
+            field.remove();
+            if (!copied) throw new Error();
+        }
+        mcpCopyStatus.textContent = "Инструкция скопирована.";
+    } catch {
+        mcpCopyStatus.textContent = instruction;
     }
 });
 
@@ -1819,4 +1949,12 @@ renderState(null);
 updateControls();
 form.elements.server.addEventListener("change", showServerVersion);
 void showClientVersion();
+if (android) {
+    globalThis.w22ndcAndroidInvitation = (code, usePublicServer) => {
+        pendingRoomInvitation = {code, usePublicServer};
+        updateControls();
+    };
+    globalThis.w22ndcAndroidAccessFile = restoreAccessFile;
+    android.ready();
+}
 void showServerVersion();

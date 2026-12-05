@@ -114,6 +114,8 @@ final class GameApi {
                 return error(400, "INVALID_CONNECTION");
             } else if ("/state".equals(operation)) {
                 path = "/session";
+            } else if ("/slots".equals(operation)) {
+                path = "/rooms/slots";
             } else if ("/locators".equals(operation)) {
                 path = "/locators";
             } else if (view.matches()) {
@@ -132,7 +134,7 @@ final class GameApi {
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", photo ? "image/jpeg, application/json" : "application/json");
-            if (!versionRequest && !rooms && !join && !"/missions".equals(operation)) {
+            if (!versionRequest && !rooms && !join && !joinCode && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
                 connection.setRequestProperty("X-Game-Id", id);
             }
@@ -175,7 +177,7 @@ final class GameApi {
             throw new IllegalArgumentException();
         }
         URI uri = URI.create(server);
-        if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())
+        if (!"https".equalsIgnoreCase(uri.getScheme())
                 || uri.getHost() == null || uri.getPort() == 0 || uri.getPort() > 65535
                 || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
                 || !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath())) {

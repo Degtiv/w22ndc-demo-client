@@ -2,6 +2,9 @@ export function projectLocatorView(summary, observations, previous, report) {
     const scenario = summary.objectives[0].id;
     observations = [...observations].sort((a, b) => a.tick - b.tick || a.locator.id.localeCompare(b.locator.id));
     if (summary.mode === "pvp") {
+        if (summary.phase !== "RUNNING" && previous?.arena) {
+            return {...previous,phase:summary.phase,competitive:summary};
+        }
         const latest = observations.findLast(view => view.arena);
         const objects = [...new Map(observations.flatMap(view => view.objects.map(item => [item.id,item]))).values()];
         const piles = new Map();

@@ -1,9 +1,12 @@
 package dev.w22ndc.client;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
@@ -15,7 +18,9 @@ import android.webkit.WebViewClient;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,7 +34,15 @@ public final class MainActivity extends Activity {
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
+    private static final int SCAN = 1;
+    private static final int CAMERA_PERMISSION = 2;
+    private static final int OPEN_ACCESS = 3;
+    private static final int SAVE_ACCESS = 4;
+    private static final int ACCESS_LIMIT = 4096;
     private WebView viewer;
+    private boolean ready;
+    private RoomInvitation pendingInvitation;
+    private String accessToSave;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -56,7 +69,130 @@ public final class MainActivity extends Activity {
         viewer.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         container.addView(viewer);
         setContentView(container);
-        viewer.loadUrl("http://" + HOST + "/");
+        if (state != null) {
+            String saved = state.getString("invitation");
+            if (saved != null) pendingInvitation = new RoomInvitation(saved, state.getBoolean("publicServer"));
+        } else {
+            acceptLink(getIntent());
+        }
+        viewer.loadUrl("https://" + HOST + "/");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        acceptLink(intent);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        if (pendingInvitation != null) {
+            state.putString("invitation", pendingInvitation.code());
+            state.putBoolean("publicServer", pendingInvitation.publicServer());
+        }
+        super.onSaveInstanceState(state);
+    }
+
+    private void acceptLink(Intent intent) {
+        if (!Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        RoomInvitation invitation = RoomInvitation.parse(intent.getDataString(), false);
+        if (invitation != null) deliver(invitation);
+    }
+
+    private void deliver(RoomInvitation invitation) {
+        pendingInvitation = invitation;
+        if (!ready || viewer == null) return;
+        viewer.evaluateJavascript("globalThis.w22ndcAndroidInvitation(" + JSONObject.quote(invitation.code())
+            + "," + invitation.publicServer() + ")", null);
+        pendingInvitation = null;
+    }
+
+    private void beginScan() {
+        if (isFinishing() || isDestroyed()) return;
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startActivityForResult(new Intent(this, QrScanActivity.class), SCAN);
+        } else {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != CAMERA_PERMISSION) return;
+        if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) beginScan();
+        else android.widget.Toast.makeText(this, "Камера недоступна. Введите ключ комнаты.",
+                android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent result) {
+        super.onActivityResult(requestCode, resultCode, result);
+        if (requestCode == OPEN_ACCESS || requestCode == SAVE_ACCESS) {
+            String content = accessToSave;
+            if (requestCode == SAVE_ACCESS) accessToSave = null;
+            if (resultCode == RESULT_OK && result != null && result.getData() != null) {
+                transferAccessFile(requestCode, result.getData(), content);
+            }
+            return;
+        }
+        if (requestCode != SCAN || resultCode != RESULT_OK || result == null) return;
+        RoomInvitation invitation = RoomInvitation.parse(result.getStringExtra(QrScanActivity.RESULT), true);
+        if (invitation != null) deliver(invitation);
+    }
+
+    private void chooseAccessFile(String content) {
+        if (isFinishing() || isDestroyed()) return;
+        boolean save = content != null;
+        accessToSave = content;
+        var intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        if (save) intent.putExtra(Intent.EXTRA_TITLE, "w22ndc-access.json");
+        try {
+            startActivityForResult(intent, save ? SAVE_ACCESS : OPEN_ACCESS);
+        } catch (ActivityNotFoundException missing) {
+            accessToSave = null;
+            accessMessage("Выбор файлов недоступен.");
+        }
+    }
+
+    private void transferAccessFile(int operation, Uri file, String content) {
+        if (network.isShutdown()) return;
+        network.execute(() -> {
+            try {
+                if (operation == SAVE_ACCESS) {
+                    if (content == null) return;
+                    try (var output = getContentResolver().openOutputStream(file, "wt")) {
+                        if (output == null) throw new IOException("Missing document");
+                        output.write(content.getBytes(StandardCharsets.UTF_8));
+                    }
+                    accessMessage("Файл доступа сохранён.");
+                } else {
+                    try (var input = getContentResolver().openInputStream(file)) {
+                        if (input == null) throw new IOException("Missing document");
+                        var bytes = new ByteArrayOutputStream();
+                        byte[] buffer = new byte[1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) {
+                            if (bytes.size() + count > ACCESS_LIMIT) throw new IOException("Document too large");
+                            bytes.write(buffer, 0, count);
+                        }
+                        String json = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+                        runOnUiThread(() -> {
+                            if (viewer != null) viewer.evaluateJavascript(
+                                "globalThis.w22ndcAndroidAccessFile(" + JSONObject.quote(json) + ")", null);
+                        });
+                    }
+                }
+            } catch (IOException | SecurityException inaccessible) {
+                accessMessage("Файл доступа недоступен.");
+            }
+        });
+    }
+
+    private void accessMessage(String message) {
+        runOnUiThread(() -> android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show());
     }
 
     @Override
@@ -72,6 +208,31 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface
+        public void ready() {
+            runOnUiThread(() -> {
+                ready = true;
+                if (pendingInvitation != null) deliver(pendingInvitation);
+            });
+        }
+
+        @JavascriptInterface
+        public void scanRoomCode() {
+            runOnUiThread(MainActivity.this::beginScan);
+        }
+
+        @JavascriptInterface
+        public void openAccessFile() {
+            runOnUiThread(() -> chooseAccessFile(null));
+        }
+
+        @JavascriptInterface
+        public void saveAccessFile(String content) {
+            if (content != null && content.getBytes(StandardCharsets.UTF_8).length <= ACCESS_LIMIT) {
+                runOnUiThread(() -> chooseAccessFile(content));
+            }
+        }
+
         @JavascriptInterface
         public String clientVersion() {
             try {
@@ -103,7 +264,9 @@ public final class MainActivity extends Activity {
     private final class LocalContent extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            if (request.isForMainFrame() && "https://w22ndc.sknt.ru/mcp/".equals(request.getUrl().toString())) {
+            String url = request.getUrl().toString();
+            if (request.isForMainFrame() && (url.equals(RoomInvitation.ORIGIN + "/mcp/")
+                    || url.equals(RoomInvitation.ORIGIN + "/privacy/"))) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
                 } catch (ActivityNotFoundException ignored) {
@@ -116,7 +279,7 @@ public final class MainActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             var uri = request.getUrl();
-            if (!"http".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
+            if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
                     || !"GET".equals(request.getMethod())) {
                 return missing();
             }

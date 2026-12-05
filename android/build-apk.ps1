@@ -1,13 +1,18 @@
 [CmdletBinding()]
 param(
     [string]$SdkRoot = $env:ANDROID_HOME,
-    [string]$JavaHome = $env:JAVA_HOME
+    [string]$JavaHome = $env:JAVA_HOME,
+    [switch]$Bundle,
+    [string]$SigningStore,
+    [string]$SigningAlias,
+    [securestring]$SigningPassword
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $output = Join-Path $repo 'target/android'
 $build = Join-Path $output 'build'
+$build = Join-Path $build ([guid]::NewGuid().ToString('N'))
 $compiledClasses = Join-Path $build 'classes'
 New-Item -ItemType Directory -Force -Path $compiledClasses | Out-Null
 
@@ -16,16 +21,16 @@ if (!$SdkRoot) {
     $localSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk'
     $SdkRoot = if (Test-Path -LiteralPath $localSdk) { $localSdk } else { Join-Path $repo 'target/android-sdk' }
 }
-$platform = Join-Path $SdkRoot 'platforms/android-35/android.jar'
+$platform = Join-Path $SdkRoot 'platforms/android-36/android.jar'
 $buildTools = Join-Path $SdkRoot 'build-tools/35.0.0'
 if (!(Test-Path -LiteralPath $platform)) {
-    $platform = Join-Path $SdkRoot 'platform-package/android-35-ext15/android.jar'
+    $platform = Join-Path $SdkRoot 'platform-36-package/android-36/android.jar'
 }
 if (!(Test-Path -LiteralPath (Join-Path $buildTools 'aapt2.exe'))) {
     $buildTools = Join-Path $SdkRoot 'build-tools-package/android-15'
 }
 if (!(Test-Path -LiteralPath $platform) -or !(Test-Path -LiteralPath (Join-Path $buildTools 'aapt2.exe'))) {
-    throw 'Install Android SDK Platform 35 and Build-Tools 35.0.0, then pass -SdkRoot.'
+    throw 'Install Android SDK Platform 36 and Build-Tools 35.0.0, then pass -SdkRoot.'
 }
 
 if (!$JavaHome) {
@@ -56,25 +61,46 @@ $version = $clientVersion.Value.Split('"')[1]
 $versionCode = 1000000 * [int]$clientVersion.Groups[1].Value + 1000 * [int]$clientVersion.Groups[2].Value +
     [int]$clientVersion.Groups[3].Value
 $minSdk = 26
-$targetSdk = 35
+$targetSdk = 36
 $resources = Join-Path $build 'resources.zip'
 $unsigned = Join-Path $build 'unsigned.apk'
 $aligned = Join-Path $build 'aligned.apk'
 $jar = Join-Path $build 'client.jar'
 $apk = Join-Path $output "w22ndc-android-$version.apk"
-$key = Join-Path $output 'local-signing.p12'
+$key = if ($SigningStore) { (Resolve-Path -LiteralPath $SigningStore).Path } else { Join-Path $output 'local-signing.p12' }
+if ($SigningStore -and !$SigningAlias) { throw 'Provide -SigningAlias with -SigningStore.' }
+if (!$SigningStore) { $SigningAlias = 'w22ndc-local' }
+if ($Bundle -and !$SigningStore) { throw 'Provide a release signing store and alias when building the AAB.' }
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.java' -Recurse |
     ForEach-Object FullName)
 
+function Build-Dependency([string]$Name, [string]$Url, [string]$SHA256) {
+    $file = Join-Path $output $Name
+    if (!(Test-Path -LiteralPath $file)) {
+        Invoke-BuildTool 'curl.exe' @('--fail', '--location', '--retry', '2', '--output', $file, $Url)
+    }
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $SHA256) {
+        throw "$Name failed its SHA-256 check. Remove the cached file and retry."
+    }
+    return $file
+}
+
+$zxing = Build-Dependency 'zxing-core-3.5.4.jar' `
+    'https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.4/core-3.5.4.jar' `
+    '71DE5D89341B5FCF5DD89DA7F44E84D825D0E084CDF3EC77C9ABE26B0F0CEB13'
+$assets = Join-Path $build 'assets'
+Copy-Item -LiteralPath (Join-Path $repo 'public') -Destination $assets -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE-zxing.txt') -Destination $assets
 $aapt = Join-Path $buildTools 'aapt2.exe'
 Invoke-BuildTool $aapt @('compile', '--dir', (Join-Path $PSScriptRoot 'res'), '-o', $resources)
-Invoke-BuildTool $aapt @('link', '-o', $unsigned, '-I', $platform, '--manifest',
-    (Join-Path $PSScriptRoot 'AndroidManifest.xml'), '-A', (Join-Path $repo 'public'), '--min-sdk-version', $minSdk,
-    '--target-sdk-version', $targetSdk, '--version-code', $versionCode, '--version-name', $version, $resources)
+$linkArguments = @('-I', $platform, '--manifest', (Join-Path $PSScriptRoot 'AndroidManifest.xml'),
+    '-A', $assets, '--min-sdk-version', $minSdk, '--target-sdk-version', $targetSdk,
+    '--version-code', $versionCode, '--version-name', $version, $resources)
+Invoke-BuildTool $aapt (@('link', '-o', $unsigned) + $linkArguments)
 Invoke-BuildTool (Join-Path $jdkBin 'javac.exe') (@('--release', '17', '-encoding', 'UTF-8', '-classpath',
-    $platform, '-d', $compiledClasses) + $sources)
+    ($platform + [IO.Path]::PathSeparator + $zxing), '-d', $compiledClasses) + $sources)
 Invoke-BuildTool (Join-Path $jdkBin 'jar.exe') @('--create', '--file', $jar, '-C', $compiledClasses, '.')
-Invoke-BuildTool (Join-Path $buildTools 'd8.bat') @('--lib', $platform, '--min-api', $minSdk, '--output', $build, $jar)
+Invoke-BuildTool (Join-Path $buildTools 'd8.bat') @('--lib', $platform, '--min-api', $minSdk, '--output', $build, $jar, $zxing)
 Invoke-BuildTool (Join-Path $jdkBin 'jar.exe') @('--update', '--file', $unsigned, '-C', $build, 'classes.dex')
 Invoke-BuildTool (Join-Path $buildTools 'zipalign.exe') @('-f', '4', $unsigned, $aligned)
 
@@ -84,7 +110,38 @@ if (!(Test-Path -LiteralPath $key)) {
         '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000', '-noprompt')
 }
 $signer = Join-Path $buildTools 'apksigner.bat'
-Invoke-BuildTool $signer @('sign', '--ks', $key, '--ks-key-alias', 'w22ndc-local', '--ks-pass', 'pass:android',
-    '--out', $apk, $aligned)
-Invoke-BuildTool $signer @('verify', '--verbose', $apk)
-Get-Item -LiteralPath $apk | Select-Object FullName, Length
+if ($SigningStore -and !$SigningPassword) { $SigningPassword = Read-Host 'Signing store password' -AsSecureString }
+$priorPass = $env:W22NDC_SIGNING_PASS
+try {
+    $env:W22NDC_SIGNING_PASS = if ($SigningStore) { [System.Net.NetworkCredential]::new('', $SigningPassword).Password } else { 'android' }
+    Invoke-BuildTool $signer @('sign', '--ks', $key, '--ks-key-alias', $SigningAlias, '--ks-pass', 'env:W22NDC_SIGNING_PASS',
+        '--out', $apk, $aligned)
+    Invoke-BuildTool $signer @('verify', '--verbose', '--print-certs', $apk)
+    Get-Item -LiteralPath $apk | Select-Object FullName, Length
+
+    if ($Bundle) {
+        $bundletool = Build-Dependency 'bundletool-all-1.18.3.jar' `
+            'https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar' `
+            'A099CFA1543F55593BC2ED16A70A7C67FE54B1747BB7301F37FDFD6D91028E29'
+        $proto = Join-Path $build 'proto.apk'
+        $base = Join-Path $build 'base'
+        $module = Join-Path $build 'base.zip'
+        $bundleFile = Join-Path $output "w22ndc-android-$version.aab"
+        Invoke-BuildTool $aapt (@('link', '--proto-format', '-o', $proto) + $linkArguments)
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($proto, $base)
+        New-Item -ItemType Directory -Path (Join-Path $base 'manifest'), (Join-Path $base 'dex') | Out-Null
+        Move-Item -LiteralPath (Join-Path $base 'AndroidManifest.xml') -Destination (Join-Path $base 'manifest')
+        Copy-Item -LiteralPath (Join-Path $build 'classes.dex') -Destination (Join-Path $base 'dex')
+        [IO.Compression.ZipFile]::CreateFromDirectory($base, $module)
+        Invoke-BuildTool (Join-Path $jdkBin 'java.exe') @('-jar', $bundletool, 'build-bundle', "--modules=$module",
+            "--output=$bundleFile", '--overwrite')
+        Invoke-BuildTool (Join-Path $jdkBin 'jarsigner.exe') @('-keystore', $key, '-storepass:env', 'W22NDC_SIGNING_PASS',
+            $bundleFile, $SigningAlias)
+        Invoke-BuildTool (Join-Path $jdkBin 'jarsigner.exe') @('-verify', $bundleFile)
+        Invoke-BuildTool (Join-Path $jdkBin 'java.exe') @('-jar', $bundletool, 'validate', "--bundle=$bundleFile")
+        Get-Item -LiteralPath $bundleFile | Select-Object FullName, Length
+    }
+} finally {
+    $env:W22NDC_SIGNING_PASS = $priorPass
+}
