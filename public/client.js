@@ -104,9 +104,17 @@ const PvPNames = { SCOUT:"Разведдрон", COLLECTOR:"Сборщик", FIG
 
 if (android) {
     document.documentElement.classList.add("android-client");
-    form.elements.server.value = localStorage.getItem("w22ndc-server") || PUBLIC_SERVER;
-    form.elements.server.placeholder = PUBLIC_SERVER;
-    form.elements.server.pattern = "https://.*";
+    const server = form.elements.server;
+    const preference = "w22ndc-server";
+    const savedOrigin = gameServerOrigin(localStorage.getItem(preference));
+    if (!savedOrigin) localStorage.removeItem(preference);
+    server.value = savedOrigin ?? PUBLIC_SERVER;
+    server.placeholder = PUBLIC_SERVER;
+    server.pattern = "https://.*";
+    server.addEventListener("change", () => {
+        const origin = gameServerOrigin(server.value);
+        if (origin) localStorage.setItem(preference, origin);
+    });
     document.querySelector("#mobile-privacy").hidden = false;
     const qr = document.querySelector("#mcp-scan-code");
     qr.hidden = false;
@@ -1868,18 +1876,26 @@ document.querySelector("#mcp-enter-code").addEventListener("click", () => {
     form.elements.roomCode.scrollIntoView({block:"center"});
 });
 
+function gameServerOrigin(address) {
+    try {
+        const url = new URL(address);
+        const supported = url.protocol === "https:" || !android && url.protocol === "http:";
+        if (supported && !url.username && !url.password && url.port !== "0"
+                && url.pathname === "/" && !url.search && !url.hash) return url.origin;
+    } catch { /* Invalid addresses are handled by the caller. */ }
+    return null;
+}
+
 function restoreAccessFile(json) {
     try {
         if (typeof json !== "string" || json.length > 4096) throw new Error();
         const data = JSON.parse(json);
-        const origin = new URL(data.server);
-        const allowed = android ? ["https:"] : ["https:", "http:"];
-        if (!allowed.includes(origin.protocol) || origin.username || origin.password || origin.pathname !== "/"
-                || origin.search || origin.hash || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.gameId ?? "")
+        const origin = gameServerOrigin(data.server);
+        if (!origin || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.gameId ?? "")
                 || !/^[A-Za-z0-9._~+/=-]{1,512}$/.test(data.token ?? "")) throw new Error();
         if (creation) return;
-        form.elements.server.value = origin.origin;
-        beginSession({server:origin.origin, id:data.gameId, token:data.token, scenario:missionOptions.some(opt => opt.value === data.mission)
+        form.elements.server.value = origin;
+        beginSession({server:origin, id:data.gameId, token:data.token, scenario:missionOptions.some(opt => opt.value === data.mission)
             ? data.mission : form.elements.mission.value, observe:data.role === "OBSERVER",
             roomCode:data.roomCode, observationCode:data.observationCode});
         mcpPanel.hidden = true;
