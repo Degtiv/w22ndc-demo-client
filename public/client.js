@@ -699,8 +699,9 @@ function updateCampaign(current, state) {
     }
     const log = campaignLog.get(key);
     const finished = state.phase === "SUCCEEDED" || state.phase === "FAILED";
-    if (finished && !Object.hasOwn(log, current.id)) {
-        log[current.id] = {mission:current.scenario, phase:state.phase};
+    const attempt = current.id + ":" + current.scenario;
+    if (finished && !Object.hasOwn(log, attempt) && log[current.id]?.mission !== current.scenario) {
+        log[attempt] = {mission:current.scenario, phase:state.phase};
         try { localStorage.setItem(key,JSON.stringify(log)); } catch { /* Stats still work in memory. */ }
     }
     const results = Object.values(log);
