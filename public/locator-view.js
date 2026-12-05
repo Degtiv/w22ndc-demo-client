@@ -16,6 +16,7 @@ export function projectLocatorView(summary, observations, previous, report) {
         const ownPrefix = summary.team.toLowerCase() + "-";
         return { phase:summary.phase, competitive:summary, tick:latest?.tick ?? previous?.tick ?? 0,
             arena:latest?.arena ?? null,piles:[...piles.values()],objects,
+            artifact:objects.find(item => item.kind === "TARGET" && item.id.startsWith("artifact:")) ?? null,
             opponents:objects.filter(item => item.kind === "DRONE" && !item.id.slice(5).startsWith(ownPrefix)) };
     }
     if (summary.phase !== "RUNNING" && previous) {

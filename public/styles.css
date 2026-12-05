@@ -201,3 +201,8 @@ canvas[data-target="true"] { cursor: crosshair; }
 
 .room-slots { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .room-slots li { padding: 5px 8px; border: 1px solid var(--line); font-size: 13px; }
+
+.key-artifact { color: #ffba68; }
+.pvp-hud { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; border-block: 1px solid var(--line); font: 13px var(--mono); color: var(--muted); }
+#pvp-side, #pvp-clock { color: var(--accent); }
+#pvp-cargo { margin-left: auto; }

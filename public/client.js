@@ -50,6 +50,12 @@ const handoffSlot = document.querySelector("#handoff-slot");
 const pvpTarget = document.querySelector("#pvp-target");
 const pvpTargetLabel = document.querySelector("#pvp-target-label");
 const resignMatch = document.querySelector("#resign-match");
+const pvpReturn = document.querySelector("#pvp-return");
+const pvpHud = document.querySelector("#pvp-hud");
+const pvpSide = document.querySelector("#pvp-side");
+const pvpClock = document.querySelector("#pvp-clock");
+const pvpAmmo = document.querySelector("#pvp-ammo");
+const pvpCargo = document.querySelector("#pvp-cargo");
 const stopDemoButton = document.querySelector("#stop-demo");
 const controls = document.querySelector("#play-controls");
 const controlsTitle = document.querySelector("#controls-title");
@@ -153,6 +159,7 @@ const MARKER = {
     wagon: { color: "#efa183", name: "Буксируемая деталь" },
     built: { color: "#c6b6ff", name: "Собранный дрон" },
     target: { color: "#ff9b8c", name: "Мишень" },
+    artifact: { color: "#ffba68", name: "Сигнал артефакта" },
     pursuer: { color: "#9fe1c6", name: "Преследователь" },
     relay: { color: "#9fe1c6", name: "Связной" },
     recovered: { color: "#c6b6ff", name: "Восстанавливаемый дрон" },
@@ -290,10 +297,17 @@ function projectScene(state, scenario) {
     if (scenario === PVP) {
         const arena = state.arena;
         if (!arena) return EMPTY_SCENE;
-        const markers = [{ kind:"center", ...arena.base.position }];
-        for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(), ...drone.position, unitId:drone.id });
-        for (const enemy of state.opponents) markers.push({kind:"evader", ...enemy.position,width:enemy.widthMeters,depth:enemy.depthMeters,radius:enemy.radiusMeters,label:enemy.id.slice(5), targetUnitId:enemy.id.slice(5)});
-        for (const pile of state.piles) markers.push({kind:"pile",...pile.position,radius:pile.radiusMeters,label:String(pile.id), pileId:pile.id});
+        const carrier = state.artifact?.id.startsWith("artifact:unit:") ? state.artifact.id.slice("artifact:unit:".length) : null;
+        const markers = [{ kind:"center", ...arena.base.position, depotRadius:arena.deliveryRadiusMeters }];
+        for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(),
+            ...drone.position, unitId:drone.id, artifact:drone.id === carrier || hasArtifact(drone) });
+        for (const enemy of state.opponents) markers.push({ kind:"evader", ...enemy.position, width:enemy.widthMeters,
+            depth:enemy.depthMeters, radius:enemy.radiusMeters, targetUnitId:enemy.id.slice(5), artifact:enemy.id.slice(5) === carrier });
+        for (const pile of state.piles) {
+            const revealed = state.artifact?.id === "artifact:pile:" + pile.id;
+            markers.push({kind:revealed ? "artifact" : "pile", ...pile.position, radius:pile.radiusMeters,
+                label:revealed ? "Артефакт" : String(pile.id), pileId:pile.id});
+        }
         const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
             ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
         }));
@@ -432,6 +446,14 @@ function drawMap() {
     for (const marker of scene.markers) {
         const x = xAt(marker.x);
         const y = yAt(marker.y);
+        if (marker.depotRadius) {
+            context.beginPath();
+            context.arc(x, y, marker.depotRadius * scale, 0, Math.PI * 2);
+            context.strokeStyle = "#81bbef88";
+            context.setLineDash([4,4]);
+            context.stroke();
+            context.setLineDash([]);
+        }
         context.beginPath();
         const radius = marker.radius ? Math.max(2, marker.radius * scale) : marker.kind === "center" ? 7 : 6;
         if (!marker.radius && marker.width && marker.depth) {
@@ -451,6 +473,18 @@ function drawMap() {
             context.beginPath();
             context.arc(x, y, ring, 0, Math.PI * 2);
             context.strokeStyle = "#83f7b3";
+            context.lineWidth = 2;
+            context.stroke();
+        }
+        if (marker.artifact) {
+            const rim = Math.max(12,radius + 5);
+            context.beginPath();
+            context.moveTo(x, y-rim);
+            context.lineTo(x+rim, y);
+            context.lineTo(x, y+rim);
+            context.lineTo(x-rim, y);
+            context.closePath();
+            context.strokeStyle = MARKER.artifact.color;
             context.lineWidth = 2;
             context.stroke();
         }
@@ -505,6 +539,7 @@ function text(tag, value, className) {
 
 function renderLegend() {
     const keys = new Set(scene.markers.map(marker => marker.kind));
+    if (scene.markers.some(marker => marker.artifact)) keys.add("artifact");
     if (scene.walls.length) keys.add("wall");
     const items = [...keys].map(key => {
         const item = document.createElement("li");
@@ -803,6 +838,7 @@ const END_REASON = {DELIVERED:"Артефакт доставлен на базу
 function renderMatchResult(current, state) {
     const finished = ["SUCCEEDED","FAILED","DRAW"].includes(state?.phase);
     const show = finished && resultPanel.hidden;
+    pvpReturn.hidden = !finished || !state?.competitive;
     resultPanel.hidden = !finished;
     if (!finished) return;
     const match = state.competitive;
@@ -845,6 +881,7 @@ function updateControls() {
     dashboard.hidden = !session;
     telemetryPanel.hidden = !state;
     disconnectButton.hidden = !session;
+    renderCompetitiveHud(state);
     const pvp = form.elements.mission.value === PVP;
     demoMissionButton.hidden = pvp;
     newMissionButton.textContent = pvp ? "Создать комнату PvP" : "Новая миссия";
@@ -961,6 +998,42 @@ function competitiveStatus(state) {
     return PHASE_NAME[state.phase];
 }
 
+function hasArtifact(collector) {
+    return collector?.heldPart?.type === "ARTIFACT" || collector?.cargo.some(part => part.type === "ARTIFACT");
+}
+
+function inDepot(position, arena) {
+    return Math.hypot(position.x-arena.base.position.x,position.y-arena.base.position.y) <= arena.deliveryRadiusMeters;
+}
+
+function renderCompetitiveHud(state) {
+    pvpHud.hidden = !state?.competitive || state.phase !== "RUNNING";
+    if (pvpHud.hidden) return;
+    const scout = competitiveActor(state,"SCOUT");
+    const collector = competitiveActor(state,"COLLECTOR");
+    const seconds = state.arena && Math.ceil(state.arena.remainingTicks/60);
+    pvpSide.textContent = TEAM_NAME[state.competitive.team];
+    pvpClock.textContent = seconds == null ? "Время —" : Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
+    pvpAmmo.textContent = scout?.rounds == null ? "Локатор недоступен" : "Боезапас " + scout.rounds;
+    const load = collector?.heldPart?.type === "ARTIFACT";
+    const unload = collector && hasArtifact(collector) && inDepot(collector.position,state.arena);
+    pvpCargo.hidden = session.observe || !(load || unload);
+    pvpCargo.disabled = !!session.sending || collector?.activeOrderId != null;
+    pvpCargo.dataset.order = load ? "PUT_CARGO" : "UNLOAD";
+    pvpCargo.textContent = load ? "Погрузить артефакт" : "Сдать артефакт";
+}
+
+function competitiveGoal(state, collector) {
+    if (state.phase === "WAITING") return "Откройте «Подключить MCP» и передайте сопернику его ключ. Матч начнётся с двумя сторонами.";
+    if (state.phase !== "RUNNING") return competitiveStatus(state);
+    if (!state.arena) return "Нет свежего обзора. Дождитесь восстановления связи с локатором.";
+    if (collector?.heldPart?.type === "ARTIFACT") return "Артефакт в захвате. Погрузите его в кузов.";
+    if (hasArtifact(collector)) return "Артефакт в кузове. Прикройте сборщика, верните его в круг своей базы и сдайте груз.";
+    if (state.artifact?.id.startsWith("artifact:unit:")) return "Носитель противника обнаружен. Перехватите его до возвращения на базу.";
+    if (state.artifact) return "Артефакт обнаружен. Подведите сборщика к отмеченной куче и возьмите груз.";
+    return "Проверьте центральный проход или фланги локатором. Сигнал артефакта появляется при сближении.";
+}
+
 function updateCompetitiveControls(state) {
     const running = state?.phase === "RUNNING";
     const control = running && !session.observe && !session.sending;
@@ -993,9 +1066,7 @@ function updateCompetitiveControls(state) {
     resignMatch.textContent = state?.phase === "WAITING" ? "Закрыть комнату" : "Сдаться";
     resignMatch.disabled = !!session.sending;
     if (!state) return;
-    missionGoal.textContent = state.phase === "WAITING" ? "Откройте «Подключить MCP» и передайте сопернику его ключ. Матч начнётся с двумя сторонами."
-        : running ? "Найдите артефакт в одной из куч, положите в кузов и разгрузите сборщика у своей базы."
-        : competitiveStatus(state);
+    missionGoal.textContent = competitiveGoal(state,collector);
     updatePileChoices(state.piles);
     pileControls.hidden = !control || !isCollector || !state.piles.length;
     sourcePile.disabled = !control || !isCollector;
@@ -1361,10 +1432,7 @@ async function sendManual(order) {
         const receipt = await commandRequest(current, order);
         if (session !== current) return;
         feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
-        if (order && current.scenario === PVP) {
-            current.pvpReceipt = receipt.orderId;
-            void showCompetitiveResult(current,receipt.orderId);
-        }
+        if (order && current.scenario === PVP) void showCompetitiveResults(current,[receipt]);
     } catch (error) {
         if (session === current) feedback(error.message, "error");
     } finally {
@@ -1373,18 +1441,35 @@ async function sendManual(order) {
     }
 }
 
-async function showCompetitiveResult(current,orderId) {
+const MATCH_OUTCOME = {
+    ARRIVED:"Юнит прибыл", COLLISION:"Движение остановилось у препятствия", CANCELLED:"Приказ отменён",
+    DONE:"Действие выполнено", TOO_FAR:"Подойдите ближе", NOT_FACING:"Разверните сборщика к куче",
+    PILE_NOT_FOUND:"Куча исчезла", ALREADY_HOLDING:"Захват занят", NOTHING_HELD:"Захват пуст",
+    PLACEMENT_BLOCKED:"Здесь нет места для детали", CARGO_FULL:"Кузов заполнен", EMPTY_CARGO:"Кузов пуст",
+    OUT_OF_RANGE:"Цель вне дальности", SHOT_BLOCKED:"Линия огня перекрыта", TARGET_LOST:"Цель недоступна",
+    NO_AMMO:"Боезапас пуст. Вернитесь в круг базы", RELOADING:"Орудие перезаряжается",
+    HIT:"Попадание", UNIT_DISABLED:"Юнит противника отключён", ARTIFACT_DELIVERED:"Артефакт доставлен"
+};
+
+async function showCompetitiveResults(current, receipts) {
+    const ticket = {};
+    current.pvpReceipt = ticket;
+    const active = () => session === current && current.pvpReceipt === ticket;
     const deadline = Date.now()+25000;
-    while (session === current && current.pvpReceipt === orderId && Date.now() < deadline) {
-        try {
-            const result = await gameRequest("/order-result/"+orderId,current);
-            if (session === current && current.pvpReceipt === orderId) feedback(`Приказ № ${orderId} · ${result.outcome}`);
-            return;
-        } catch (error) {
-            if (error.status !== 404) return;
+    const results = await Promise.all(receipts.map(async ({orderId}) => {
+        while (active() && Date.now() < deadline) {
+            try { return await gameRequest("/order-result/"+orderId,current); }
+            catch (error) { if (error.status !== 404) return null; }
+            await new Promise(resolve => setTimeout(resolve,240));
         }
-        await new Promise(resolve => setTimeout(resolve,240));
-    }
+        return null;
+    }));
+    if (!active()) return;
+    const messages = results.filter(Boolean).map(result => MATCH_OUTCOME[result.outcome] ?? result.outcome);
+    if (!messages.length) return;
+    const message = [...new Set(messages)].join(" · ");
+    feedback(message);
+    mapFeedback(message);
 }
 
 async function runDemo(current, demo) {
@@ -1496,6 +1581,12 @@ disconnectButton.addEventListener("click", () => {
     status("Отключено");
 });
 
+pvpReturn.addEventListener("click", () => disconnectButton.click());
+pvpCargo.addEventListener("click", () => {
+    const collector = competitiveActor(session?.latest,"COLLECTOR");
+    if (collector) void sendManual({type:pvpCargo.dataset.order,unitId:collector.id});
+});
+
 function altitudeTarget(state) {
     const flyer = selectedFlyer(state);
     const limit = state?.competitive ? state.arena?.maxAltitudeMeters : state?.drone?.maxAltitudeMeters ?? state?.maxAltitudeMeters;
@@ -1589,7 +1680,8 @@ function resetMapInput() {
 }
 
 function mapOrdersAvailable() {
-    return session?.latest?.phase === "RUNNING" && !session.observe && !session.demo;
+    const state = session?.latest;
+    return state?.phase === "RUNNING" && !session.observe && !session.demo && (!state.competitive || !!state.arena);
 }
 
 function commandsFor(marker) {
@@ -1679,6 +1771,17 @@ function mapIntents(point, screen, markers) {
         return shots.map(({unitId}) => target.targetUnitId ? {type:"FIRE", unitId, targetUnitId:target.targetUnitId} : {type:"FIRE", unitId});
     }
     const mobile = markers.filter(marker => commandsFor(marker).includes("GO"));
+    const cargo = state.competitive && competitiveActor(state,"COLLECTOR");
+    const center = state.arena?.base.position;
+    if (center && cargo?.cargo.some(part => part.type === "ARTIFACT")
+            && mobile.some(marker => marker.unitId === cargo.id) && Math.hypot(point.x-center.x,point.y-center.y) <= 3.5) {
+        if (inDepot(cargo.position,state.arena)) return [{type:"UNLOAD",unitId:cargo.id}];
+        const dx = cargo.position.x-center.x, dy = cargo.position.y-center.y;
+        const distance = state.arena.deliveryRadiusMeters-0.7;
+        const target = Math.abs(dx) >= Math.abs(dy) ? {x:center.x+Math.sign(dx)*distance,y:center.y}
+            : {x:center.x,y:center.y+Math.sign(dy)*distance};
+        return [{type:"GO",unitId:cargo.id,target}];
+    }
     const pileMarker = hitMarker(scene.markers.filter(marker => marker.pileId != null), screen, projection);
     const collector = pileMarker && markers.find(marker => commandsFor(marker).includes("TAKE"));
     if (collector) {
@@ -1707,6 +1810,7 @@ async function orderFromMap(screen, mode = "order") {
     if (!orders) return;
     if (!orders.length) { mapFeedback("Выделенные юниты не могут выполнить этот приказ.", "error"); return; }
     current.sending = true;
+    mapFeedback("Отправляем приказ…");
     updateControls();
     drawTarget(point);
     try {
@@ -1718,6 +1822,7 @@ async function orderFromMap(screen, mode = "order") {
             : results.length === 1 ? "Приказ № " + accepted[0].value.orderId + " принят" : "Приказы приняты — " + accepted.length;
         feedback(message, failure ? "error" : "");
         mapFeedback(message, failure ? "error" : "");
+        if (current.scenario === PVP && accepted.length) void showCompetitiveResults(current,accepted.map(result => result.value));
     } finally {
         current.sending = false;
         updateControls();

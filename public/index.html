@@ -98,7 +98,7 @@
     </section>
 
     <section id="mission-result" class="card result-card" aria-labelledby="result-title" tabindex="-1" hidden>
-        <header class="section-header"><h2 id="result-title">Итог игры</h2><button id="next-mission" type="button" class="primary" hidden></button></header>
+        <header class="section-header"><h2 id="result-title">Итог игры</h2><div class="command-row"><button id="pvp-return" type="button" class="primary" hidden>К следующему матчу</button><button id="next-mission" type="button" class="primary" hidden></button></div></header>
         <div class="controls-body">
             <p id="result-summary"></p>
             <dl class="campaign-stats" id="result-stats"></dl>
@@ -112,6 +112,10 @@
                 <div class="map-actions"><span id="map-scale">Координаты в метрах</span>
                     <button id="map-fit" type="button" hidden>Вписать</button></div>
             </header>
+            <div class="pvp-hud" id="pvp-hud" hidden>
+                <span id="pvp-side"></span><span id="pvp-clock"></span><span id="pvp-ammo"></span>
+                <button id="pvp-cargo" type="button" hidden></button>
+            </div>
             <div id="map-command-bar" class="map-command-bar" hidden>
                 <p id="map-command-status" role="status">Выберите юниты.</p>
                 <div class="command-row">
