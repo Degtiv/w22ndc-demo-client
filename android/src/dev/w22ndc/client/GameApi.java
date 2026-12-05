@@ -91,7 +91,9 @@ final class GameApi {
                     || !TOKEN.matcher(token).matches()) {
                 return error(400, "INVALID_CONNECTION");
             }
-            if (pvp && "/resign".equals(operation) && "DELETE".equals(method)) {
+            if ("/handoff".equals(operation) && "POST".equals(method)) {
+                path = "/rooms/handoff";
+            } else if (pvp && "/resign".equals(operation) && "DELETE".equals(method)) {
                 path = "/center/link";
             } else if (photo) {
                 path = "/camera/photo";

@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.17";
+    public static final String VERSION = "0.0.18";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -39,7 +39,7 @@ public class DemoClient {
     private record Route(URI endpoint, String mission, String gameId) {}
 
     private enum Operation {
-        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), ADVANCE("POST"), ROOMS("GET"),
+        STATE("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), ADVANCE("POST"), ROOMS("GET"),
         ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
@@ -110,6 +110,7 @@ public class DemoClient {
                 case "/missions" -> Operation.CREATE;
                 case "/join-room" -> Operation.JOIN;
                 case "/join-code" -> Operation.JOIN_CODE;
+                case "/handoff" -> Operation.HANDOFF;
                 case "/advance" -> Operation.ADVANCE;
                 case "/public-rooms" -> Operation.ROOMS;
                 case "/resign" -> Operation.RESIGN;
@@ -243,7 +244,7 @@ public class DemoClient {
             case JOIN_CODE -> query.size() == 2;
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
             case JOIN, RESIGN -> query.size() == 3 && PVP.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case ADVANCE, STATE, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
+            case HANDOFF, ADVANCE, STATE, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
@@ -258,6 +259,7 @@ public class DemoClient {
             case CREATE -> "/games";
             case JOIN -> "/games/" + id + "/join";
             case JOIN_CODE -> "/rooms/join";
+            case HANDOFF -> "/rooms/handoff";
             case ADVANCE -> "/campaign/advance";
             case ROOMS -> "/public/rooms";
             case RESIGN -> "/center/link";

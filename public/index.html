@@ -44,14 +44,18 @@
         <label>Ключ комнаты
             <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
         </label>
-        <p id="active-room-code" class="versions" hidden></p>
+        <div class="versions">
+            <p id="active-room-code" hidden></p>
+            <p id="observation-code" hidden></p>
+            <button type="button" id="handoff-slot" hidden>Передать место управления</button>
+        </div>
         <div class="form-actions">
             <button id="new-mission" type="button" class="primary">Новая миссия</button>
             <button id="demo-mission" type="button">Автопрохождение</button>
             <button id="find-rooms" type="button" hidden>Открытые комнаты</button>
             <button id="join-room" type="button">Войти по ключу</button>
             <button id="join-toggle" type="button" aria-expanded="false" hidden>Войти по ID</button>
-            <label class="observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
+            <label class="join-control observe-choice"><input name="observe" type="checkbox"> Только наблюдать</label>
             <button class="join-control" type="submit">Подключить по токену</button>
             <button id="disconnect" type="button" disabled>Отключить</button>
         </div>

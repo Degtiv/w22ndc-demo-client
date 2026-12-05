@@ -25,6 +25,8 @@ const roomList = document.querySelector("#room-list");
 const roomOptions = document.querySelector("#room-options");
 const roomFeedback = document.querySelector("#room-feedback");
 const activeRoomCode = document.querySelector("#active-room-code");
+const observationCode = document.querySelector("#observation-code");
+const handoffSlot = document.querySelector("#handoff-slot");
 const pvpTarget = document.querySelector("#pvp-target");
 const pvpTargetLabel = document.querySelector("#pvp-target-label");
 const resignMatch = document.querySelector("#resign-match");
@@ -735,7 +737,11 @@ function updateControls() {
     newMissionButton.textContent = pvp ? "Создать комнату PvP" : "Новая миссия";
     findRoomsButton.hidden = !pvp;
     activeRoomCode.hidden = !session?.roomCode;
-    activeRoomCode.textContent = session?.roomCode ? "Ключ комнаты · " + session.roomCode : "";
+    activeRoomCode.textContent = session?.roomCode ? "Ключ игрока · " + session.roomCode : "";
+    observationCode.hidden = !session?.observationCode;
+    observationCode.textContent = session?.observationCode ? "Ключ наблюдателя · " + session.observationCode : "";
+    handoffSlot.hidden = !session?.roomCode || session.observe || session.scenario === PVP;
+    handoffSlot.disabled = !!session?.sending;
     findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (!pvp) roomList.hidden = true;
     if (session?.scenario === PVP) {
@@ -1040,7 +1046,7 @@ async function poll(current) {
             current.timer = setTimeout(() => poll(current), 1200);
             return;
         }
-        if (current.scenario === "wave-speedlink" && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
+        if (current.scenario === "wave-speedlink" && !current.observe && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
             current.speedlinkStarted = true;
             openSpeedlink(current, !current.observe);
         } else if (current.scenario !== "wave-speedlink" && current.demo && !current.demo.started) {
@@ -1143,7 +1149,7 @@ async function createMission(auto) {
         form.elements.id.value = id;
         form.elements.token.value = mission.token;
         form.elements.mission.value = request.scenario;
-        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, roomCode:mission.roomCode }, auto);
+        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, roomCode:mission.roomCode, observationCode:mission.observationCode }, auto);
     } catch (error) {
         if (creation === request) {
             status(error.status === 404 ? "На этом сервере выбранная миссия недоступна" : error.message, "error");
@@ -1184,7 +1190,7 @@ async function joinCompetitiveRoom(id) {
         form.elements.id.value = game.gameId;
         form.elements.token.value = game.token;
         roomList.hidden = true;
-        beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token,roomCode:game.roomCode});
+        beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token,roomCode:game.roomCode,observationCode:game.observationCode});
     } catch (error) {
         if (creation === request) status(error.status === 409 ? "Комната заполнена или закрыта" : error.message,"error");
     } finally {
@@ -1210,7 +1216,8 @@ async function joinByCode() {
         form.elements.token.value = game.token;
         form.elements.mission.value = game.mission;
         beginSession({server:request.server, scenario:game.mission, id:game.gameId, token:game.token,
-            roomCode:game.roomCode, observe:form.elements.observe.checked});
+            roomCode:game.roomCode, observationCode:game.observationCode,
+            observe:game.role === "OBSERVER"});
     } catch (error) {
         if (creation === request) status(error.message, "error");
     } finally {
@@ -1341,6 +1348,25 @@ newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
 form.elements.mission.addEventListener("change",updateControls);
 joinRoomButton.addEventListener("click",joinByCode);
+handoffSlot.addEventListener("click", async () => {
+    const current = session;
+    if (!current || current.observe || current.sending || current.scenario === PVP) return;
+    current.sending = true;
+    updateControls();
+    try {
+        const viewer = await gameRequest("/handoff", current, "POST");
+        if (session !== current) return;
+        form.elements.token.value = viewer.token;
+        beginSession({server:current.server, scenario:viewer.mission, id:viewer.gameId, token:viewer.token,
+            roomCode:current.roomCode, observationCode:viewer.observationCode, observe:true});
+        feedback("Место свободно. Передайте ключ игрока нейросети.");
+    } catch (error) {
+        if (session === current) feedback(error.message, "error");
+    } finally {
+        current.sending = false;
+        updateControls();
+    }
+});
 findRoomsButton.addEventListener("click",findCompetitiveRooms);
 pvpTarget.addEventListener("change",updateControls);
 resignMatch.addEventListener("click",async () => {
