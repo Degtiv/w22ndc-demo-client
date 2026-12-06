@@ -108,9 +108,23 @@ const startObserve = document.querySelector("#speedlink-observe");
 const closeLink = document.querySelector("#speedlink-close");
 const cameraPanel = new CameraPanel(gameRequest);
 const RECOVERY = "recovery";
-const PVP = "artifact-hunt";
+const PVP = "artifact-hunt", FFA = "ffa";
+const competitive = scenario => scenario === PVP || scenario === FFA;
+const ffaLobby = document.querySelector("#ffa-lobby");
+const ffaStart = document.querySelector("#ffa-start");
+const ffaSlots = document.querySelector("#ffa-slots");
+const ffaLobbyStatus = document.querySelector("#ffa-lobby-status");
+const ffaRoomKey = document.querySelector("#ffa-room-key");
+const ffaWorkshop = document.querySelector("#ffa-workshop");
+const ffaBlueprint = document.querySelector("#ffa-blueprint");
+const ffaBuildStatus = document.querySelector("#ffa-build-status");
+const ffaBuild = document.querySelector("#ffa-build");
+const ffaWave = document.querySelector("#ffa-wave-module");
+const ffaRepair = document.querySelector("#ffa-repair");
+const unitOptions = [...unit.options].map(option => [option.value,option.textContent]);
+const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",LARGE:"Тяжёлый танк"};
 const PUBLIC_SERVER = "https://w22ndc.sknt.ru";
-const campaignOptions = missionOptions.filter(option => option.value !== PVP);
+const campaignOptions = missionOptions.filter(option => !competitive(option.value));
 let lastCampaignMission = form.elements.mission.value;
 const joinRequests = new Map();
 const PvPRoles = { SCOUT:"SCOUT", COLLECTOR:"COLLECTOR" };
@@ -169,14 +183,16 @@ const PART_NAME = {
     PROCESSOR: "Процессор", LOCATOR: "Локатор", TRAINING_GUN: "Учебное орудие",
     AMMO_MAGAZINE: "Магазин с боезапасом", WAVESPEEDLINK_MODULE: "Модуль WaveSpeedlink", SCRAP: "Лом",
     PHOTO_CAMERA: "Фотомодуль", VIDEO_CAMERA: "Видеомодуль", BASIC_RADIO: "Базовый радиомодуль",
-    GROUND_ENGINE: "Наземный двигатель", LEFT_TRACK: "Левая гусеница", RIGHT_TRACK: "Правая гусеница", ARTIFACT:"Артефакт"
+    GROUND_ENGINE: "Наземный двигатель", LEFT_TRACK: "Левая гусеница", RIGHT_TRACK: "Правая гусеница", ARTIFACT:"Артефакт",
+    LIGHT_GUN: "Лёгкое орудие", MEDIUM_GUN: "Среднее орудие", HEAVY_GUN: "Тяжёлое орудие",
+    LIGHT_AMMO: "Лёгкий боезапас", MEDIUM_AMMO: "Средний боезапас", HEAVY_AMMO: "Тяжёлый боезапас"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
     ASSEMBLE: "Готово к сборке", SCOUT_TARGET: "Поиск мишени", DESTROY_TARGET: "Уничтожение мишени",
     SEARCH: "Поиск дрона", DELIVER: "Ремонт", RETURN: "Возвращение", COMPLETE: "Выполнено"
 };
-const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена", WAITING:"Ожидание соперника", DRAW:"Ничья" };
+const PHASE_NAME = { RUNNING: "Идёт", SUCCEEDED: "Выполнена", FAILED: "Провалена", WAITING:"Ожидание участников", DRAW:"Ничья", ELIMINATED:"Выбыли" };
 const GOAL = {
     FIND_PILE: "Найдите кучу разведдроном и выполните сканирование локатором.",
     ORDER_COLLECTOR: "Вызовите сборщика на площадку у базы.",
@@ -262,6 +278,7 @@ function position(point) {
 }
 
 function selectedFlyer(state) {
+    if (session?.scenario===FFA) return state?.arena?.units.find(actor=>actor.id===unit.value);
     if (state?.competitive) return competitiveActor(state);
     if (session?.scenario === "recon") return unit.value === "SCOUT" ? state?.drone : null;
     if (session?.scenario === CAMERA_MISSION) return unit.value === "RELAY" ? { position: state?.relay, altitudeMeters: state?.altitudeMeters } : null;
@@ -278,6 +295,7 @@ function goOrder(target) {
 
 function selectedUnitId(current, option = unit.value) {
     if (current?.scenario === PVP) return PvPRoles[option] && competitiveActor(current.latest, PvPRoles[option])?.id;
+    if (current?.scenario === FFA) return current.latest?.arena?.units.some(actor => actor.id===option) ? option : undefined;
     return option.toLowerCase();
 }
 
@@ -331,15 +349,20 @@ function observation(state, scenario) {
 }
 
 function projectScene(state, scenario) {
-    if (scenario === PVP) {
+    if (competitive(scenario)) {
+        const ffa=scenario===FFA;
         const arena = state.arena;
         if (!arena) return EMPTY_SCENE;
         const carrier = state.artifact?.id.startsWith("artifact:unit:") ? state.artifact.id.slice("artifact:unit:".length) : null;
         const markers = [{ kind:"center", ...arena.base.position, depotRadius:arena.deliveryRadiusMeters }];
-        for (const drone of arena.units) markers.push({ kind:drone.role === "FIGHTER" ? "built" : drone.role.toLowerCase(),
+        for (const drone of arena.units) markers.push({ kind:drone.role === "SCOUT" || drone.role === "COLLECTOR" ? drone.role.toLowerCase() : "built",
             ...drone.position, unitId:drone.id, artifact:drone.id === carrier || hasArtifact(drone) });
-        for (const enemy of state.opponents) markers.push({ kind:"evader", ...enemy.position, width:enemy.widthMeters,
-            depth:enemy.depthMeters, radius:enemy.radiusMeters, targetUnitId:enemy.id.slice(5), artifact:enemy.id.slice(5) === carrier });
+        for (const enemy of state.opponents) {
+            const contact=ffa && state.contacts.find(item=>item.id===enemy.id);
+            markers.push({ kind:contact?.recoverable?"recovered":"evader", ...enemy.position, width:enemy.widthMeters,
+                depth:enemy.depthMeters, radius:enemy.radiusMeters, targetUnitId:contact?.recoverable?null:ffa?enemy.id:enemy.id.slice(5),
+                artifact:!ffa && enemy.id.slice(5)===carrier });
+        }
         for (const pile of state.piles) {
             const revealed = state.artifact?.id === "artifact:pile:" + pile.id;
             markers.push({kind:revealed ? "artifact" : "pile", ...pile.position, radius:pile.radiusMeters,
@@ -348,7 +371,7 @@ function projectScene(state, scenario) {
         const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
             ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
         }));
-        return { markers,walls,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
+        return { markers,walls,localFocus:ffa,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
     }
     if (scenario === RECOVERY) {
         const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position, "relay"],
@@ -418,7 +441,7 @@ function drawMap() {
             top: wall.y - wall.height / 2, bottom: wall.y + wall.height / 2
         });
     }
-    if (scene.bounds) extents.push(scene.bounds);
+    if (scene.bounds && !scene.localFocus) extents.push(scene.bounds);
     mapEmpty.hidden = extents.length !== 0;
     mapFit.hidden = !extents.length;
     if (!extents.length) {
@@ -672,8 +695,8 @@ function renderState(state, scenario) {
         return;
     }
 
-    if (scenario === PVP) {
-        const team = state.competitive.team === "BLUE" ? "Синяя" : "Красная";
+    if (competitive(scenario)) {
+        const team = TEAM_NAME[state.competitive.team];
         const clock = state.arena && Math.ceil(state.arena.remainingTicks/60);
         details.replaceChildren(stateRows([
             ["Команда",team],["Матч",competitiveStatus(state)],
@@ -682,7 +705,7 @@ function renderState(state, scenario) {
         ]));
         if (state.arena) {
             const collector = competitiveActor(state,"COLLECTOR");
-            const rows = state.arena.units.map(drone => [PvPNames[drone.role], `${position(drone.position)} · прочность ${drone.health}/3${
+            const rows = state.arena.units.map(drone => [FFA_UNIT[drone.role] ?? PvPNames[drone.role], `${position(drone.position)} · прочность ${drone.health}/${drone.maxHealth ?? 3}${
                 drone.rounds == null ? "" : ` · боезапас ${drone.rounds}`}`]);
             rows.push(["В захвате",collector?.heldPart ? partNames([collector.heldPart]) : "—"],["В кузове",partNames(collector?.cargo)]);
             for (const pile of state.piles) rows.push([`Куча № ${pile.id}`,`${pile.count} шт.${pile.inspectedTop ? ` · ${partNames([pile.inspectedTop])}` : ""}`]);
@@ -881,8 +904,8 @@ function newMatchStats() {
     return {firstTick:null, lastTick:0, seen:new Set(), orders:0};
 }
 
-const TEAM_NAME = {BLUE:"Синие", RED:"Красные"};
-const END_REASON = {DELIVERED:"Артефакт доставлен на базу.", OPPONENT_RESIGNED:"Одна из сторон сдалась.",
+const TEAM_NAME = {BLUE:"Синие", RED:"Красные",GREEN:"Зелёные",AMBER:"Янтарные"};
+const END_REASON = {CENTERS_DESTROYED:"Уничтожены главные центры остальных сторон.",ROOM_CLOSED:"Создатель закрыл комнату.",DELIVERED:"Артефакт доставлен на базу.", OPPONENT_RESIGNED:"Одна из сторон сдалась.",
     TIME_LIMIT:"Истекло время матча.", COLLECTORS_DISABLED:"Сборщики обеих сторон обездвижены."};
 
 function renderMatchResult(current, state) {
@@ -923,16 +946,18 @@ function validServerInput() {
 }
 
 function updateLobbyMode() {
-    const pvp = form.elements.mission.value === PVP;
-    if (!pvp) lastCampaignMission = form.elements.mission.value;
-    const mode = pvp ? "pvp" : "campaign";
+    const selected = form.elements.mission.value;
+    const pvp = competitive(selected);
+    if (!pvp) lastCampaignMission = selected;
+    const mode = selected===FFA?"ffa":pvp?"pvp":"campaign";
+    document.querySelector("#competitive-title").textContent=selected===FFA?"Полное уничтожение · до 4 игроков":"Поиск артефакта";
     if (form.elements.lobbyMode.value !== mode) form.elements.lobbyMode.value = mode;
     for (const option of form.elements.lobbyMode) option.disabled = !!creation;
     form.elements.mission.disabled = !!creation;
     scenarioField.hidden = pvp;
     pvpMode.hidden = !pvp;
     demoMissionButton.hidden = pvp;
-    const launchLabel = pvp ? "Создать комнату PvP" : "Новая миссия";
+    const launchLabel = selected===FFA?"Создать FFA":pvp?"Создать комнату PvP":"Новая миссия";
     if (newMissionButton.textContent !== launchLabel) newMissionButton.textContent = launchLabel;
     findRoomsButton.hidden = !pvp;
     if (!pvp) roomList.hidden = true;
@@ -953,6 +978,17 @@ function updateControls() {
     telemetryPanel.hidden = !state;
     disconnectButton.hidden = !session;
     renderCompetitiveHud(state);
+    ffaLobby.hidden = ffaWorkshop.hidden = ffaRepair.hidden = true;
+    if (session?.scenario!==FFA && unit.dataset.ffa) {
+        delete unit.dataset.ffa;
+        unit.replaceChildren(...unitOptions.map(([value,label])=>new Option(label,value)));
+        unit.value=session?.scenario===RECOVERY?"RELAY":"SCOUT";
+    }
+    if (session?.scenario===FFA) {
+        updateFfaControls(state);
+        updateMapControls();
+        return;
+    }
     updateLobbyMode();
     handoffSlot.disabled = !!session?.sending;
     if (!mcpPanel.hidden) {
@@ -1060,6 +1096,7 @@ function updateControls() {
 }
 
 function competitiveStatus(state) {
+    if (state.phase === "ELIMINATED") return "Главный центр потерян";
     if (state.phase === "SUCCEEDED") return "Победа";
     if (state.phase === "FAILED") return state.competitive.winner ? "Поражение" : "Комната закрыта";
     return PHASE_NAME[state.phase];
@@ -1076,16 +1113,16 @@ function inDepot(position, arena) {
 function renderCompetitiveHud(state) {
     pvpHud.hidden = !state?.competitive || state.phase !== "RUNNING";
     if (pvpHud.hidden) return;
-    const scout = competitiveActor(state,"SCOUT");
+    const scout = session.scenario===FFA?state.arena?.units.find(item=>item.id===unit.value):competitiveActor(state,"SCOUT");
     const collector = competitiveActor(state,"COLLECTOR");
     const seconds = state.arena && Math.ceil(state.arena.remainingTicks/60);
     pvpSide.textContent = TEAM_NAME[state.competitive.team];
     pvpSide.dataset.team = state.competitive.team;
     pvpClock.textContent = seconds == null ? "Время —" : Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
-    pvpAmmo.textContent = scout?.rounds == null ? "Локатор недоступен" : "Боезапас " + scout.rounds;
+    pvpAmmo.textContent = session.scenario===FFA && scout?.rounds==null ? "Центр "+(state.arena?.baseHealth ?? "—") : scout?.rounds==null?"Локатор недоступен":"Боезапас "+scout.rounds;
     const load = collector?.heldPart?.type === "ARTIFACT";
     const unload = collector && hasArtifact(collector) && inDepot(collector.position,state.arena);
-    pvpCargo.hidden = session.observe || !(load || unload);
+    pvpCargo.hidden = session.scenario===FFA || session.observe || !(load || unload);
     pvpCargo.disabled = !!session.sending || collector?.activeOrderId != null;
     pvpCargo.dataset.order = load ? "PUT_CARGO" : "UNLOAD";
     pvpCargo.textContent = load ? "Погрузить артефакт" : "Сдать артефакт";
@@ -1159,6 +1196,136 @@ function updateCompetitiveControls(state) {
     }
 }
 
+
+function updateFfaLobby(current,state) {
+    const slots=current.ffaSlots ?? [];
+    const occupied=slots.filter(slot=>slot.occupied).length;
+    const host=state.competitive.team==="BLUE" && !current.observe;
+    ffaLobby.hidden=false;
+    ffaStart.hidden=!host;
+    ffaStart.disabled=occupied<2 || current.sending;
+    ffaSlots.replaceChildren(...slots.map(slot=>text("li",TEAM_NAME[slot.id]+" · "+(slot.occupied?"занято":"свободно"))));
+    ffaLobbyStatus.textContent=host?"Пригласите участников. Для запуска нужно не меньше двух игроков.":"Матч запускает создатель комнаты.";
+    ffaRoomKey.textContent=current.roomCode?"Ключ комнаты · "+current.roomCode:"";
+}
+
+function selectFfaParts(workshop) {
+    const recipe=workshop?.blueprints?.[ffaBlueprint.value]?.parts;
+    if (!recipe) return null;
+    const needed=Object.entries(ffaWave.checked?{...recipe,wave:1}:recipe);
+    const candidates=workshop.stock.filter(item=>item.part.condition>=75);
+    const groups=needed.map(([kind,count])=>candidates.filter(item=>item.kind===kind).slice(0,count));
+    const missing=needed.filter(([,count],index)=>groups[index].length<count).map(([kind])=>kind);
+    return {ids:groups.flat().map(item=>item.part.id),missing};
+}
+
+function updateFfaControls(state) {
+    const current=session;
+    const running=state?.phase==="RUNNING";
+    const active=running&&!current.observe;
+    const allowed=active&&!current.sending;
+    const arena=state?.arena;
+    const units=arena?.units??[];
+    const values=units.map(actor=>actor.id);
+    const old=unit.value;
+    if (!unit.dataset.ffa || [...unit.options].map(option=>option.value).join(",")!==values.join(",")) {
+        unit.dataset.ffa="1";
+        unit.replaceChildren(...units.map(actor=>new Option((FFA_UNIT[actor.role]??actor.role)+" · "+actor.id,actor.id)));
+        if(values.includes(old)) unit.value=old;
+    }
+    const actor=units.find(item=>item.id===unit.value);
+    const can=new Set(actor?.orders??[]);
+    controlsTitle.textContent="Действия юнита";
+    controls.hidden=!active;
+    stopDemoButton.hidden=assemblyParts.hidden=recoveryControls.hidden=true;
+    moveForm.hidden=commandRow.hidden=unitLabel.hidden=!active;
+    unit.disabled=!allowed;
+    speedlinkControls.hidden=!active||!actor?.wave;
+    speedlinkInputs.hidden=speedlinkControls.hidden||!current.speedlink?.control;
+    startControl.hidden=actor?.altitudeMeters==null;
+    startControl.disabled=!allowed||!!current.speedlinkOpening;
+    startObserve.disabled=!allowed||!!current.speedlinkOpening;
+    closeLink.disabled=!current.speedlink;
+    cancelButton.disabled=!allowed||actor?.activeOrderId==null;
+    scanButton.hidden=!active||!locatorUnit(current);
+    scanButton.disabled=!allowed||current.scanning;
+    resignMatch.hidden=!active;
+    resignMatch.textContent="Сдаться";
+    resignMatch.disabled=!!current.sending;
+    cameraPanel.sync(current,null);
+    if (state?.phase==="WAITING") updateFfaLobby(current,state);
+    missionGoal.textContent=state?.phase==="ELIMINATED"?"Ваш центр уничтожен. Остальные стороны продолжают матч."
+        :running?"Уничтожьте главные центры соперников. Мастерская собирает дроны из доставленных деталей.":"";
+    updatePileChoices(state?.piles??[]);
+    const collector=can.has("TAKE");
+    const pile=state?.piles.find(item=>String(item.id)===sourcePile.value);
+    pileControls.hidden=!active||!collector||!state?.piles.length;
+    sourcePile.disabled=!allowed;
+    const targets=(state?.contacts??[]).filter(contact=>contact.recoverable?can.has("REPAIR"):can.has("FIRE"));
+    const targetIds=targets.map(target=>target.id);
+    const options=targetIds.length?targetIds:[""];
+    if (options.join(",")!==[...pvpTarget.options].map(option=>option.value).join(",")) {
+        const previous=pvpTarget.value;
+        pvpTarget.replaceChildren(...options.map(id=>{
+            const target=targets.find(item=>item.id===id);
+            return new Option(id?target.recoverable?"Отключённый · "+id.slice(5):id.replace("base:","Центр · ").replace("unit:",""):"Нет видимых целей",id);
+        }));
+        if (targetIds.includes(previous)) pvpTarget.value=previous;
+    }
+    pvpTargetLabel.hidden=!active||!can.has("FIRE")&&!can.has("REPAIR");
+    pvpTarget.disabled=!allowed||!targetIds.length;
+    const target=targets.find(item=>item.id===pvpTarget.value);
+    const cpu=actor?.cargo?.find(part=>part.type==="PROCESSOR"&&part.condition>0);
+    ffaRepair.hidden=!active||!can.has("REPAIR");
+    ffaRepair.disabled=!allowed||!target?.recoverable||!cpu;
+    const eligibility={FIRE:actor?.rounds>0&&target&&!target.recoverable,REARM:true,FACE_PILE:pile?.canReach,
+        INSPECT:pile?.canInteract,TAKE:pile?.canInteract&&!actor?.heldPart,
+        PUT_CARGO:actor?.heldPart&&!actor.heldPart.towOnly,PUT_GROUND:actor?.heldPart,HITCH:actor?.heldPart,
+        DETACH:actor?.tow?.length,UNLOAD:actor?.cargo?.length||actor?.tow?.length};
+    for (const button of orderButtons) {
+        button.hidden=!active||!can.has(button.dataset.order);
+        button.disabled=!allowed||!eligibility[button.dataset.order];
+    }
+    const workshop=arena?.workshop;
+    ffaWorkshop.hidden=!active||!workshop;
+    if (!workshop) return;
+    if (ffaBlueprint.options.length===0) {
+        ffaBlueprint.replaceChildren(...Object.entries(workshop.blueprints).map(([key,recipe])=>new Option(recipe.name+" · "+recipe.buildSeconds+" с",key)));
+    }
+    const selection=selectFfaParts(workshop);
+    ffaBuild.disabled=!allowed||!!workshop.building||!selection||selection.missing.length>0;
+    ffaBuildStatus.textContent=workshop.building?"Собирается "+(FFA_UNIT[workshop.building]??workshop.building)+
+        " · "+Math.max(0,Math.ceil((workshop.buildEndsAtTick-state.tick)/60))+" с"
+        :selection?.missing.length?"Нужны детали · "+selection.missing.join(", "):"Комплект готов к сборке.";
+}
+
+ffaStart.addEventListener("click",async()=>{
+    const current=session;
+    if (current?.scenario!==FFA||ffaStart.disabled) return;
+    current.sending=true;
+    updateFfaLobby(current,current.latest);
+    try {
+        await gameRequest("/start-match",current,"POST");
+        await refreshLocatorView(current);
+    } catch (error) {
+        if (session===current) ffaLobbyStatus.textContent=error.message;
+    } finally {current.sending=false;}
+});
+
+ffaBlueprint.addEventListener("change",updateControls);
+ffaWave.addEventListener("change",updateControls);
+ffaBuild.addEventListener("click",()=>{
+    if (session?.scenario!==FFA||ffaBuild.disabled) return;
+    const parts=selectFfaParts(session.latest?.arena.workshop);
+    if (parts&&!parts.missing.length) void sendManual({type:"ASSEMBLE",partIds:parts.ids});
+});
+ffaRepair.addEventListener("click",()=>{
+    if (session?.scenario!==FFA||ffaRepair.disabled) return;
+    const actor=session.latest.arena.units.find(item=>item.id===unit.value);
+    const cpu=actor?.cargo.find(part=>part.type==="PROCESSOR"&&part.condition>0);
+    if (cpu) void sendManual({type:"REPAIR",unitId:actor.id,targetUnitId:pvpTarget.value,partIds:[cpu.id]});
+});
+
 function failMessage(code, reason) {
     if (reason === "SLOT_OCCUPIED" || reason === "ROOM_FULL_OR_ENDED") return "Место занято или игра завершена";
     if (reason === "NO_LINK") return "Дрон вне зоны связи";
@@ -1221,12 +1388,20 @@ async function openSpeedlink(current, control) {
     try {
         await releaseSpeedlink(current);
         if (session !== current || current.latest?.phase !== "RUNNING") return;
-        const id = current.scenario === RECOVERY ? "relay"
+        const id = current.scenario === FFA ? current.latest.arena?.units.find(actor=>actor.id===unit.value&&actor.wave)?.id
+            : current.scenario === RECOVERY ? "relay"
             : current.latest.units.find(unit => unit.abilities.includes("WAVESPEEDLINK"))?.id;
         if (!id) throw new Error("У игрока нет дрона с WaveSpeedlink");
         channel = new Speedlink(current, id, control, !!current.demo, {
             frame(data) {
                 if (session !== current || current.speedlink !== channel || !current.latest) return;
+                if (current.scenario===FFA) {
+                    const arena=current.latest.arena;
+                    const position=data.pursuer;
+                    if (arena&&position) renderState({...current.latest,arena:{...arena,units:arena.units.map(actor=>
+                        actor.id===id?{...actor,position,altitudeMeters:data.altitudeMeters??actor.altitudeMeters}:actor)}},FFA);
+                    return;
+                }
                 current.live = current.scenario === RECOVERY
                     ? data.pursuer && current.latest.relay ? {
                         relay: { ...current.latest.relay, position: data.pursuer, altitudeMeters: data.altitudeMeters }
@@ -1275,10 +1450,20 @@ async function poll(current) {
         if (!state) return;
         status(state.phase === "RUNNING" ? "Подключено" : state.competitive ? competitiveStatus(state) : "Миссия завершена", "live");
         if (state.phase === "WAITING") {
+            if (current.scenario===FFA) {
+                const {slots}=await gameRequest("/slots",current);
+                if (session!==current) return;
+                current.ffaSlots=slots;
+                updateFfaLobby(current,state);
+            }
             current.timer = setTimeout(() => poll(current),nextDelay);
             return;
         }
         if (state.phase !== "RUNNING") {
+            if (state.phase === "ELIMINATED") {
+                current.timer=setTimeout(()=>poll(current),1500);
+                return;
+            }
             if (state.competitive || state.phase === "FAILED") return;
             current.timer = setTimeout(() => poll(current), 1200);
             return;
@@ -1305,7 +1490,7 @@ async function refreshLocatorView(current) {
     const generation = ++current.viewGeneration;
     const summary = await gameRequest("/state", current);
     const scenario = summary?.objectives?.[0]?.id;
-    if ((summary?.mode !== "campaign" && summary?.mode !== "pvp") || !Object.hasOwn(PHASE_NAME, summary.phase)
+    if ((summary?.mode !== "campaign" && summary?.mode !== "pvp" && summary?.mode !== FFA) || !Object.hasOwn(PHASE_NAME, summary.phase)
             || !missionOptions.some(opt => opt.value === scenario)) {
         const error = new Error("Для подключения нужен игровой сервер с API v2");
         error.status = 400;
@@ -1365,7 +1550,7 @@ function beginSession(connection, auto = false) {
     scanPanel.hidden = true;
     scanPanel.open = false;
     endPolling();
-    session = { ...connection, controller: new AbortController(), demo: auto && connection.scenario !== PVP ? {} : null,
+    session = { ...connection, controller: new AbortController(), demo: auto && !competitive(connection.scenario) ? {} : null,
         locators: new Set(), viewGeneration:0, appliedView:0, matchStats:newMatchStats() };
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     feedback("");
@@ -1384,7 +1569,7 @@ async function createMission(auto) {
     creation = request;
     renderState(null);
     updateControls();
-    status(request.scenario === PVP ? "Создаём комнату…" : "Создаём миссию…", "pending");
+    status(competitive(request.scenario) ? "Создаём комнату…" : "Создаём миссию…", "pending");
     try {
         const mission = await gameRequest("/missions", request, "POST");
         if (creation !== request) return;
@@ -1416,21 +1601,21 @@ function joinRequestId(server,id) {
     return joinRequests.get(key);
 }
 
-async function joinCompetitiveRoom(id) {
+async function joinCompetitiveRoom(id,scenario=PVP) {
     if (creation || !validServerInput()) return;
     const gameId = id.trim();
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(gameId)) {
         status("Укажите ID комнаты PvP", "error");
         return;
     }
-    const request = {server:form.elements.server.value.trim(),scenario:PVP,id:gameId,controller:new AbortController()};
+    const request = {server:form.elements.server.value.trim(),scenario,id:gameId,controller:new AbortController()};
     creation = request;
     updateControls();
     try {
         const game = await gameRequest("/join-room",request,"POST",{requestId:joinRequestId(request.server,gameId)});
         if (creation !== request) return;
         roomList.hidden = true;
-        beginSession({server:request.server,scenario:PVP,id:game.gameId,token:game.token,roomCode:game.roomCode,observationCode:game.observationCode});
+        beginSession({server:request.server,scenario:game.mission,id:game.gameId,token:game.token,roomCode:game.roomCode,observationCode:game.observationCode});
     } catch (error) {
         if (creation === request) status(error.status === 409 ? "Комната заполнена или закрыта" : error.message,"error");
     } finally {
@@ -1469,18 +1654,19 @@ async function joinByCode() {
 
 async function findCompetitiveRooms() {
     if (!validServerInput()) return;
-    const request = {server:form.elements.server.value.trim(),scenario:PVP,controller:new AbortController()};
+    const request = {server:form.elements.server.value.trim(),scenario:form.elements.mission.value,controller:new AbortController()};
     findRoomsButton.disabled = true;
     roomList.hidden = false;
     roomFeedback.textContent = "Загружаем комнаты…";
     roomOptions.replaceChildren();
     try {
-        const {rooms} = await gameRequest("/public-rooms",request);
-        roomFeedback.textContent = rooms.length ? "Выберите комнату, чтобы занять второе место." : "Открытых комнат нет.";
+        const {rooms:directory} = await gameRequest("/public-rooms",request);
+        const rooms=directory.filter(room=>room.mission===request.scenario);
+        roomFeedback.textContent = rooms.length ? "Выберите комнату со свободным местом." : "Открытых комнат нет.";
         for (const room of rooms) {
             const button = text("button",`${room.title} · ${room.players}/${room.capacity} · ${room.id.slice(0,8)}`);
             button.type = "button";
-            button.addEventListener("click",()=>joinCompetitiveRoom(room.id));
+            button.addEventListener("click",()=>joinCompetitiveRoom(room.id,request.scenario));
             roomOptions.append(button);
         }
     } catch (error) { roomFeedback.textContent = error.message; }
@@ -1501,7 +1687,7 @@ async function sendManual(order) {
         const receipt = await commandRequest(current, order);
         if (session !== current) return;
         feedback(order ? `Приказ № ${receipt.orderId} принят` : "Очередь очищена");
-        if (order && current.scenario === PVP) void showCompetitiveResults(current,[receipt]);
+        if (order && competitive(current.scenario)) void showCompetitiveResults(current,[receipt]);
     } catch (error) {
         if (session === current) feedback(error.message, "error");
     } finally {
@@ -1511,10 +1697,15 @@ async function sendManual(order) {
 }
 
 const MATCH_OUTCOME = {
+    CENTER_DESTROYED:"Главный центр противника уничтожен", UNIT_DESTROYED:"Юнит уничтожен",
+    REARMED:"Магазин заменён", MAGAZINE_FULL:"Магазин полон", NO_TRACTION:"Не хватает тяги",
+    NEEDS_TOW:"Деталь перевозится на буксире", PLACEMENT_BLOCKED:"Место занято", EMPTY_TOW:"Буксир пуст",
+    PARTS_MISSING:"В мастерской нет полного комплекта", ASSEMBLED:"Дрон собран", INCOMPATIBLE_PARTS:"Детали несовместимы",
+    REPAIRED:"Процессор заменён", WEAPON_DISABLED:"Орудие повреждено",
     ARRIVED:"Юнит прибыл", COLLISION:"Движение остановилось у препятствия", CANCELLED:"Приказ отменён",
     DONE:"Действие выполнено", TOO_FAR:"Подойдите ближе", NOT_FACING:"Разверните сборщика к куче",
     PILE_NOT_FOUND:"Куча исчезла", ALREADY_HOLDING:"Захват занят", NOTHING_HELD:"Захват пуст",
-    PLACEMENT_BLOCKED:"Здесь нет места для детали", CARGO_FULL:"Кузов заполнен", EMPTY_CARGO:"Кузов пуст",
+    CARGO_FULL:"Кузов заполнен", EMPTY_CARGO:"Кузов пуст",
     OUT_OF_RANGE:"Цель вне дальности", SHOT_BLOCKED:"Линия огня перекрыта", TARGET_LOST:"Цель недоступна",
     NO_AMMO:"Боезапас пуст. Вернитесь в круг базы", RELOADING:"Орудие перезаряжается",
     HIT:"Попадание", UNIT_DISABLED:"Юнит противника отключён", ARTIFACT_DELIVERED:"Артефакт доставлен"
@@ -1597,13 +1788,13 @@ newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
 form.elements.mission.addEventListener("change",updateControls);
 lobbyModes.addEventListener("change", () => {
-    form.elements.mission.value = form.elements.lobbyMode.value === "pvp" ? PVP : lastCampaignMission;
+    form.elements.mission.value = ({pvp:PVP,ffa:FFA})[form.elements.lobbyMode.value] ?? lastCampaignMission;
     updateControls();
 });
 joinRoomButton.addEventListener("click",joinByCode);
 handoffSlot.addEventListener("click", async () => {
     const current = session;
-    if (!current || current.observe || current.sending || current.scenario === PVP) return;
+    if (!current || current.observe || current.sending || competitive(current.scenario)) return;
     current.sending = true;
     updateControls();
     try {
@@ -1623,7 +1814,7 @@ findRoomsButton.addEventListener("click",findCompetitiveRooms);
 pvpTarget.addEventListener("change",updateControls);
 resignMatch.addEventListener("click",async () => {
     const current = session;
-    if (current?.scenario !== PVP || !confirm(current.latest?.phase === "WAITING" ? "Закрыть комнату?" : "Сдаться и завершить матч?")) return;
+    if (!competitive(current?.scenario) || !confirm(current.latest?.phase === "WAITING" ? "Закрыть комнату?" : "Сдаться и завершить матч?")) return;
     try {
         await gameRequest("/resign",current,"DELETE");
         await refreshLocatorView(current);
@@ -1691,7 +1882,7 @@ for (const button of orderButtons) {
         if (["FACE_PILE", "INSPECT", "TAKE"].includes(type)) {
             order.pileId = Number(sourcePile.value);
         }
-        if (session?.scenario === PVP) {
+        if (competitive(session?.scenario)) {
             order.unitId = selectedUnitId(session);
             if (type === "FIRE") order.targetUnitId = pvpTarget.value;
         }
@@ -1761,7 +1952,7 @@ function mapOrdersAvailable() {
 function commandsFor(marker) {
     if (!marker.unitId) return [];
     const channel = session?.speedlink;
-    if (channel?.control && channel.stream && ["pursuer", "relay"].includes(marker.unitId)) return [];
+    if (channel?.control && channel.stream && (["pursuer","relay"].includes(marker.unitId) || session.scenario===FFA && channel.unitId===marker.unitId)) return [];
     return session?.units?.find(unit => unit.id === marker.unitId)?.orders ?? [];
 }
 
@@ -1845,7 +2036,7 @@ function mapIntents(point, screen, markers) {
         return shots.map(({unitId}) => target.targetUnitId ? {type:"FIRE", unitId, targetUnitId:target.targetUnitId} : {type:"FIRE", unitId});
     }
     const mobile = markers.filter(marker => commandsFor(marker).includes("GO"));
-    const cargo = state.competitive && competitiveActor(state,"COLLECTOR");
+    const cargo = session.scenario===PVP && competitiveActor(state,"COLLECTOR");
     const center = state.arena?.base.position;
     if (center && cargo?.cargo.some(part => part.type === "ARTIFACT")
             && mobile.some(marker => marker.unitId === cargo.id) && Math.hypot(point.x-center.x,point.y-center.y) <= 3.5) {
@@ -1896,7 +2087,7 @@ async function orderFromMap(screen, mode = "order") {
             : results.length === 1 ? "Приказ № " + accepted[0].value.orderId + " принят" : "Приказы приняты — " + accepted.length;
         feedback(message, failure ? "error" : "");
         mapFeedback(message, failure ? "error" : "");
-        if (current.scenario === PVP && accepted.length) void showCompetitiveResults(current,accepted.map(result => result.value));
+        if (competitive(current.scenario) && accepted.length) void showCompetitiveResults(current,accepted.map(result => result.value));
     } finally {
         current.sending = false;
         updateControls();
@@ -2023,10 +2214,10 @@ function updateMcpPanel() {
     roomSlots.hidden = !slots.length;
     inviteDetails.hidden = !ready;
     ownAccess.hidden = !ready || current.observe;
-    const joinOpponent = ready && current.scenario === PVP && current.latest.phase === "WAITING";
+    const joinOpponent = ready && competitive(current.scenario) && current.latest.phase === "WAITING";
     opponentAccess.hidden = !joinOpponent || !current.roomCode;
     observerAccess.hidden = !ready || !current.observationCode;
-    handoffDetails.hidden = !ready || current.scenario === PVP || !current.roomCode || current.observe;
+    handoffDetails.hidden = !ready || competitive(current.scenario) || !current.roomCode || current.observe;
     activeRoomCode.textContent = current?.roomCode ?? "";
     observationCode.textContent = current?.observationCode ?? "";
     mcpMessage.textContent = ready ? (team ? "Ваша сторона — " + team + ". " : "") + (current.observe ? "Режим наблюдения." : "Доступно управление.")

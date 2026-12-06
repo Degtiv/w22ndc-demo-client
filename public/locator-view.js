@@ -1,7 +1,7 @@
 export function projectLocatorView(summary, observations, previous, report) {
     const scenario = summary.objectives[0].id;
     observations = [...observations].sort((a, b) => a.tick - b.tick || a.locator.id.localeCompare(b.locator.id));
-    if (summary.mode === "pvp") {
+    if (summary.mode === "pvp" || summary.mode === "ffa") {
         if (summary.phase !== "RUNNING" && previous?.arena) {
             return {...previous,phase:summary.phase,competitive:summary};
         }
@@ -14,10 +14,16 @@ export function projectLocatorView(summary, observations, previous, report) {
             }
         }
         const ownPrefix = summary.team.toLowerCase() + "-";
+        const contacts = [...new Map(observations.flatMap(view => (view.arena?.contacts ?? []).map(item => [item.id,item]))).values()];
+        const arena = latest?.arena ?? null;
+        const owns = new Set((arena?.units ?? []).map(unit => "unit:" + unit.id));
+        const enemies = summary.mode === "ffa"
+            ? objects.filter(item => !owns.has(item.id) && contacts.some(contact => contact.id===item.id))
+            : objects.filter(item => item.kind === "DRONE" && !item.id.slice(5).startsWith(ownPrefix));
         return { phase:summary.phase, competitive:summary, tick:latest?.tick ?? previous?.tick ?? 0,
-            arena:latest?.arena ?? null,piles:[...piles.values()],objects,
+            arena,piles:[...piles.values()],objects,contacts,
             artifact:objects.find(item => item.kind === "TARGET" && item.id.startsWith("artifact:")) ?? null,
-            opponents:objects.filter(item => item.kind === "DRONE" && !item.id.slice(5).startsWith(ownPrefix)) };
+            opponents:enemies };
     }
     if (summary.phase !== "RUNNING" && previous) {
         return { ...previous, phase: summary.phase, centerOnline: summary.phase !== "FAILED",

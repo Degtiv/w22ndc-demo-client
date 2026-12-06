@@ -48,7 +48,8 @@ final class GameApi {
         String path;
         byte[] data = null;
         boolean versionRequest = "/server-version".equals(operation) && "GET".equals(method);
-        boolean pvp = "artifact-hunt".equals(mission);
+        boolean ffa = "ffa".equals(mission);
+        boolean pvp = ffa || "artifact-hunt".equals(mission);
         boolean rooms = pvp && "/public-rooms".equals(operation) && "GET".equals(method);
         boolean join = pvp && "/join-room".equals(operation) && "POST".equals(method);
         boolean joinCode = "/join-code".equals(operation) && "POST".equals(method);
@@ -84,7 +85,7 @@ final class GameApi {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/games";
-            data = (pvp ? "{\"mode\":\"pvp\"}" : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
+            data = (ffa ? "{\"mode\":\"ffa\"}" : pvp ? "{\"mode\":\"pvp\"}" : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
                 .getBytes(StandardCharsets.UTF_8);
         } else {
             if (id == null || token == null || !UUID.fromString(id).toString().equalsIgnoreCase(id)
@@ -93,6 +94,8 @@ final class GameApi {
             }
             if ("/handoff".equals(operation) && "POST".equals(method)) {
                 path = "/rooms/handoff";
+            } else if (ffa && "/start-match".equals(operation) && "POST".equals(method)) {
+                path = "/rooms/start";
             } else if (pvp && "/resign".equals(operation) && "DELETE".equals(method)) {
                 path = "/center/link";
             } else if (photo) {

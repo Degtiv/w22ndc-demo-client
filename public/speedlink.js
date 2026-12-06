@@ -26,6 +26,7 @@ export class Speedlink {
     constructor(connection, unit, control, automatic, handlers) {
         const address = new URL("/api/v2/speedlink", connection.server);
         address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+        this.unitId = unit;
         this.socket = new WebSocket(address, [CBOR, TEXT]);
         this.socket.binaryType = "arraybuffer";
         this.groups = new Map();

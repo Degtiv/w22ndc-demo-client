@@ -636,3 +636,9 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
     .result-card:not([hidden]) #result-emblem { animation: none; }
     button:active:enabled, .text-action:active, .action-link:active { transform: none; }
 }
+
+#ffa-lobby { max-width: 760px; }
+#ffa-workshop { padding: 8px 10px 12px; background: var(--field); border-radius: var(--shape-tile); }
+#ffa-workshop h3 { margin-top: 0; }
+.ffa-link-option { display: flex; align-items: center; gap: 7px; padding-block: 4px; }
+.ffa-link-option input { width: 20px; min-height: 20px; margin: 0; }

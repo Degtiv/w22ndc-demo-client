@@ -21,16 +21,16 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.24";
+    public static final String VERSION = "0.0.25";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
         "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final String CAMERA_MISSION = "camera-training";
-    private static final String PVP = "artifact-hunt";
+    private static final String PVP = "artifact-hunt", FFA = "ffa";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
-        "part-condition", CAMERA_MISSION, "recovery", PVP);
+        "part-condition", CAMERA_MISSION, "recovery", PVP, FFA);
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
     private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan|locator-view)/([a-z][a-z0-9-]{0,63})");
     private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
@@ -39,7 +39,7 @@ public class DemoClient {
     private record Route(URI endpoint, String mission, String gameId) {}
 
     private enum Operation {
-        STATE("GET"), SLOTS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), ADVANCE("POST"), ROOMS("GET"),
+        STATE("GET"), SLOTS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"),
         ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
@@ -115,6 +115,7 @@ public class DemoClient {
                 case "/join-room" -> Operation.JOIN;
                 case "/join-code" -> Operation.JOIN_CODE;
                 case "/handoff" -> Operation.HANDOFF;
+                case "/start-match" -> Operation.START;
                 case "/advance" -> Operation.ADVANCE;
                 case "/public-rooms" -> Operation.ROOMS;
                 case "/resign" -> Operation.RESIGN;
@@ -181,7 +182,7 @@ public class DemoClient {
         }
         var body = HttpRequest.BodyPublishers.noBody();
         if (operation == Operation.CREATE) {
-            var json = PVP.equals(route.mission()) ? "{\"mode\":\"pvp\"}"
+            var json = FFA.equals(route.mission()) ? "{\"mode\":\"ffa\"}" : PVP.equals(route.mission()) ? "{\"mode\":\"pvp\"}"
                 : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + route.mission() + "\"}}";
             body = HttpRequest.BodyPublishers.ofString(json);
             request.header("Content-Type", JSON);
@@ -244,10 +245,11 @@ public class DemoClient {
         URI origin = URI.create(query.getOrDefault("server", ""));
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
-            case ROOMS -> query.size() == 2 && PVP.equals(scenario);
+            case ROOMS -> query.size() == 2 && (PVP.equals(scenario) || FFA.equals(scenario));
             case JOIN_CODE -> query.size() == 2;
             case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
-            case JOIN, RESIGN -> query.size() == 3 && PVP.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
+            case JOIN, RESIGN -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
+            case START -> query.size() == 3 && FFA.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case HANDOFF, ADVANCE, STATE, SLOTS, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
@@ -264,6 +266,7 @@ public class DemoClient {
             case JOIN -> "/games/" + id + "/join";
             case JOIN_CODE -> "/rooms/join";
             case HANDOFF -> "/rooms/handoff";
+            case START -> "/rooms/start";
             case ADVANCE -> "/campaign/advance";
             case ROOMS -> "/public/rooms";
             case RESIGN -> "/center/link";
