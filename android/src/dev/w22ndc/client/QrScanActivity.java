@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.ImageFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.hardware.Camera;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -52,19 +55,40 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         hint = new TextView(this);
         hint.setText("Наведите камеру на QR-код комнаты W22NDC");
         hint.setTextColor(Color.WHITE);
-        hint.setBackgroundColor(0xe5101619);
+        hint.setTextSize(16);
         hint.setGravity(Gravity.CENTER);
-        int padding = Math.round(16 * getResources().getDisplayMetrics().density);
+        int padding = dp(16);
+        hint.setBackground(rubySurface(0xff252528, 0xff87868e));
         hint.setPadding(padding, padding, padding, padding);
-        frame.addView(hint, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        var banner = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        banner.setMargins(padding, padding, padding, 0);
+        frame.addView(hint, banner);
 
         var cancel = new Button(this);
         cancel.setText("Отмена");
+        cancel.setAllCaps(false);
+        cancel.setTextColor(0xff47101b);
+        cancel.setMinHeight(dp(48));
+        cancel.setPadding(dp(24), 0, dp(24), 0);
+        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3347101b),
+            rubySurface(0xffffb2b9, 0xffff6571), null));
         cancel.setOnClickListener(v -> finish());
         var button = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         button.bottomMargin = padding;
         frame.addView(cancel, button);
         setContentView(frame);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable rubySurface(int fill, int edge) {
+        var shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setStroke(dp(1), edge);
+        shape.setCornerRadii(new float[]{dp(14), dp(14), dp(28), dp(28), dp(19), dp(19), dp(10), dp(10)});
+        return shape;
     }
 
     @Override

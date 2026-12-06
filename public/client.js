@@ -9,6 +9,12 @@ const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
 const clientVersion = document.querySelector("#client-version");
 const serverVersion = document.querySelector("#server-version");
+const root = document.documentElement;
+const themeToggle = document.querySelector("#theme-toggle");
+const themeColor = document.querySelector('meta[name="theme-color"]');
+const lobbyModes = document.querySelector("#lobby-modes");
+const scenarioField = document.querySelector("#scenario-field");
+const pvpMode = document.querySelector("#pvp-mode");
 const disconnectButton = document.querySelector("#disconnect");
 const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
@@ -62,6 +68,7 @@ const controlsTitle = document.querySelector("#controls-title");
 const campaignStats = document.querySelector("#campaign-stats");
 const resultPanel = document.querySelector("#mission-result");
 const resultTitle = document.querySelector("#result-title");
+const resultEmblem = document.querySelector("#result-emblem");
 const resultSummary = document.querySelector("#result-summary");
 const resultStats = document.querySelector("#result-stats");
 const dashboard = document.querySelector(".dashboard");
@@ -104,12 +111,73 @@ const RECOVERY = "recovery";
 const PVP = "artifact-hunt";
 const PUBLIC_SERVER = "https://w22ndc.sknt.ru";
 const campaignOptions = missionOptions.filter(option => option.value !== PVP);
+let lastCampaignMission = form.elements.mission.value;
 const joinRequests = new Map();
 const PvPRoles = { SCOUT:"SCOUT", COLLECTOR:"COLLECTOR" };
 const PvPNames = { SCOUT:"Разведдрон", COLLECTOR:"Сборщик", FIGHTER:"Боевой дрон" };
 
+const themePreference = "w22ndc-theme";
+let lightTheme = false;
+try {
+    lightTheme = localStorage.getItem(themePreference) === "light";
+} catch {
+    // Theme controls still work where storage is unavailable.
+}
+
+function applyTheme(light) {
+    const label = light ? "Тёмная тема" : "Светлая тема";
+    root.dataset.theme = light ? "light" : "dark";
+    themeColor.content = light ? "#fcfcfc" : "#1a1a1c";
+    themeToggle.firstElementChild.textContent = light ? "☾" : "☼";
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.title = label;
+    android?.setLightTheme?.(light);
+}
+
+applyTheme(lightTheme);
+themeToggle.addEventListener("click", () => {
+    lightTheme = !lightTheme;
+    applyTheme(lightTheme);
+    try {
+        localStorage.setItem(themePreference, root.dataset.theme);
+    } catch {
+        // The current page keeps the chosen theme.
+    }
+});
+
+const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+for (const surface of document.querySelectorAll(".edge-surface")) {
+    const optic = surface.classList.contains("intro-optic");
+    let frame = 0;
+    let point;
+    surface.addEventListener("pointermove", event => {
+        if (event.pointerType !== "mouse" || !finePointer.matches) return;
+        point = {x:event.clientX, y:event.clientY};
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+            frame = 0;
+            const bounds = surface.getBoundingClientRect();
+            if (!bounds.width || !bounds.height) return;
+            const x = point.x - bounds.left, y = point.y - bounds.top;
+            surface.style.setProperty("--edge-x", x + "px");
+            surface.style.setProperty("--edge-y", y + "px");
+            if (optic && !reducedMotion.matches) {
+                surface.style.setProperty("--optic-shift-x", ((x / bounds.width - .5) * 22).toFixed(2) + "px");
+                surface.style.setProperty("--optic-shift-y", ((y / bounds.height - .5) * 16).toFixed(2) + "px");
+            }
+            surface.dataset.edge = "";
+        });
+    }, { passive: true });
+    surface.addEventListener("pointerleave", () => {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        delete surface.dataset.edge;
+    });
+}
+
 if (android) {
-    document.documentElement.classList.add("android-client");
+    root.classList.add("android-client");
     const server = form.elements.server;
     const preference = "w22ndc-server";
     const savedOrigin = gameServerOrigin(localStorage.getItem(preference));
@@ -212,8 +280,8 @@ async function showClientVersion() {
 }
 
 function status(message, tone = "") {
-    statusLabel.textContent = message;
-    statusLabel.dataset.tone = tone;
+    if (statusLabel.textContent !== message) statusLabel.textContent = message;
+    if (statusLabel.dataset.tone !== tone) statusLabel.dataset.tone = tone;
 }
 
 function validPoint(point) {
@@ -369,7 +437,7 @@ function drawMap() {
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.fillStyle = "#081827";
+    context.fillStyle = "#202024";
     context.fillRect(0, 0, width, height);
 
     const extents = scene.markers.map(({ x, y, radius = 0 }) => ({
@@ -406,9 +474,9 @@ function drawMap() {
     const magnitude = 10 ** Math.floor(Math.log10(target));
     const grid = [1, 2, 5, 10].find(step => step * magnitude >= target) * magnitude;
     mapScale.textContent = `${grid} м на клетку`;
-    context.strokeStyle = "#254361";
-    context.fillStyle = "#97b8d5";
-    context.font = "11px Consolas, monospace";
+    context.strokeStyle = "#48424a";
+    context.fillStyle = "#c7c7cc";
+    context.font = '11px "IBM Plex Mono", Consolas, monospace';
     context.lineWidth = 1;
     context.beginPath();
     for (let x = Math.ceil(minX / grid) * grid; xAt(x) < width; x += grid) {
@@ -422,6 +490,19 @@ function drawMap() {
         if (yAt(y) > 24) context.fillText(y.toFixed(0), 8, yAt(y) - 4);
     }
     context.stroke();
+    context.strokeStyle = "#82717c";
+    context.setLineDash([6, 3, 1, 3]);
+    context.beginPath();
+    if (xAt(0) >= 0 && xAt(0) <= width) {
+        context.moveTo(xAt(0), 0);
+        context.lineTo(xAt(0), height);
+    }
+    if (yAt(0) >= 0 && yAt(0) <= height) {
+        context.moveTo(0, yAt(0));
+        context.lineTo(width, yAt(0));
+    }
+    context.stroke();
+    context.setLineDash([]);
 
     for (const wall of scene.walls) {
         context.fillStyle = MARKER.wall.color;
@@ -841,6 +922,10 @@ function renderMatchResult(current, state) {
     pvpReturn.hidden = !finished || !state?.competitive;
     resultPanel.hidden = !finished;
     if (!finished) return;
+    if (resultPanel.dataset.outcome !== state.phase) {
+        resultPanel.dataset.outcome = state.phase;
+        resultEmblem.textContent = {SUCCEEDED:"✓", FAILED:"×", DRAW:"="}[state.phase];
+    }
     const match = state.competitive;
     const mission = missionOptions.find(option => option.value === current.scenario)?.textContent;
     resultTitle.textContent = match ? "Матч завершён" : "Миссия завершена · " + mission;
@@ -868,6 +953,23 @@ function validServerInput() {
     return form.elements.server.reportValidity();
 }
 
+function updateLobbyMode() {
+    const pvp = form.elements.mission.value === PVP;
+    if (!pvp) lastCampaignMission = form.elements.mission.value;
+    const mode = pvp ? "pvp" : "campaign";
+    if (lobbyModes.dataset.mode !== mode) lobbyModes.dataset.mode = mode;
+    if (form.elements.lobbyMode.value !== mode) form.elements.lobbyMode.value = mode;
+    for (const option of form.elements.lobbyMode) option.disabled = !!creation;
+    form.elements.mission.disabled = !!creation;
+    scenarioField.hidden = pvp;
+    pvpMode.hidden = !pvp;
+    demoMissionButton.hidden = pvp;
+    const launchLabel = pvp ? "Создать комнату PvP" : "Новая миссия";
+    if (newMissionButton.textContent !== launchLabel) newMissionButton.textContent = launchLabel;
+    findRoomsButton.hidden = !pvp;
+    if (!pvp) roomList.hidden = true;
+}
+
 function updateControls() {
     if (!creation && pendingRoomInvitation) {
         const {code, usePublicServer} = pendingRoomInvitation;
@@ -877,22 +979,19 @@ function updateControls() {
         queueMicrotask(() => void joinByCode());
     }
     const state = session?.latest;
+    root.dataset.view = session ? "game" : "lobby";
     form.hidden = !!session;
     dashboard.hidden = !session;
     telemetryPanel.hidden = !state;
     disconnectButton.hidden = !session;
     renderCompetitiveHud(state);
-    const pvp = form.elements.mission.value === PVP;
-    demoMissionButton.hidden = pvp;
-    newMissionButton.textContent = pvp ? "Создать комнату PvP" : "Новая миссия";
-    findRoomsButton.hidden = !pvp;
+    updateLobbyMode();
     handoffSlot.disabled = !!session?.sending;
     if (!mcpPanel.hidden) {
         updateMcpPanel();
         if (state && session.slotsPhase !== state.phase) void refreshRoomSlots(session);
     }
     findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
-    if (!pvp) roomList.hidden = true;
     if (session?.scenario === PVP) {
         updateCompetitiveControls(state);
         updateMapControls();
@@ -1013,6 +1112,7 @@ function renderCompetitiveHud(state) {
     const collector = competitiveActor(state,"COLLECTOR");
     const seconds = state.arena && Math.ceil(state.arena.remainingTicks/60);
     pvpSide.textContent = TEAM_NAME[state.competitive.team];
+    pvpSide.dataset.team = state.competitive.team;
     pvpClock.textContent = seconds == null ? "Время —" : Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
     pvpAmmo.textContent = scout?.rounds == null ? "Локатор недоступен" : "Боезапас " + scout.rounds;
     const load = collector?.heldPart?.type === "ARTIFACT";
@@ -1301,7 +1401,7 @@ function beginSession(connection, auto = false) {
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     feedback("");
     showSnapshot(session, null);
-    status("Подключение…");
+    status("Подключение…", "pending");
     void poll(session);
 }
 
@@ -1315,7 +1415,7 @@ async function createMission(auto) {
     creation = request;
     renderState(null);
     updateControls();
-    status(request.scenario === PVP ? "Создаём комнату…" : "Создаём миссию…");
+    status(request.scenario === PVP ? "Создаём комнату…" : "Создаём миссию…", "pending");
     try {
         const mission = await gameRequest("/missions", request, "POST");
         if (creation !== request) return;
@@ -1380,7 +1480,7 @@ async function joinByCode() {
     const request = {server:form.elements.server.value.trim(), scenario:form.elements.mission.value, controller:new AbortController()};
     creation = request;
     updateControls();
-    status("Подключаемся по ключу…");
+    status("Подключаемся по ключу…", "pending");
     try {
         const game = await gameRequest("/join-code", request, "POST", {roomCode, requestId:joinRequestId(request.server, roomCode)});
         if (creation !== request) return;
@@ -1527,6 +1627,10 @@ form.addEventListener("submit", event => {
 newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
 form.elements.mission.addEventListener("change",updateControls);
+lobbyModes.addEventListener("change", () => {
+    form.elements.mission.value = form.elements.lobbyMode.value === "pvp" ? PVP : lastCampaignMission;
+    updateControls();
+});
 joinRoomButton.addEventListener("click",joinByCode);
 handoffSlot.addEventListener("click", async () => {
     const current = session;
@@ -1579,6 +1683,7 @@ disconnectButton.addEventListener("click", () => {
     renderMatchResult(null, null);
     updateControls();
     status("Отключено");
+    newMissionButton.focus();
 });
 
 pvpReturn.addEventListener("click", () => disconnectButton.click());
@@ -2066,6 +2171,7 @@ mcpCopy.addEventListener("click", async () => {
 });
 
 new ResizeObserver(drawMap).observe(canvas);
+document.fonts?.load('11px "IBM Plex Mono"').then(drawMap, () => {});
 renderState(null);
 updateControls();
 form.elements.server.addEventListener("change", showServerVersion);

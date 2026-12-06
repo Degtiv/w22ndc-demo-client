@@ -16,6 +16,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.View;
 import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -29,7 +31,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
-    private static final int BACKGROUND = 0xff101619;
+    private static final int BACKGROUND = 0xff1a1a1c;
     private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src ws: wss:; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
@@ -40,6 +42,7 @@ public final class MainActivity extends Activity {
     private static final int SAVE_ACCESS = 4;
     private static final int ACCESS_LIMIT = 4096;
     private WebView viewer;
+    private FrameLayout container;
     private boolean ready;
     private RoomInvitation pendingInvitation;
     private String accessToSave;
@@ -47,7 +50,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        var container = new FrameLayout(this);
+        container = new FrameLayout(this);
         container.setBackgroundColor(BACKGROUND);
         if (Build.VERSION.SDK_INT >= 35) {
             container.setOnApplyWindowInsetsListener((view, windowInsets) -> {
@@ -222,6 +225,30 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        @SuppressWarnings("deprecation") // Legacy WebViews use the system UI flags for status and navigation icons.
+        public void setLightTheme(boolean light) {
+            runOnUiThread(() -> {
+                if (viewer == null) return;
+                int background = light ? 0xfffcfcfc : BACKGROUND;
+                viewer.setBackgroundColor(background);
+                container.setBackgroundColor(background);
+                var window = getWindow();
+                window.setStatusBarColor(background);
+                window.setNavigationBarColor(background);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    var controller = window.getInsetsController();
+                    if (controller != null) controller.setSystemBarsAppearance(light ? bars : 0, bars);
+                } else {
+                    int bars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    var decor = window.getDecorView();
+                    decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~bars) | (light ? bars : 0));
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void openAccessFile() {
             runOnUiThread(() -> chooseAccessFile(null));
         }
@@ -289,6 +316,8 @@ public final class MainActivity extends Activity {
                 case "index.html" -> "text/html";
                 case "styles.css" -> "text/css";
                 case "chassis-mark.png" -> "image/png";
+                case "ruby-lens-dark.webp", "ruby-lens-light.webp" -> "image/webp";
+                case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js",
                      "locator-view.js", "map-controls.js" -> "text/javascript";
                 default -> null;

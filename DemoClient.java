@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.22";
+    public static final String VERSION = "0.0.23";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -73,6 +73,10 @@ public class DemoClient {
             Map.entry("/map-controls.js", asset("map-controls.js", "text/javascript; charset=utf-8")),
             Map.entry("/styles.css", asset("styles.css", "text/css; charset=utf-8")),
             Map.entry("/chassis-mark.png", asset("chassis-mark.png", "image/png")),
+            Map.entry("/ruby-lens-dark.webp", asset("ruby-lens-dark.webp", "image/webp")),
+            Map.entry("/ruby-lens-light.webp", asset("ruby-lens-light.webp", "image/webp")),
+            Map.entry("/GolosText.ttf", asset("GolosText.ttf", "font/ttf")),
+            Map.entry("/IBMPlexMono-Regular.ttf", asset("IBMPlexMono-Regular.ttf", "font/ttf")),
             Map.entry("/client-version", new Asset(JSON, ("{\"version\":\"" + VERSION + "\"}").getBytes(StandardCharsets.UTF_8)))
         );
     }

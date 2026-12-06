@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1a1a1c">
     <title>W22NDC · Управление</title>
     <link rel="icon" href="/chassis-mark.png" type="image/png">
     <link rel="stylesheet" href="/styles.css">
@@ -11,49 +12,68 @@
 <body>
 <main>
     <header class="page-header">
-        <div>
-            <div class="project"><img src="/chassis-mark.png" width="28" height="28" alt="">W22NDC</div>
-            <h1>Управление игрой</h1>
-            <div class="versions">Клиент <span id="client-version">—</span> · Сервер <span id="server-version">—</span></div>
-        </div>
+        <div class="project"><img src="/chassis-mark.png" width="44" height="44" alt="">W22NDC</div>
         <div class="page-actions">
             <div id="connection-status" class="status" role="status">Ожидание подключения</div>
             <button type="button" id="disconnect" hidden>В лобби</button>
-            <a href="#mcp-connection" id="mcp-open" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
+            <a href="#mcp-connection" id="mcp-open" class="text-action" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
+            <button type="button" id="theme-toggle" class="icon-button" aria-label="Светлая тема" title="Светлая тема"><span aria-hidden="true">☼</span></button>
         </div>
     </header>
 
-    <form id="connection" method="post" autocomplete="off">
-        <label>Миссия
-            <select id="scenario" name="mission">
-                <option value="recon">Разведка</option>
-                <option value="assembly">Сбор запчастей</option>
-                <option value="training-range">Полигон</option>
-                <option value="wave-speedlink">WaveSpeedlink · погоня</option>
-                <option value="part-condition">Состояние деталей</option>
-                <option value="camera-training">Связной · камеры</option>
-                <option value="recovery">Восстановление</option>
-                <option value="artifact-hunt">PvP · Поиск артефакта</option>
-            </select>
-        </label>
-        <div class="form-actions">
-            <button id="new-mission" type="button" class="primary">Новая миссия</button>
-            <button id="demo-mission" type="button">Автопрохождение</button>
-            <button id="find-rooms" type="button" hidden>Открытые комнаты</button>
+    <section class="intro" aria-labelledby="page-title">
+        <div class="intro-copy">
+            <h1 id="page-title">Управление <span>игрой</span></h1>
+            <p class="intro-description">Запустите учебную миссию или присоединитесь к комнате по ключу.</p>
+            <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
         </div>
-        <div class="lobby-join">
-            <label>Ключ комнаты
+        <div class="intro-optic edge-surface" aria-hidden="true"><div class="optic-refraction"></div></div>
+    </section>
+
+    <form id="connection" method="post" autocomplete="off">
+        <section class="lobby-launch edge-surface" aria-labelledby="launch-title">
+            <h2 id="launch-title">Режим игры</h2>
+            <fieldset id="lobby-modes" class="segments" data-mode="campaign">
+                <legend class="visually-hidden">Режим игры</legend>
+                <label><input type="radio" name="lobbyMode" value="campaign" checked><span><i aria-hidden="true"></i>Миссии</span></label>
+                <label><input type="radio" name="lobbyMode" value="pvp"><span><i aria-hidden="true"></i>PvP</span></label>
+            </fieldset>
+            <label id="scenario-field" class="field-label">Учебная миссия
+                <select id="scenario" name="mission">
+                    <option value="recon">Разведка</option>
+                    <option value="assembly">Сбор запчастей</option>
+                    <option value="training-range">Полигон</option>
+                    <option value="wave-speedlink">WaveSpeedlink · погоня</option>
+                    <option value="part-condition">Состояние деталей</option>
+                    <option value="camera-training">Связной · камеры</option>
+                    <option value="recovery">Восстановление</option>
+                    <option value="artifact-hunt" hidden>PvP · Поиск артефакта</option>
+                </select>
+            </label>
+            <div id="pvp-mode" class="mode-summary" hidden><span class="mode-gem" aria-hidden="true"></span><strong>Поиск артефакта</strong></div>
+            <div class="form-actions">
+                <button id="new-mission" type="button" class="primary">Новая миссия</button>
+                <button id="demo-mission" type="button" class="tonal">Автопрохождение</button>
+                <button id="find-rooms" type="button" class="tonal" hidden>Открытые комнаты</button>
+            </div>
+        </section>
+        <section class="lobby-join edge-surface" aria-labelledby="join-title">
+            <h2 id="join-title">Вход в комнату</h2>
+            <p class="notice">Введите ключ игрока или наблюдателя.</p>
+            <label class="field-label">Ключ комнаты
                 <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
             </label>
-            <button id="join-room" type="button">Войти по ключу</button>
-        </div>
-        <details class="lobby-settings" id="lobby-settings">
+            <button id="join-room" type="button" class="tonal">Войти по ключу</button>
+        </section>
+        <details class="lobby-settings edge-surface" id="lobby-settings">
             <summary>Сервер и доступ с другого устройства</summary>
-            <label>Адрес сервера
-                <input id="server" name="server" type="url" value="http://127.0.0.1:18080" required>
-            </label>
-            <button id="import-access" type="button">Открыть файл доступа</button>
-            <input type="file" id="access-file" accept=".json,application/json" hidden>
+            <div class="settings-body">
+                <label class="field-label">Адрес сервера
+                    <input id="server" name="server" type="url" value="http://127.0.0.1:18080" required>
+                </label>
+                <button id="import-access" type="button">Открыть файл доступа</button>
+                <input type="file" id="access-file" accept=".json,application/json" hidden>
+            </div>
         </details>
     </form>
 
@@ -98,7 +118,10 @@
     </section>
 
     <section id="mission-result" class="card result-card" aria-labelledby="result-title" tabindex="-1" hidden>
-        <header class="section-header"><h2 id="result-title">Итог игры</h2><div class="command-row"><button id="pvp-return" type="button" class="primary" hidden>К следующему матчу</button><button id="next-mission" type="button" class="primary" hidden></button></div></header>
+        <header class="section-header">
+            <div class="result-heading"><span id="result-emblem" aria-hidden="true"></span><h2 id="result-title">Итог игры</h2></div>
+            <div class="command-row"><button id="pvp-return" type="button" class="primary" hidden>К следующему матчу</button><button id="next-mission" type="button" class="primary" hidden></button></div>
+        </header>
         <div class="controls-body">
             <p id="result-summary"></p>
             <dl class="campaign-stats" id="result-stats"></dl>
@@ -112,9 +135,9 @@
                 <div class="map-actions"><span id="map-scale">Координаты в метрах</span>
                     <button id="map-fit" type="button" hidden>Вписать</button></div>
             </header>
-            <div class="pvp-hud" id="pvp-hud" hidden>
+            <div class="pvp-hud" id="pvp-hud" aria-label="Данные матча" hidden>
                 <span id="pvp-side"></span><span id="pvp-clock"></span><span id="pvp-ammo"></span>
-                <button id="pvp-cargo" type="button" hidden></button>
+                <button id="pvp-cargo" class="primary" type="button" hidden></button>
             </div>
             <div id="map-command-bar" class="map-command-bar" hidden>
                 <p id="map-command-status" role="status">Выберите юниты.</p>
@@ -136,108 +159,109 @@
             <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
             <p id="mission-goal" class="notice"></p>
         </section>
-        <details id="telemetry-panel" class="card state-card" hidden>
-            <summary class="section-header">Телеметрия и диагностика</summary>
-            <div id="state-details"></div>
-            <details id="raw-details" hidden><summary>Ответ API</summary><pre id="raw-state"></pre></details>
-        </details>
-    </div>
-
-    <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
-        <header class="section-header">
-            <h2 id="controls-title">Управление миссией</h2>
-            <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
-        </header>
-        <div class="controls-body">
-            <div id="move-order" class="move-form">
-                <label id="unit-label">Юнит
-                    <select id="order-unit">
-                        <option value="SCOUT">Разведдрон</option>
-                        <option value="PURSUER">Преследователь</option>
-                        <option value="COLLECTOR">Сборщик</option>
-                        <option value="COMBAT">Боевой дрон</option>
-                        <option value="RELAY">Связной</option>
-                        <option value="RECOVERED">Восстанавливаемый дрон</option>
-                    </select>
-                </label>
-            </div>
-            <div id="command-row" class="command-row">
-                <label id="pvp-target-label" hidden>Цель<select id="pvp-target"></select></label>
-                <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
-                <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
-                <button type="button" data-order="PUT_GROUND" data-assembly>Положить на землю</button>
-                <button type="button" data-order="HITCH" data-assembly>Прицепить к буксиру</button>
-                <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
-                <button type="button" data-order="DETACH" data-assembly>Отцепить последний вагон</button>
-                <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
-                <button type="button" data-order="ASSEMBLE_COLLECTOR" data-assembly>Собрать сборщик</button>
-                <button type="button" data-order="FIRE" data-range>Выстрелить</button>
-                <button id="cancel-orders" type="button">Отменить приказы дрона</button>
-            </div>
-            <button id="resign-match" type="button" hidden>Сдаться</button>
-            <div id="pile-controls" hidden class="pile-controls">
-                <label>Куча<select id="source-pile"></select></label>
-                <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
-                <button type="button" data-order="INSPECT" data-assembly>Исследовать верхнюю</button>
-                <button type="button" data-order="TAKE" data-assembly>Взять</button>
-            </div>
-            <details id="assembly-parts" hidden>
-                <summary>Выбрать детали для сборки</summary>
-                <div id="stock-choices"></div>
-            </details>
-            <section id="recovery-controls" hidden aria-labelledby="recovery-parts-title">
-                <h3 id="recovery-parts-title">Запчасти в кузове</h3>
-                <div id="spare-choices"></div>
-                <button id="repair" type="button">Заменить выбранные детали</button>
+        <div class="workbench">
+            <section id="play-controls" class="card controls-card edge-surface" aria-labelledby="controls-title" hidden>
+                <header class="section-header">
+                    <h2 id="controls-title">Управление миссией</h2>
+                    <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
+                </header>
+                <div class="controls-body">
+                    <div id="move-order" class="move-form">
+                        <label id="unit-label">Юнит
+                            <select id="order-unit">
+                                <option value="SCOUT">Разведдрон</option>
+                                <option value="PURSUER">Преследователь</option>
+                                <option value="COLLECTOR">Сборщик</option>
+                                <option value="COMBAT">Боевой дрон</option>
+                                <option value="RELAY">Связной</option>
+                                <option value="RECOVERED">Восстанавливаемый дрон</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="command-row" class="command-row">
+                        <label id="pvp-target-label" hidden>Цель<select id="pvp-target"></select></label>
+                        <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
+                        <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
+                        <button type="button" data-order="PUT_GROUND" data-assembly>Положить на землю</button>
+                        <button type="button" data-order="HITCH" data-assembly>Прицепить к буксиру</button>
+                        <button type="button" data-order="UNLOAD" data-assembly>Разгрузить</button>
+                        <button type="button" data-order="DETACH" data-assembly>Отцепить последний вагон</button>
+                        <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
+                        <button type="button" data-order="ASSEMBLE_COLLECTOR" data-assembly>Собрать сборщик</button>
+                        <button type="button" data-order="FIRE" data-range>Выстрелить</button>
+                        <button id="cancel-orders" type="button">Отменить приказы дрона</button>
+                    </div>
+                    <button id="resign-match" class="danger" type="button" hidden>Сдаться</button>
+                    <div id="pile-controls" hidden class="pile-controls">
+                        <label>Куча<select id="source-pile"></select></label>
+                        <button type="button" data-order="FACE_PILE" data-assembly>Развернуть к куче</button>
+                        <button type="button" data-order="INSPECT" data-assembly>Исследовать верхнюю</button>
+                        <button type="button" data-order="TAKE" data-assembly>Взять</button>
+                    </div>
+                    <details id="assembly-parts" hidden>
+                        <summary>Выбрать детали для сборки</summary>
+                        <div id="stock-choices"></div>
+                    </details>
+                    <section id="recovery-controls" hidden aria-labelledby="recovery-parts-title">
+                        <h3 id="recovery-parts-title">Запчасти в кузове</h3>
+                        <div id="spare-choices"></div>
+                        <button id="repair" type="button">Заменить выбранные детали</button>
+                    </section>
+                    <div id="speedlink-controls" hidden class="speedlink-controls">
+                        <div class="command-row">
+                            <button id="speedlink-control" type="button" class="primary">Управлять дроном</button>
+                            <button id="speedlink-observe" type="button">Наблюдать</button>
+                            <button id="speedlink-close" type="button">Закрыть канал</button>
+                        </div>
+                        <div id="speedlink-inputs" class="direction-pad" aria-label="Ручное управление">
+                            <button type="button" data-vector="0 -100 0" aria-label="Вверх по карте">↑</button>
+                            <button type="button" data-vector="-100 0 0" aria-label="Влево">←</button>
+                            <button type="button" data-vector="0 100 0" aria-label="Вниз по карте">↓</button>
+                            <button type="button" data-vector="100 0 0" aria-label="Вправо">→</button>
+                            <button type="button" data-vector="0 0 100">Подъём</button>
+                            <button type="button" data-vector="0 0 -100">Спуск</button>
+                        </div>
+                    </div>
+                    <div class="command-row"><button type="button" id="scan-locator" hidden>Сканировать локатором</button></div>
+                    <details id="locator-result" hidden>
+                        <summary id="locator-summary"></summary>
+                        <div id="locator-objects"></div>
+                    </details>
+                    <p id="order-feedback" role="status" class="notice"></p>
+                </div>
             </section>
-            <div id="speedlink-controls" hidden class="speedlink-controls">
-                <div class="command-row">
-                    <button id="speedlink-control" type="button" class="primary">Управлять дроном</button>
-                    <button id="speedlink-observe" type="button">Наблюдать</button>
-                    <button id="speedlink-close" type="button">Закрыть канал</button>
+
+            <section id="camera-panel" class="card" aria-labelledby="camera-title" hidden>
+                <header class="section-header"><h2 id="camera-title">Камеры Связного</h2><span id="camera-angles"></span></header>
+                <div class="controls-body">
+                    <div class="command-row camera-actions">
+                        <button type="button" data-aim="-10 0" aria-label="Камера влево">←</button>
+                        <button type="button" data-aim="10 0" aria-label="Камера вправо">→</button>
+                        <button type="button" data-aim="0 10" aria-label="Камера вверх">↑</button>
+                        <button type="button" data-aim="0 -10" aria-label="Камера вниз">↓</button>
+                        <button id="take-photo" type="button">Сделать снимок</button>
+                        <button id="toggle-camera-video" class="primary" type="button">Начать трансляцию</button>
+                    </div>
+                    <p id="camera-progress" class="notice"></p>
+                    <p id="camera-feedback" class="notice" role="status"></p>
+                    <div class="camera-images">
+                        <figure hidden><img id="camera-video" alt="Видеотрансляция с камеры Связного"><figcaption>Трансляция</figcaption></figure>
+                        <figure hidden><img id="camera-photo" alt="Последний снимок с камеры Связного"><figcaption id="photo-caption">Снимок</figcaption></figure>
+                    </div>
                 </div>
-                <div id="speedlink-inputs" class="direction-pad" aria-label="Ручное управление">
-                    <button type="button" data-vector="0 -100 0" aria-label="Вверх по карте">↑</button>
-                    <button type="button" data-vector="-100 0 0" aria-label="Влево">←</button>
-                    <button type="button" data-vector="0 100 0" aria-label="Вниз по карте">↓</button>
-                    <button type="button" data-vector="100 0 0" aria-label="Вправо">→</button>
-                    <button type="button" data-vector="0 0 100">Подъём</button>
-                    <button type="button" data-vector="0 0 -100">Спуск</button>
-                </div>
-            </div>
-            <div class="command-row"><button type="button" id="scan-locator" hidden>Сканировать локатором</button></div>
-            <details id="locator-result" hidden>
-                <summary id="locator-summary"></summary>
-                <div id="locator-objects"></div>
+            </section>
+
+            <section class="card campaign-card" aria-labelledby="campaign-title" hidden>
+                <header class="section-header"><h2 id="campaign-title">Прогресс кампании</h2></header>
+                <dl id="campaign-stats" class="campaign-stats"></dl>
+            </section>
+            <details id="telemetry-panel" class="card state-card" hidden>
+                <summary class="section-header">Телеметрия и диагностика</summary>
+                <div id="state-details"></div>
+                <details id="raw-details" hidden><summary>Ответ API</summary><pre id="raw-state"></pre></details>
             </details>
-            <p id="order-feedback" role="status" class="notice"></p>
         </div>
-    </section>
-
-    <section id="camera-panel" class="card" aria-labelledby="camera-title" hidden>
-        <header class="section-header"><h2 id="camera-title">Камеры Связного</h2><span id="camera-angles"></span></header>
-        <div class="controls-body">
-            <div class="command-row camera-actions">
-                <button type="button" data-aim="-10 0" aria-label="Камера влево">←</button>
-                <button type="button" data-aim="10 0" aria-label="Камера вправо">→</button>
-                <button type="button" data-aim="0 10" aria-label="Камера вверх">↑</button>
-                <button type="button" data-aim="0 -10" aria-label="Камера вниз">↓</button>
-                <button id="take-photo" type="button">Сделать снимок</button>
-                <button id="toggle-camera-video" class="primary" type="button">Начать трансляцию</button>
-            </div>
-            <p id="camera-progress" class="notice"></p>
-            <p id="camera-feedback" class="notice" role="status"></p>
-            <div class="camera-images">
-                <figure hidden><img id="camera-video" alt="Видеотрансляция с камеры Связного"><figcaption>Трансляция</figcaption></figure>
-                <figure hidden><img id="camera-photo" alt="Последний снимок с камеры Связного"><figcaption id="photo-caption">Снимок</figcaption></figure>
-            </div>
-        </div>
-    </section>
-
-    <section class="card campaign-card" aria-labelledby="campaign-title" hidden>
-        <header class="section-header"><h2 id="campaign-title">Прогресс кампании</h2></header>
-        <dl id="campaign-stats" class="campaign-stats"></dl>
-    </section>
+    </div>
 
     <footer id="mobile-privacy" hidden><a href="https://w22ndc.sknt.ru/privacy/" rel="noreferrer">Конфиденциальность</a></footer>
 </main>
