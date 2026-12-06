@@ -2,17 +2,18 @@ package dev.w22ndc.client;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.ImageFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
 import android.hardware.Camera;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -52,14 +53,22 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         preview.getHolder().addCallback(this);
         frame.addView(preview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
+        int guideSize = dp(204);
+        var guide = new View(this);
+        var guideBounds = surface(Color.TRANSPARENT, 28);
+        guideBounds.setStroke(dp(2), 0xffb7c8ff);
+        guide.setBackground(guideBounds);
+        guide.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(guide, new FrameLayout.LayoutParams(guideSize, guideSize, Gravity.CENTER));
+
         hint = new TextView(this);
         hint.setText("Наведите камеру на QR-код комнаты W22NDC");
-        hint.setTextColor(Color.WHITE);
-        hint.setTextSize(16);
+        hint.setTextColor(0xffedf1fa);
+        hint.setTextSize(15);
         hint.setGravity(Gravity.CENTER);
         int padding = dp(16);
-        hint.setBackground(rubySurface(0xff252528, 0xff87868e));
-        hint.setPadding(padding, padding, padding, padding);
+        hint.setBackground(surface(0xff1b212d, 22));
+        hint.setPadding(padding, dp(11), padding, dp(11));
         var banner = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         banner.setMargins(padding, padding, padding, 0);
         frame.addView(hint, banner);
@@ -67,11 +76,12 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         var cancel = new Button(this);
         cancel.setText("Отмена");
         cancel.setAllCaps(false);
-        cancel.setTextColor(0xff47101b);
+        cancel.setTextColor(0xffe2eaff);
         cancel.setMinHeight(dp(48));
+        cancel.setMinWidth(dp(112));
         cancel.setPadding(dp(24), 0, dp(24), 0);
-        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3347101b),
-            rubySurface(0xffffb2b9, 0xffff6571), null));
+        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33e2eaff),
+            surface(0xff334365, 25), null));
         cancel.setOnClickListener(v -> finish());
         var button = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         button.bottomMargin = padding;
@@ -83,11 +93,10 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private GradientDrawable rubySurface(int fill, int edge) {
+    private GradientDrawable surface(int fill, int cornerRadius) {
         var shape = new GradientDrawable();
         shape.setColor(fill);
-        shape.setStroke(dp(1), edge);
-        shape.setCornerRadii(new float[]{dp(14), dp(14), dp(28), dp(28), dp(19), dp(19), dp(10), dp(10)});
+        shape.setCornerRadius(dp(cornerRadius));
         return shape;
     }
 

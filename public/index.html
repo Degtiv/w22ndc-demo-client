@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#1a1a1c">
+    <meta name="theme-color" content="#11151d">
     <title>W22NDC · Управление</title>
     <link rel="icon" href="/chassis-mark.png" type="image/png">
     <link rel="stylesheet" href="/styles.css">
@@ -12,28 +12,24 @@
 <body>
 <main>
     <header class="page-header">
-        <div class="project"><img src="/chassis-mark.png" width="44" height="44" alt="">W22NDC</div>
+        <div class="project"><img src="/chassis-mark.png" width="36" height="36" alt="">W22NDC</div>
         <div class="page-actions">
             <div id="connection-status" class="status" role="status">Ожидание подключения</div>
-            <button type="button" id="disconnect" hidden>В лобби</button>
-            <a href="#mcp-connection" id="mcp-open" class="text-action" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
+            <button type="button" id="disconnect" class="text-button" hidden>В лобби</button>
+            <a href="#mcp-connection" id="mcp-open" class="text-action tonal" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
             <button type="button" id="theme-toggle" class="icon-button" aria-label="Светлая тема" title="Светлая тема"><span aria-hidden="true">☼</span></button>
         </div>
     </header>
 
     <section class="intro" aria-labelledby="page-title">
-        <div class="intro-copy">
-            <h1 id="page-title">Управление <span>игрой</span></h1>
-            <p class="intro-description">Запустите учебную миссию или присоединитесь к комнате по ключу.</p>
-            <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
-        </div>
-        <div class="intro-optic edge-surface" aria-hidden="true"><div class="optic-refraction"></div></div>
+        <h1 id="page-title"><span class="lobby-title">Игровое лобби</span><span class="game-title">Управление игрой</span></h1>
+        <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
     </section>
 
     <form id="connection" method="post" autocomplete="off">
-        <section class="lobby-launch edge-surface" aria-labelledby="launch-title">
-            <h2 id="launch-title">Режим игры</h2>
-            <fieldset id="lobby-modes" class="segments" data-mode="campaign">
+        <section class="lobby-launch" aria-labelledby="launch-title">
+            <h2 id="launch-title">Новая игра</h2>
+            <fieldset id="lobby-modes" class="segments">
                 <legend class="visually-hidden">Режим игры</legend>
                 <label><input type="radio" name="lobbyMode" value="campaign" checked><span><i aria-hidden="true"></i>Миссии</span></label>
                 <label><input type="radio" name="lobbyMode" value="pvp"><span><i aria-hidden="true"></i>PvP</span></label>
@@ -50,14 +46,14 @@
                     <option value="artifact-hunt" hidden>PvP · Поиск артефакта</option>
                 </select>
             </label>
-            <div id="pvp-mode" class="mode-summary" hidden><span class="mode-gem" aria-hidden="true"></span><strong>Поиск артефакта</strong></div>
+            <div id="pvp-mode" class="mode-summary" hidden><span class="mode-mark" aria-hidden="true"></span><strong>Поиск артефакта</strong></div>
             <div class="form-actions">
-                <button id="new-mission" type="button" class="primary">Новая миссия</button>
+                <button id="new-mission" type="button" class="primary launch-action">Новая миссия</button>
                 <button id="demo-mission" type="button" class="tonal">Автопрохождение</button>
                 <button id="find-rooms" type="button" class="tonal" hidden>Открытые комнаты</button>
             </div>
         </section>
-        <section class="lobby-join edge-surface" aria-labelledby="join-title">
+        <section class="lobby-join" aria-labelledby="join-title">
             <h2 id="join-title">Вход в комнату</h2>
             <p class="notice">Введите ключ игрока или наблюдателя.</p>
             <label class="field-label">Ключ комнаты
@@ -65,7 +61,7 @@
             </label>
             <button id="join-room" type="button" class="tonal">Войти по ключу</button>
         </section>
-        <details class="lobby-settings edge-surface" id="lobby-settings">
+        <details class="lobby-settings" id="lobby-settings">
             <summary>Сервер и доступ с другого устройства</summary>
             <div class="settings-body">
                 <label class="field-label">Адрес сервера
@@ -78,7 +74,7 @@
     </form>
 
     <section class="card mcp-card" id="mcp-connection" aria-labelledby="mcp-title" hidden>
-        <header class="section-header"><h2 id="mcp-title">Подключение MCP</h2><button id="mcp-close" type="button">Закрыть</button></header>
+        <header class="section-header"><h2 id="mcp-title">Подключение MCP</h2><button id="mcp-close" class="text-button" type="button">Закрыть</button></header>
         <div class="controls-body">
             <div class="command-row" id="mcp-join-actions">
                 <button type="button" id="mcp-enter-code">Ввести код</button>
@@ -133,7 +129,7 @@
             <header class="section-header">
                 <h2 id="map-title">Карта наблюдений</h2>
                 <div class="map-actions"><span id="map-scale">Координаты в метрах</span>
-                    <button id="map-fit" type="button" hidden>Вписать</button></div>
+                    <button id="map-fit" class="text-button" type="button" hidden>Вписать</button></div>
             </header>
             <div class="pvp-hud" id="pvp-hud" aria-label="Данные матча" hidden>
                 <span id="pvp-side"></span><span id="pvp-clock"></span><span id="pvp-ammo"></span>
@@ -142,8 +138,10 @@
             <div id="map-command-bar" class="map-command-bar" hidden>
                 <p id="map-command-status" role="status">Выберите юниты.</p>
                 <div class="command-row">
-                    <button type="button" id="map-touch-order" aria-pressed="false">Указать цель</button>
-                    <button type="button" id="map-turn" aria-pressed="false" hidden>Развернуть</button>
+                    <div class="button-group" role="group" aria-label="Команда по карте">
+                        <button type="button" id="map-touch-order" class="tonal" aria-pressed="false">Указать цель</button>
+                        <button type="button" id="map-turn" class="tonal" aria-pressed="false" hidden>Развернуть</button>
+                    </div>
                     <div class="altitude-control" id="altitude-controls" hidden>
                         <button type="button" id="altitude-down" aria-label="Снизиться на 2 метра">−</button>
                         <output id="altitude-value">0 м</output>
@@ -160,7 +158,7 @@
             <p id="mission-goal" class="notice"></p>
         </section>
         <div class="workbench">
-            <section id="play-controls" class="card controls-card edge-surface" aria-labelledby="controls-title" hidden>
+            <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
                 <header class="section-header">
                     <h2 id="controls-title">Управление миссией</h2>
                     <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
@@ -179,7 +177,7 @@
                         </label>
                     </div>
                     <div id="command-row" class="command-row">
-                        <label id="pvp-target-label" hidden>Цель<select id="pvp-target"></select></label>
+                        <label id="pvp-target-label" hidden>Цель<select id="pvp-target"><option value="">Нет видимых целей</option></select></label>
                         <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
                         <button type="button" data-order="PUT_CARGO" data-assembly>Положить в кузов</button>
                         <button type="button" data-order="PUT_GROUND" data-assembly>Положить на землю</button>
@@ -222,7 +220,7 @@
                             <button type="button" data-vector="0 0 -100">Спуск</button>
                         </div>
                     </div>
-                    <div class="command-row"><button type="button" id="scan-locator" hidden>Сканировать локатором</button></div>
+                    <div class="command-row"><button type="button" id="scan-locator" class="tonal" hidden>Сканировать локатором</button></div>
                     <details id="locator-result" hidden>
                         <summary id="locator-summary"></summary>
                         <div id="locator-objects"></div>
@@ -235,10 +233,12 @@
                 <header class="section-header"><h2 id="camera-title">Камеры Связного</h2><span id="camera-angles"></span></header>
                 <div class="controls-body">
                     <div class="command-row camera-actions">
-                        <button type="button" data-aim="-10 0" aria-label="Камера влево">←</button>
-                        <button type="button" data-aim="10 0" aria-label="Камера вправо">→</button>
-                        <button type="button" data-aim="0 10" aria-label="Камера вверх">↑</button>
-                        <button type="button" data-aim="0 -10" aria-label="Камера вниз">↓</button>
+                        <div class="button-group" role="group" aria-label="Направление камеры">
+                            <button type="button" class="tonal" data-aim="-10 0" aria-label="Камера влево">←</button>
+                            <button type="button" class="tonal" data-aim="10 0" aria-label="Камера вправо">→</button>
+                            <button type="button" class="tonal" data-aim="0 10" aria-label="Камера вверх">↑</button>
+                            <button type="button" class="tonal" data-aim="0 -10" aria-label="Камера вниз">↓</button>
+                        </div>
                         <button id="take-photo" type="button">Сделать снимок</button>
                         <button id="toggle-camera-video" class="primary" type="button">Начать трансляцию</button>
                     </div>

@@ -134,7 +134,7 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $base 'manifest'), (Join-Path $base 'dex') | Out-Null
         Move-Item -LiteralPath (Join-Path $base 'AndroidManifest.xml') -Destination (Join-Path $base 'manifest')
         Copy-Item -LiteralPath (Join-Path $build 'classes.dex') -Destination (Join-Path $base 'dex')
-        [IO.Compression.ZipFile]::CreateFromDirectory($base, $module)
+        Invoke-BuildTool (Join-Path $jdkBin 'jar.exe') @('--create', '--file', $module, '--no-manifest', '-C', $base, '.')
         Invoke-BuildTool (Join-Path $jdkBin 'java.exe') @('-jar', $bundletool, 'build-bundle', "--modules=$module",
             "--output=$bundleFile", '--overwrite')
         Invoke-BuildTool (Join-Path $jdkBin 'jarsigner.exe') @('-keystore', $key, '-storepass:env', 'W22NDC_SIGNING_PASS',

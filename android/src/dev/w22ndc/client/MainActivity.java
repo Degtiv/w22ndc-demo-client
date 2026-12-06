@@ -31,7 +31,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
-    private static final int BACKGROUND = 0xff1a1a1c;
+    private static final int BACKGROUND = 0xff11151d;
     private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src ws: wss:; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
@@ -229,7 +229,7 @@ public final class MainActivity extends Activity {
         public void setLightTheme(boolean light) {
             runOnUiThread(() -> {
                 if (viewer == null) return;
-                int background = light ? 0xfffcfcfc : BACKGROUND;
+                int background = light ? 0xfff5f7fc : BACKGROUND;
                 viewer.setBackgroundColor(background);
                 container.setBackgroundColor(background);
                 var window = getWindow();
@@ -316,7 +316,6 @@ public final class MainActivity extends Activity {
                 case "index.html" -> "text/html";
                 case "styles.css" -> "text/css";
                 case "chassis-mark.png" -> "image/png";
-                case "ruby-lens-dark.webp", "ruby-lens-light.webp" -> "image/webp";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js",
                      "locator-view.js", "map-controls.js" -> "text/javascript";

@@ -127,7 +127,7 @@ try {
 function applyTheme(light) {
     const label = light ? "Тёмная тема" : "Светлая тема";
     root.dataset.theme = light ? "light" : "dark";
-    themeColor.content = light ? "#fcfcfc" : "#1a1a1c";
+    themeColor.content = light ? "#f5f7fc" : "#11151d";
     themeToggle.firstElementChild.textContent = light ? "☾" : "☼";
     themeToggle.setAttribute("aria-label", label);
     themeToggle.title = label;
@@ -144,37 +144,6 @@ themeToggle.addEventListener("click", () => {
         // The current page keeps the chosen theme.
     }
 });
-
-const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-for (const surface of document.querySelectorAll(".edge-surface")) {
-    const optic = surface.classList.contains("intro-optic");
-    let frame = 0;
-    let point;
-    surface.addEventListener("pointermove", event => {
-        if (event.pointerType !== "mouse" || !finePointer.matches) return;
-        point = {x:event.clientX, y:event.clientY};
-        if (frame) return;
-        frame = requestAnimationFrame(() => {
-            frame = 0;
-            const bounds = surface.getBoundingClientRect();
-            if (!bounds.width || !bounds.height) return;
-            const x = point.x - bounds.left, y = point.y - bounds.top;
-            surface.style.setProperty("--edge-x", x + "px");
-            surface.style.setProperty("--edge-y", y + "px");
-            if (optic && !reducedMotion.matches) {
-                surface.style.setProperty("--optic-shift-x", ((x / bounds.width - .5) * 22).toFixed(2) + "px");
-                surface.style.setProperty("--optic-shift-y", ((y / bounds.height - .5) * 16).toFixed(2) + "px");
-            }
-            surface.dataset.edge = "";
-        });
-    }, { passive: true });
-    surface.addEventListener("pointerleave", () => {
-        cancelAnimationFrame(frame);
-        frame = 0;
-        delete surface.dataset.edge;
-    });
-}
 
 if (android) {
     root.classList.add("android-client");
@@ -437,7 +406,7 @@ function drawMap() {
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.fillStyle = "#202024";
+    context.fillStyle = "#161e2d";
     context.fillRect(0, 0, width, height);
 
     const extents = scene.markers.map(({ x, y, radius = 0 }) => ({
@@ -474,8 +443,8 @@ function drawMap() {
     const magnitude = 10 ** Math.floor(Math.log10(target));
     const grid = [1, 2, 5, 10].find(step => step * magnitude >= target) * magnitude;
     mapScale.textContent = `${grid} м на клетку`;
-    context.strokeStyle = "#48424a";
-    context.fillStyle = "#c7c7cc";
+    context.strokeStyle = "#35415a";
+    context.fillStyle = "#c5cfe3";
     context.font = '11px "IBM Plex Mono", Consolas, monospace';
     context.lineWidth = 1;
     context.beginPath();
@@ -490,7 +459,7 @@ function drawMap() {
         if (yAt(y) > 24) context.fillText(y.toFixed(0), 8, yAt(y) - 4);
     }
     context.stroke();
-    context.strokeStyle = "#82717c";
+    context.strokeStyle = "#7083a4";
     context.setLineDash([6, 3, 1, 3]);
     context.beginPath();
     if (xAt(0) >= 0 && xAt(0) <= width) {
@@ -957,7 +926,6 @@ function updateLobbyMode() {
     const pvp = form.elements.mission.value === PVP;
     if (!pvp) lastCampaignMission = form.elements.mission.value;
     const mode = pvp ? "pvp" : "campaign";
-    if (lobbyModes.dataset.mode !== mode) lobbyModes.dataset.mode = mode;
     if (form.elements.lobbyMode.value !== mode) form.elements.lobbyMode.value = mode;
     for (const option of form.elements.lobbyMode) option.disabled = !!creation;
     form.elements.mission.disabled = !!creation;
@@ -1172,13 +1140,14 @@ function updateCompetitiveControls(state) {
     sourcePile.disabled = !control || !isCollector;
     const pile = state.piles.find(item => String(item.id) === sourcePile.value);
     const targetIds = state.opponents.map(enemy => enemy.id.slice(5));
-    if (targetIds.join(",") !== [...pvpTarget.options].map(option => option.value).join(",")) {
+    const targetOptions = targetIds.length ? targetIds : [""];
+    if (targetOptions.join(",") !== [...pvpTarget.options].map(option => option.value).join(",")) {
         const previous = pvpTarget.value;
-        pvpTarget.replaceChildren(...targetIds.map(id => new Option(id,id)));
+        pvpTarget.replaceChildren(...targetOptions.map(id => new Option(id || "Нет видимых целей", id)));
         if (targetIds.includes(previous)) pvpTarget.value = previous;
     }
     pvpTargetLabel.hidden = !isFighter || !running || session.observe;
-    pvpTarget.disabled = !control;
+    pvpTarget.disabled = !control || !targetIds.length;
     const eligible = {
         FIRE: actor?.rounds > 0 && !!pvpTarget.value, FACE_PILE: pile?.canReach, INSPECT: pile?.canInteract,
         TAKE: pile?.canInteract && !collector?.heldPart, PUT_CARGO: collector?.heldPart, PUT_GROUND: collector?.heldPart,

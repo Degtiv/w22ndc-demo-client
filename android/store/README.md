@@ -1,10 +1,10 @@
-# Публикация W22NDC 0.0.23 для Android
+# Публикация W22NDC 0.0.24 для Android
 
 ## Сборки
 
-- RuStore — `w22ndc-android-0.0.23.apk`.
-- Google Play — `w22ndc-android-0.0.23.aab`.
-- Пакет `dev.w22ndc.client`, `versionCode 23`, Android 8.0+ (API 26), целевой Android 16 (API 36).
+- RuStore — `w22ndc-android-0.0.24.apk`.
+- Google Play — `w22ndc-android-0.0.24.aab`.
+- Пакет `dev.w22ndc.client`, `versionCode 24`, Android 8.0+ (API 26), целевой Android 16 (API 36).
 - Адрес игры по умолчанию — `https://w22ndc.sknt.ru`. Для этого выпуска другой игровой адрес также должен использовать HTTPS. WaveSpeedlink и игровой видеопоток используют WSS.
 - Политика в карточках и в клиенте — [Конфиденциальность W22NDC](https://w22ndc.sknt.ru/privacy/).
 
