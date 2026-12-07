@@ -3,8 +3,8 @@ export const ffaRules = {
   "caches": [
     {
       "id": "starter",
-      "depth": 40,
-      "offset": -10,
+      "depth": 18,
+      "offset": -5,
       "zone": "local",
       "guaranteed": {
         "hull-xs": 1,
@@ -21,8 +21,8 @@ export const ffaRules = {
     },
     {
       "id": "signal",
-      "depth": 114,
-      "offset": 24,
+      "depth": 29,
+      "offset": 14,
       "zone": "local",
       "guaranteed": {
         "wave": 1,
@@ -31,8 +31,8 @@ export const ffaRules = {
     },
     {
       "id": "light",
-      "depth": 94,
-      "offset": -62,
+      "depth": 31,
+      "offset": -23,
       "zone": "local",
       "guaranteed": {
         "ammo-light": 2,
@@ -47,23 +47,19 @@ export const ffaRules = {
     },
     {
       "id": "drive",
-      "depth": 163,
-      "offset": 38,
+      "depth": 59,
+      "offset": 16,
       "zone": "middle",
       "guaranteed": {
         "motor-heavy": 2,
         "left-medium": 1,
-        "right-medium": 1,
-        "traction-cell": 1,
-        "cpu": 1,
-        "radio": 1,
-        "locator": 1
+        "right-medium": 1
       }
     },
     {
       "id": "medium",
-      "depth": 195,
-      "offset": -67,
+      "depth": 72,
+      "offset": -32,
       "zone": "middle",
       "guaranteed": {
         "gun-medium": 1,
@@ -72,8 +68,8 @@ export const ffaRules = {
     },
     {
       "id": "heavy-drive",
-      "depth": 300,
-      "offset": -104,
+      "depth": 94,
+      "offset": -31,
       "zone": "core",
       "guaranteed": {
         "motor-heavy": 4,
@@ -84,8 +80,8 @@ export const ffaRules = {
     },
     {
       "id": "heavy-systems",
-      "depth": 343,
-      "offset": 116,
+      "depth": 98,
+      "offset": 29,
       "zone": "core",
       "guaranteed": {
         "motor-heavy": 4,
@@ -97,8 +93,8 @@ export const ffaRules = {
     },
     {
       "id": "heavy-hull",
-      "depth": 349,
-      "offset": 32,
+      "depth": 112,
+      "offset": 18,
       "zone": "core",
       "guaranteed": {
         "hull-l": 1
@@ -106,8 +102,8 @@ export const ffaRules = {
     },
     {
       "id": "heavy-gun",
-      "depth": 466,
-      "offset": -48,
+      "depth": 123,
+      "offset": -13,
       "zone": "core",
       "guaranteed": {
         "gun-heavy": 1,
@@ -116,8 +112,8 @@ export const ffaRules = {
     },
     {
       "id": "conveyor-components",
-      "depth": 154.2,
-      "offset": -30,
+      "depth": 53,
+      "offset": -14,
       "zone": "middle",
       "guaranteed": {
         "conveyor-components": 1
@@ -125,16 +121,87 @@ export const ffaRules = {
     },
     {
       "id": "bridge-crane",
-      "depth": 481.4,
-      "offset": 92,
+      "depth": 130,
+      "offset": 10,
       "zone": "core",
       "guaranteed": {
         "bridge-crane": 1
       }
     },
     {
+      "id": "field-spares",
+      "depth": 13,
+      "offset": -20,
+      "zone": "local",
+      "guaranteed": {
+        "cell": 1,
+        "cpu": 1,
+        "radio": 1
+      }
+    },
+    {
+      "id": "sensors",
+      "depth": 28,
+      "offset": 36,
+      "zone": "local",
+      "guaranteed": {
+        "locator": 1,
+        "radio": 1
+      }
+    },
+    {
+      "id": "light-reserve",
+      "depth": 44,
+      "offset": -39,
+      "zone": "local",
+      "guaranteed": {
+        "ammo-light": 2
+      }
+    },
+    {
+      "id": "drive-control",
+      "depth": 68,
+      "offset": 39,
+      "zone": "middle",
+      "guaranteed": {
+        "traction-cell": 1,
+        "cpu": 1,
+        "radio": 1,
+        "locator": 1
+      }
+    },
+    {
+      "id": "middle-reserve",
+      "depth": 79,
+      "offset": 5,
+      "zone": "middle",
+      "guaranteed": {
+        "ammo-medium": 1,
+        "radio": 1
+      }
+    },
+    {
+      "id": "core-reserve",
+      "depth": 108,
+      "offset": -13,
+      "zone": "core",
+      "guaranteed": {
+        "ammo-heavy": 1
+      }
+    },
+    {
+      "id": "inner-spares",
+      "depth": 133,
+      "offset": -4,
+      "zone": "core",
+      "guaranteed": {
+        "locator": 1,
+        "cell": 1
+      }
+    },
+    {
       "id": "central",
-      "depth": 824,
+      "depth": 154,
       "offset": 0,
       "zone": "center",
       "guaranteed": {
@@ -145,45 +212,45 @@ export const ffaRules = {
   ],
   "terrain": [
     {
-      "depth": 117,
-      "offset": 115,
-      "width": 26,
-      "depthMeters": 24,
+      "depth": 41,
+      "offset": 30,
+      "width": 8,
+      "depthMeters": 6,
       "height": 9
     },
     {
-      "depth": 270,
-      "offset": 114,
-      "width": 34,
-      "depthMeters": 23,
+      "depth": 49,
+      "offset": -32,
+      "width": 8,
+      "depthMeters": 6,
       "height": 11
     },
     {
-      "depth": 326,
-      "offset": -163,
-      "width": 19,
-      "depthMeters": 43,
+      "depth": 85,
+      "offset": -48,
+      "width": 9,
+      "depthMeters": 7,
       "height": 14
     },
     {
-      "depth": 441,
-      "offset": -84,
-      "width": 28,
-      "depthMeters": 16,
+      "depth": 86,
+      "offset": 28,
+      "width": 8,
+      "depthMeters": 7,
       "height": 2
     },
     {
-      "depth": 524,
-      "offset": 132,
-      "width": 32,
-      "depthMeters": 30,
+      "depth": 113,
+      "offset": 28,
+      "width": 7,
+      "depthMeters": 9,
       "height": 12
     },
     {
-      "depth": 652,
-      "offset": -72,
-      "width": 26,
-      "depthMeters": 19,
+      "depth": 103,
+      "offset": -5,
+      "width": 6,
+      "depthMeters": 10,
       "height": 1.5
     }
   ],
@@ -223,8 +290,8 @@ export const ffaRules = {
     }
   },
   "arena": {
-    "size": 2048,
-    "spawnRadius": 824,
-    "sight": 54
+    "size": 384,
+    "spawnRadius": 154,
+    "sight": 44
   }
 };

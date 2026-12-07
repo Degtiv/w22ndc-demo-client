@@ -257,30 +257,6 @@ a { color: var(--accent); text-underline-offset: .22em; }
 .segments input:active + span { border-radius: 10px; }
 .segments input:disabled + span { opacity: .58; }
 .segments input:disabled { cursor: default; }
-.mode-summary {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 62px;
-    padding: 8px 12px;
-    border-radius: var(--shape-tile);
-    background: var(--panel);
-}
-.mode-mark {
-    width: 22px;
-    height: 22px;
-    flex: none;
-    border: 2px solid var(--accent);
-    background: var(--tonal);
-    border-radius: 6px 11px 6px 11px;
-    transform: rotate(45deg) scale(.8);
-    animation: marker-in var(--spring-layout) both;
-}
-@keyframes marker-in {
-    from { transform: rotate(0) scale(.58); border-radius: 50%; }
-    to { transform: rotate(45deg) scale(.8); }
-}
-
 label { min-width: 0; font-size: .85rem; color: var(--muted); }
 input, select, button, .text-action, .action-link {
     min-height: var(--small-control);
@@ -647,7 +623,7 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 @media (prefers-reduced-motion: reduce) {
     :root { --spring-fast: 0ms; --spring-layout: 0ms; --effects: 0ms; }
     .dashboard:not([hidden]), .result-card:not([hidden]), .mcp-card:not([hidden]), #room-list:not([hidden]),
-    .status[data-tone="pending"]::before, .status[data-tone="live"]::before, .mode-mark,
+    .status[data-tone="pending"]::before, .status[data-tone="live"]::before,
     .result-card:not([hidden]) #result-emblem { animation: none; }
     button:active:enabled, .text-action:active, .action-link:active { transform: none; }
 }

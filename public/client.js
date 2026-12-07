@@ -966,12 +966,13 @@ function updateLobbyMode() {
     const selected = form.elements.mission.value;
     const pvp = competitive(selected);
     if (!pvp) lastCampaignMission = selected;
-    const mode = selected===FFA?"ffa":pvp?"pvp":"campaign";
-    document.querySelector("#competitive-title").textContent=selected===FFA?"Полное уничтожение · до 4 игроков":"Поиск артефакта";
+    const mode = pvp?"pvp":"campaign";
+    if (pvp) form.elements.pvpScenario.value=selected;
     document.querySelector("#debug-match-option").hidden=selected!==FFA;
     if (form.elements.lobbyMode.value !== mode) form.elements.lobbyMode.value = mode;
     for (const option of form.elements.lobbyMode) option.disabled = !!creation;
     form.elements.mission.disabled = !!creation;
+    form.elements.pvpScenario.disabled = !!creation;
     scenarioField.hidden = pvp;
     pvpMode.hidden = !pvp;
     demoMissionButton.hidden = selected===PVP;
@@ -1852,8 +1853,13 @@ form.addEventListener("submit", event => {
 newMissionButton.addEventListener("click", () => createMission(false));
 demoMissionButton.addEventListener("click", () => createMission(true));
 form.elements.mission.addEventListener("change",updateControls);
+form.elements.pvpScenario.addEventListener("change", () => {
+    form.elements.mission.value = form.elements.pvpScenario.value;
+    roomList.hidden = true;
+    updateControls();
+});
 lobbyModes.addEventListener("change", () => {
-    form.elements.mission.value = ({pvp:PVP,ffa:FFA})[form.elements.lobbyMode.value] ?? lastCampaignMission;
+    form.elements.mission.value = form.elements.lobbyMode.value === "pvp" ? form.elements.pvpScenario.value : lastCampaignMission;
     updateControls();
 });
 joinRoomButton.addEventListener("click",joinByCode);

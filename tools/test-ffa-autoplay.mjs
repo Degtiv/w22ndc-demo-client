@@ -17,7 +17,7 @@ const blueprints={
         cpu:1,radio:1,locator:1,'gun-heavy':1,'ammo-heavy':1}
 };
 const tow=new Set(['hull-xs','hull-s','hull-m','hull-l','gun-heavy','bridge-crane','conveyor-components']);
-const pileReach=5.1;
+const pileReach=unit=>unit.role==='MEDIUM'?7.1:5.4;
 
 for (const seatCount of [2,3,4]) {
     let serial=0;
@@ -48,9 +48,9 @@ for (const seatCount of [2,3,4]) {
         heading+Math.PI*2*(seatCount===4?[0,.5,.25,.75][index]:index/seatCount),ffaRules.arena.spawnRadius)})).slice(1);
     function state() {
         const piles=caches.filter(pile=>pile.parts.length && units.some(u=>distances(u.position,pile.position)<=
-            (u.altitudeMeters==null?pileReach:ffaRules.arena.sight)));
-        return {phase,competitive:{team:'BLUE',eliminated},arena:{base:{position:house,radioRadius:1200},mapWidth:size,mapHeight:size,
-            deliveryRadiusMeters:15,maxAltitudeMeters:24,units,workshop},contacts,objects:[],
+            (u.altitudeMeters==null?pileReach(u):ffaRules.arena.sight)));
+        return {phase,competitive:{team:'BLUE',eliminated},arena:{base:{position:house,radioRadius:340},mapWidth:size,mapHeight:size,
+            deliveryRadiusMeters:12,maxAltitudeMeters:24,units,workshop},contacts,objects:[],
             piles:piles.map(pile=>({...pile,inspectedTop:pile.inspected?pile.parts[0]:null,
                 inspectedKind:pile.inspected?pile.parts[0].kind:null}))};
     }
@@ -71,7 +71,7 @@ for (const seatCount of [2,3,4]) {
                 break;
             case 'FACE_PILE':
                 assert.ok(pile);
-                if (distances(pile.position,drone.position)>pileReach) outcome='TOO_FAR';
+                if (distances(pile.position,drone.position)>pileReach(drone)) outcome='TOO_FAR';
                 break;
             case 'INSPECT': pile.inspected=true; break;
             case 'TAKE': drone.heldPart=pile.parts.shift(); pile.inspected=false; break;
@@ -84,7 +84,7 @@ for (const seatCount of [2,3,4]) {
                 drone.heldPart=null;
                 break;
             case 'UNLOAD':
-                assert.ok(distances(drone.position,house)<15);
+                assert.ok(distances(drone.position,house)<12);
                 for (const part of drone.cargo.splice(0).concat(drone.tow.splice(0))) {
                     const upgrade=upgrades.find(upgrade=>upgrade.kind===part.kind);
                     if (upgrade) {
@@ -124,7 +124,7 @@ for (const seatCount of [2,3,4]) {
                 break;
             }
             case 'REARM': {
-                assert.ok(distances(drone.position,house)<15);
+                assert.ok(distances(drone.position,house)<12);
                 const index=stock.findIndex(entry=>entry.kind==='ammo-heavy');
                 assert.ok(index>=0);
                 stock.splice(index,1);

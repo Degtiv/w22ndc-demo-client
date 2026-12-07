@@ -5,7 +5,7 @@ const angle = (a,b) => Math.atan2(b.y-a.y,b.x-a.x);
 const offset = (p,a,r) => ({x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r});
 const stageCaches = {
     COLLECTOR:['starter'], SCOUT:['starter'],
-    MEDIUM:['signal','drive','medium','conveyor-components'],
+    MEDIUM:['signal','drive','drive-control','medium','conveyor-components'],
     LARGE:['heavy-hull','heavy-drive','heavy-systems','heavy-gun','bridge-crane']
 };
 const empty = record => Object.values(record).every(value => value<=0);

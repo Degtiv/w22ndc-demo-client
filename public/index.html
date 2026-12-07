@@ -33,7 +33,6 @@
                 <legend class="visually-hidden">Режим игры</legend>
                 <label><input type="radio" name="lobbyMode" value="campaign" checked><span><i aria-hidden="true"></i>Миссии</span></label>
                 <label><input type="radio" name="lobbyMode" value="pvp"><span><i aria-hidden="true"></i>PvP</span></label>
-                <label><input type="radio" name="lobbyMode" value="ffa"><span><i aria-hidden="true"></i>FFA</span></label>
             </fieldset>
             <label id="scenario-field" class="field-label">Учебная миссия
                 <select id="scenario" name="mission">
@@ -44,11 +43,16 @@
                     <option value="part-condition">Состояние деталей</option>
                     <option value="camera-training">Связной · камеры</option>
                     <option value="recovery">Восстановление</option>
-                    <option value="artifact-hunt" hidden>PvP · Поиск артефакта</option>
-                    <option value="ffa" hidden>FFA · Полное уничтожение</option>
+                    <option value="artifact-hunt" hidden>Поиск артефакта</option>
+                    <option value="ffa" hidden>Полное уничтожение (FFA)</option>
                 </select>
             </label>
-            <div id="pvp-mode" class="mode-summary" hidden><span class="mode-mark" aria-hidden="true"></span><strong id="competitive-title">Поиск артефакта</strong></div>
+            <label id="pvp-mode" class="field-label" hidden>Сценарий PvP
+                <select name="pvpScenario">
+                    <option value="artifact-hunt">Поиск артефакта · 2 игрока</option>
+                    <option value="ffa">Полное уничтожение (FFA) · 2–4 игрока</option>
+                </select>
+            </label>
             <label id="debug-match-option" class="debug-option" hidden><input name="debug" type="checkbox">
                 Отладочная комната с 3D-камерой
             </label>
