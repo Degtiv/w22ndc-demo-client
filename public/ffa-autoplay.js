@@ -81,8 +81,10 @@ export async function playFfa(game) {
         const bearing=-Math.PI*.75+Math.PI*2*turn;
         return {team,bearing,point:offset(middle,bearing,ffaRules.arena.spawnRadius)};
     }).filter(enemy=>enemy.team!==game.state().competitive.team);
-    const ownTerrain=[{point:home,width:8,depth:8},...ffaRules.terrain.map(wall=>
-        ({point:site(wall.depth,wall.offset),width:wall.width,depth:wall.depthMeters}))];
+    const terrain=[{point:home,bearing:outward},...enemySites].flatMap(sector=>
+        [{point:sector.point,width:8,depth:8},...ffaRules.terrain.map(wall=>({
+            point:site(wall.depth,wall.offset,sector.point,sector.bearing),width:wall.width,depth:wall.depthMeters
+        }))]);
 
     async function command(id,type,params={}) {
         if (!alive()) return {outcome:'MATCH_ENDED'};
@@ -96,8 +98,13 @@ export async function playFfa(game) {
 
     function obstacles(unit,goal,extra) {
         const padding=(unitSizes[unit.role]??.9)+(unit.tow?.length?2.2:.5);
-        const boxes=[...ownTerrain,...extra,...game.state().objects.filter(o=>o.kind==='WALL'||o.kind==='CENTER').map(o=>
+        const boxes=[...terrain,...extra,...game.state().objects.filter(o=>o.kind==='WALL'||o.kind==='CENTER').map(o=>
             ({point:o.position,width:o.widthMeters,depth:o.depthMeters}))];
+        for (const other of arena().units) {
+            if (other.id===unit.id || (other.altitudeMeters??0)>3) continue;
+            const diameter=2*(unitSizes[other.role]??.7);
+            boxes.push({point:other.position,width:diameter,depth:diameter});
+        }
         for (const pile of game.state().piles) knownPiles.set(pile.id,pile);
         for (const pile of knownPiles.values()) {
             if (distance(pile.position,goal)<pile.radiusMeters+padding) continue;
@@ -110,18 +117,19 @@ export async function playFfa(game) {
         });
     }
 
-    async function ground(id,goal) {
+    async function ground(id,goal,canStop=()=>false) {
         const extra=[];
         for (let attempt=0;attempt<5 && alive();attempt++) {
             let unit=actor(id);
             if (!unit) break;
-            if (distance(unit.position,goal)<.7) return true;
+            if (canStop(unit.position)||distance(unit.position,goal)<.7) return true;
             let arrived=true;
             for (const step of groundRoute(unit.position,goal,obstacles(unit,goal,extra))) {
                 if (await go(id,step)) continue;
                 arrived=false;
                 unit=actor(id);
                 if (!unit) break;
+                if (canStop(unit.position)) return true;
                 const direction=angle(unit.position,step);
                 const back=offset(unit.position,direction+Math.PI,unit.tow.length?5:3);
                 await go(id,back);
@@ -176,12 +184,12 @@ export async function playFfa(game) {
 
     async function unload(id) {
         if (!actor(id)?.cargo.length && !actor(id)?.tow.length) return;
-        const pad=arena().deliveryRadiusMeters*.73;
-        const queue=arena().units.filter(unit=>unit.orders.includes('TAKE')).map(unit=>unit.id);
-        const reserved=[-.7,.7,0,-1,1][queue.indexOf(id)]??0;
-        for (const turn of new Set([reserved,0,.7,-.7,1,-1])) {
-            if (distance(actor(id).position,home)>arena().deliveryRadiusMeters-.6 &&
-                !await ground(id,site(pad,turn*pad))) continue;
+        const radius=arena().deliveryRadiusMeters-.55;
+        const within=position=>distance(position,home)<arena().deliveryRadiusMeters-.1;
+        const incoming=angle(home,actor(id).position);
+        for (const turn of [0,.38,-.38,.8,-.8,1.3,-1.3]) {
+            const pad=offset(home,incoming+turn,radius);
+            if (!within(actor(id).position) && !await ground(id,pad,within)) continue;
             if ((await command(id,'UNLOAD')).outcome==='DONE') return;
         }
         throw Error('Не удалось разгрузиться у главного центра.');
