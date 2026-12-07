@@ -318,7 +318,7 @@ public final class MainActivity extends Activity {
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js",
-                     "locator-view.js", "map-controls.js" -> "text/javascript";
+                     "locator-view.js", "map-controls.js", "ffa-autoplay.js", "ffa-rules.js" -> "text/javascript";
                 default -> null;
             };
             if (type == null) {

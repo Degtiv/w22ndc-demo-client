@@ -1,4 +1,5 @@
 import { playMission, playRecovery } from "./autoplay.js";
+import { playFfa } from "./ffa-autoplay.js";
 import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
@@ -121,6 +122,7 @@ const ffaBuildStatus = document.querySelector("#ffa-build-status");
 const ffaBuild = document.querySelector("#ffa-build");
 const ffaWave = document.querySelector("#ffa-wave-module");
 const ffaRepair = document.querySelector("#ffa-repair");
+const ffaAutoplay = document.querySelector("#ffa-autoplay");
 const unitOptions = [...unit.options].map(option => [option.value,option.textContent]);
 const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",LARGE:"Тяжёлый танк"};
 const PUBLIC_SERVER = "https://w22ndc.sknt.ru";
@@ -185,7 +187,8 @@ const PART_NAME = {
     PHOTO_CAMERA: "Фотомодуль", VIDEO_CAMERA: "Видеомодуль", BASIC_RADIO: "Базовый радиомодуль",
     GROUND_ENGINE: "Наземный двигатель", LEFT_TRACK: "Левая гусеница", RIGHT_TRACK: "Правая гусеница", ARTIFACT:"Артефакт",
     LIGHT_GUN: "Лёгкое орудие", MEDIUM_GUN: "Среднее орудие", HEAVY_GUN: "Тяжёлое орудие",
-    LIGHT_AMMO: "Лёгкий боезапас", MEDIUM_AMMO: "Средний боезапас", HEAVY_AMMO: "Тяжёлый боезапас"
+    LIGHT_AMMO: "Лёгкий боезапас", MEDIUM_AMMO: "Средний боезапас", HEAVY_AMMO: "Тяжёлый боезапас",
+    CONVEYOR_COMPONENTS: "Детали конвейера", BRIDGE_CRANE: "Мостовой кран"
 };
 const STAGE_NAME = {
     FIND_PILE: "Поиск кучи", ORDER_COLLECTOR: "Вызов сборщика", RECOVER_PARTS: "Доставка деталей",
@@ -956,7 +959,8 @@ function updateLobbyMode() {
     form.elements.mission.disabled = !!creation;
     scenarioField.hidden = pvp;
     pvpMode.hidden = !pvp;
-    demoMissionButton.hidden = pvp;
+    demoMissionButton.hidden = selected===PVP;
+    demoMissionButton.textContent = selected===FFA?"Создать FFA с автопрохождением":"Автопрохождение";
     const launchLabel = selected===FFA?"Создать FFA":pvp?"Создать комнату PvP":"Новая миссия";
     if (newMissionButton.textContent !== launchLabel) newMissionButton.textContent = launchLabel;
     findRoomsButton.hidden = !pvp;
@@ -978,7 +982,7 @@ function updateControls() {
     telemetryPanel.hidden = !state;
     disconnectButton.hidden = !session;
     renderCompetitiveHud(state);
-    ffaLobby.hidden = ffaWorkshop.hidden = ffaRepair.hidden = true;
+    ffaLobby.hidden = ffaWorkshop.hidden = ffaRepair.hidden = ffaAutoplay.hidden = true;
     if (session?.scenario!==FFA && unit.dataset.ffa) {
         delete unit.dataset.ffa;
         unit.replaceChildren(...unitOptions.map(([value,label])=>new Option(label,value)));
@@ -1213,7 +1217,7 @@ function selectFfaParts(workshop) {
     const recipe=workshop?.blueprints?.[ffaBlueprint.value]?.parts;
     if (!recipe) return null;
     const needed=Object.entries(ffaWave.checked?{...recipe,wave:1}:recipe);
-    const candidates=workshop.stock.filter(item=>item.part.condition>=75);
+    const candidates=workshop.stock.filter(item=>item.part.condition>=(workshop.requiredPartCondition??75));
     const groups=needed.map(([kind,count])=>candidates.filter(item=>item.kind===kind).slice(0,count));
     const missing=needed.filter(([,count],index)=>groups[index].length<count).map(([kind])=>kind);
     return {ids:groups.flat().map(item=>item.part.id),missing};
@@ -1223,7 +1227,7 @@ function updateFfaControls(state) {
     const current=session;
     const running=state?.phase==="RUNNING";
     const active=running&&!current.observe;
-    const allowed=active&&!current.sending;
+    const allowed=active&&!current.sending&&!current.demo;
     const arena=state?.arena;
     const units=arena?.units??[];
     const values=units.map(actor=>actor.id);
@@ -1237,7 +1241,10 @@ function updateFfaControls(state) {
     const can=new Set(actor?.orders??[]);
     controlsTitle.textContent="Действия юнита";
     controls.hidden=!active;
-    stopDemoButton.hidden=assemblyParts.hidden=recoveryControls.hidden=true;
+    assemblyParts.hidden=recoveryControls.hidden=true;
+    stopDemoButton.hidden=!active||!current.demo;
+    ffaAutoplay.hidden=!active||!!current.demo||!arena?.workshop?.tier;
+    ffaAutoplay.disabled=!!current.sending;
     moveForm.hidden=commandRow.hidden=unitLabel.hidden=!active;
     unit.disabled=!allowed;
     speedlinkControls.hidden=!active||!actor?.wave;
@@ -1293,10 +1300,15 @@ function updateFfaControls(state) {
         ffaBlueprint.replaceChildren(...Object.entries(workshop.blueprints).map(([key,recipe])=>new Option(recipe.name+" · "+recipe.buildSeconds+" с",key)));
     }
     const selection=selectFfaParts(workshop);
-    ffaBuild.disabled=!allowed||!!workshop.building||!selection||selection.missing.length>0;
+    const levels=["SMALL",...(workshop.upgrades??[]).map(upgrade=>upgrade.tier)];
+    const locked=levels.indexOf(ffaBlueprint.value)>levels.indexOf(workshop.tier) && !!workshop.tier;
+    const next=workshop.upgrades?.[levels.indexOf(workshop.tier)];
+    ffaBuild.disabled=!allowed||!!workshop.building||!selection||selection.missing.length>0||locked;
     ffaBuildStatus.textContent=workshop.building?"Собирается "+(FFA_UNIT[workshop.building]??workshop.building)+
         " · "+Math.max(0,Math.ceil((workshop.buildEndsAtTick-state.tick)/60))+" с"
-        :selection?.missing.length?"Нужны детали · "+selection.missing.join(", "):"Комплект готов к сборке.";
+        : locked ? "Уровень цеха · "+workshop.tier+". Привезите "+next.name.toLowerCase()+" на буксире."
+        : (workshop.tier ? "Уровень цеха · "+workshop.tier+". " : "")+
+          (selection?.missing.length?"Нужны детали · "+selection.missing.join(", "):"Комплект готов к сборке.");
 }
 
 ffaStart.addEventListener("click",async()=>{
@@ -1312,6 +1324,13 @@ ffaStart.addEventListener("click",async()=>{
     } finally {current.sending=false;}
 });
 
+ffaAutoplay.addEventListener("click",()=>{
+    if (session?.scenario!==FFA || ffaAutoplay.hidden || ffaAutoplay.disabled) return;
+    const current=session;
+    current.demo={started:true,moves:new Map()};
+    updateControls();
+    void runDemo(current,current.demo);
+});
 ffaBlueprint.addEventListener("change",updateControls);
 ffaWave.addEventListener("change",updateControls);
 ffaBuild.addEventListener("click",()=>{
@@ -1550,7 +1569,7 @@ function beginSession(connection, auto = false) {
     scanPanel.hidden = true;
     scanPanel.open = false;
     endPolling();
-    session = { ...connection, controller: new AbortController(), demo: auto && !competitive(connection.scenario) ? {} : null,
+    session = { ...connection, controller: new AbortController(), demo: auto && connection.scenario!==PVP ? {moves:new Map()} : null,
         locators: new Set(), viewGeneration:0, appliedView:0, matchStats:newMatchStats() };
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     feedback("");
@@ -1701,7 +1720,7 @@ const MATCH_OUTCOME = {
     REARMED:"Магазин заменён", MAGAZINE_FULL:"Магазин полон", NO_TRACTION:"Не хватает тяги",
     NEEDS_TOW:"Деталь перевозится на буксире", PLACEMENT_BLOCKED:"Место занято", EMPTY_TOW:"Буксир пуст",
     PARTS_MISSING:"В мастерской нет полного комплекта", ASSEMBLED:"Дрон собран", INCOMPATIBLE_PARTS:"Детали несовместимы",
-    REPAIRED:"Процессор заменён", WEAPON_DISABLED:"Орудие повреждено",
+    REPAIRED:"Процессор заменён", WEAPON_DISABLED:"Орудие повреждено", UPGRADE_REQUIRED:"Сначала улучшите цех",
     ARRIVED:"Юнит прибыл", COLLISION:"Движение остановилось у препятствия", CANCELLED:"Приказ отменён",
     DONE:"Действие выполнено", TOO_FAR:"Подойдите ближе", NOT_FACING:"Разверните сборщика к куче",
     PILE_NOT_FOUND:"Куча исчезла", ALREADY_HOLDING:"Захват занят", NOTHING_HELD:"Захват пуст",
@@ -1747,24 +1766,44 @@ async function runDemo(current, demo) {
             async command(order) {
                 checkActive();
                 const { orderId } = await commandRequest(current, order);
-                const deadline = Date.now() + 30000;
-                while (Date.now() < deadline) {
+                const ffa=current.scenario===FFA;
+                const move=ffa && order.type==="GO";
+                if (move) {
+                    demo.moves.set(order.unitId,orderId);
+                    if (!active() && session===current) {
+                        await refreshLocatorView(current);
+                        cancelDemoMoves(current,demo);
+                    }
+                }
+                const deadline=Date.now()+(move?360000:ffa?85000:30000);
+                while (Date.now()<deadline) {
                     checkActive();
+                    if (ffa && current.latest?.phase!=="RUNNING") return {outcome:"MATCH_ENDED"};
                     try {
-                        const result = await gameRequest("/order-result/" + orderId,current);
+                        const result=await gameRequest("/order-result/"+orderId,current);
+                        if (move) demo.moves.delete(order.unitId);
                         await refreshLocatorView(current);
                         return result;
                     } catch (error) {
-                        if (error.status !== 404) throw error;
+                        if (error.status!==404) throw error;
                     }
-                    await new Promise(resolve => setTimeout(resolve, 200));
+                    await new Promise(resolve=>setTimeout(resolve,ffa?420:200));
                 }
                 throw new Error("Время ожидания результата приказа истекло");
+            },
+            async pause(milliseconds) {
+                await new Promise(resolve=>setTimeout(resolve,milliseconds));
+                checkActive();
+            },
+            async slots() {
+                checkActive();
+                return (await gameRequest("/slots",current)).slots;
             },
             progress(message) { if (active()) feedback(message); },
             scan(unitId) { checkActive(); return scanLocator(current, unitId); }
         };
-        if (current.scenario === CAMERA_MISSION) await playCameraMission(game, cameraPanel);
+        if (current.scenario === FFA) await playFfa(game);
+        else if (current.scenario === CAMERA_MISSION) await playCameraMission(game, cameraPanel);
         else if (current.scenario === RECOVERY) await playRecovery(game);
         else await playMission(current.scenario, game);
         if (active()) feedback("Автопрохождение завершено");
@@ -1774,6 +1813,7 @@ async function runDemo(current, demo) {
         if (active()) {
             if (current.scenario === CAMERA_MISSION) cameraPanel.stop();
             current.demo = null;
+            cancelDemoMoves(current,demo);
             updateControls();
         }
     }
@@ -1918,9 +1958,18 @@ scanButton.addEventListener("click", async () => {
 
 sourcePile.addEventListener("change", updateControls);
 cancelButton.addEventListener("click", () => sendManual());
+function cancelDemoMoves(current,demo) {
+    if (current.scenario!==FFA || current.latest?.phase!=="RUNNING") return;
+    for (const [id,orderId] of demo.moves) {
+        if (current.latest?.arena?.units.some(actor=>actor.id===id&&actor.activeOrderId===orderId))
+            void gameRequest("/orders/"+encodeURIComponent(id),current,"DELETE").catch(()=>{});
+    }
+}
 stopDemoButton.addEventListener("click", () => {
     if (!session?.demo) return;
+    const demo=session.demo;
     session.demo = null;
+    cancelDemoMoves(session,demo);
     releaseSpeedlink(session);
     cameraPanel.stop();
     feedback("Автопрохождение остановлено. Можно продолжить вручную.");
