@@ -55,11 +55,15 @@ function Invoke-BuildTool {
 }
 
 $clientSource = Get-Content -LiteralPath (Join-Path $repo 'DemoClient.java') -Raw
-$clientVersion = [regex]::Match($clientSource, 'VERSION = "(\d+)\.(\d+)\.(\d+)"')
+$clientVersion = [regex]::Match($clientSource, 'VERSION = "((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-(?:\d{2}|[1-9]\d{2,}))"')
 if (!$clientVersion.Success) { throw 'Cannot read the client version.' }
-$version = $clientVersion.Value.Split('"')[1]
-$versionCode = 1000000 * [int]$clientVersion.Groups[1].Value + 1000 * [int]$clientVersion.Groups[2].Value +
-    [int]$clientVersion.Groups[3].Value
+$version = $clientVersion.Groups[1].Value
+$versionCode = 0
+$codeFile = Join-Path $PSScriptRoot 'version-code'
+if (![int]::TryParse((Get-Content -LiteralPath $codeFile -Raw).Trim(), [ref]$versionCode) -or
+    $versionCode -lt 1 -or $versionCode -gt 2100000000) {
+    throw 'Invalid Android version-code.'
+}
 $minSdk = 26
 $targetSdk = 36
 $resources = Join-Path $build 'resources.zip'
