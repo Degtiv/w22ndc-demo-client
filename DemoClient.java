@@ -21,12 +21,12 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.26";
+    public static final String VERSION = "0.0.27";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
-        "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final String CAMERA_MISSION = "camera-training";
     private static final String PVP = "artifact-hunt", FFA = "ffa";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
@@ -36,7 +36,7 @@ public class DemoClient {
     private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
 
     private record Asset(String contentType, byte[] data) {}
-    private record Route(URI endpoint, String mission, String gameId) {}
+    private record Route(URI endpoint, String mission, String gameId, boolean debug) {}
 
     private enum Operation {
         STATE("GET"), SLOTS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"),
@@ -65,6 +65,7 @@ public class DemoClient {
             Map.entry("/", asset("index.html", "text/html; charset=utf-8")),
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
+            Map.entry("/debug-camera.js", asset("debug-camera.js", "text/javascript; charset=utf-8")),
             Map.entry("/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-autoplay.js", asset("ffa-autoplay.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-rules.js", asset("ffa-rules.js", "text/javascript; charset=utf-8")),
@@ -73,6 +74,10 @@ public class DemoClient {
             Map.entry("/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8")),
             Map.entry("/locator-view.js", asset("locator-view.js", "text/javascript; charset=utf-8")),
             Map.entry("/map-controls.js", asset("map-controls.js", "text/javascript; charset=utf-8")),
+            Map.entry("/drone-models.js", asset("drone-models.js", "text/javascript; charset=utf-8")),
+            Map.entry("/drone-three.js", asset("drone-three.js", "text/javascript; charset=utf-8")),
+            Map.entry("/w22ndc-xs-hull.glb", asset("w22ndc-xs-hull.glb", "model/gltf-binary")),
+            Map.entry("/w22ndc-battery.glb", asset("w22ndc-battery.glb", "model/gltf-binary")),
             Map.entry("/styles.css", asset("styles.css", "text/css; charset=utf-8")),
             Map.entry("/chassis-mark.png", asset("chassis-mark.png", "image/png")),
             Map.entry("/GolosText.ttf", asset("GolosText.ttf", "font/ttf")),
@@ -184,7 +189,8 @@ public class DemoClient {
         }
         var body = HttpRequest.BodyPublishers.noBody();
         if (operation == Operation.CREATE) {
-            var json = FFA.equals(route.mission()) ? "{\"mode\":\"ffa\"}" : PVP.equals(route.mission()) ? "{\"mode\":\"pvp\"}"
+            var json = FFA.equals(route.mission()) ? (route.debug() ? "{\"mode\":\"ffa\",\"debug\":true,\"publicRoom\":false}" : "{\"mode\":\"ffa\"}")
+                : PVP.equals(route.mission()) ? "{\"mode\":\"pvp\"}"
                 : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + route.mission() + "\"}}";
             body = HttpRequest.BodyPublishers.ofString(json);
             request.header("Content-Type", JSON);
@@ -243,18 +249,21 @@ public class DemoClient {
             }
         }
         String scenario = query.getOrDefault("mission", "");
+        boolean debug = FFA.equals(scenario) && "true".equals(query.get("debug"));
         String id = query.getOrDefault("id", "");
         URI origin = URI.create(query.getOrDefault("server", ""));
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
             case ROOMS -> query.size() == 2 && (PVP.equals(scenario) || FFA.equals(scenario));
             case JOIN_CODE -> query.size() == 2;
-            case CREATE -> query.size() == 2 && MISSIONS.contains(scenario);
+            case CREATE -> query.containsKey("mission") && query.containsKey("server") && MISSIONS.contains(scenario)
+                && (query.size() == 2 || query.size() == 3 && debug);
             case JOIN, RESIGN -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case START -> query.size() == 3 && FFA.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case HANDOFF, ADVANCE, STATE, SLOTS, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case AIM, PHOTO -> query.size() == 3 && CAMERA_MISSION.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
+            case AIM, PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
+                && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
         if (!validFields
             || origin.getHost() == null || origin.getPort() == 0 || origin.getPort() > 65535 || origin.getUserInfo() != null
@@ -284,7 +293,7 @@ public class DemoClient {
             case AIM -> "/camera/aim";
             case PHOTO -> "/camera/photo";
         };
-        return new Route(origin.resolve("/api/v2" + suffix), scenario, id);
+        return new Route(origin.resolve("/api/v2" + suffix), scenario, id, debug);
     }
 
     private static Asset asset(String name, String contentType) throws IOException {

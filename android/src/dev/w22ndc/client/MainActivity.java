@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
     private static final int BACKGROUND = 0xff11151d;
-    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src ws: wss:; frame-src 'none'; object-src 'none'; "
+    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
@@ -317,8 +317,9 @@ public final class MainActivity extends Activity {
                 case "styles.css" -> "text/css";
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
-                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js",
-                     "locator-view.js", "map-controls.js", "ffa-autoplay.js", "ffa-rules.js" -> "text/javascript";
+                case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
+                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
+                     "locator-view.js", "map-controls.js", "ffa-autoplay.js", "ffa-rules.js", "drone-models.js", "drone-three.js" -> "text/javascript";
                 default -> null;
             };
             if (type == null) {

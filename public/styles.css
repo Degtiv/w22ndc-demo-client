@@ -446,6 +446,21 @@ button:disabled { opacity: .52; cursor: default; }
 .map-command-bar p { margin: 0; }
 #map-command-status { font-weight: 630; }
 #map-hint { flex-basis: 100%; color: var(--muted); }
+#drone-model-panel {
+    margin: 0 14px 14px;
+}
+#drone-model-panel summary { cursor: pointer; }
+#drone-model-panel .button-group { margin: 10px 0; }
+#drone-model-panel canvas {
+    display: block;
+    width: min(100%, 480px);
+    height: auto;
+    border-radius: 12px;
+    background: #253147;
+    cursor: grab;
+    touch-action: none;
+}
+#drone-model-panel [role="status"]:empty { display: none; }
 #map-hint:empty { display: none; }
 .map-field {
     position: relative;
@@ -642,3 +657,8 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 #ffa-workshop h3 { margin-top: 0; }
 .ffa-link-option { display: flex; align-items: center; gap: 7px; padding-block: 4px; }
 .ffa-link-option input { width: 20px; min-height: 20px; margin: 0; }
+.debug-option:not([hidden]) { display:flex; align-items:center; gap:8px; font-size:.875rem; }
+.debug-option input { width:20px; height:20px; min-height:0; flex:none; margin:0; }
+#debug-camera { grid-column:1 / -1; }
+#debug-camera canvas { display:block; width:100%; max-width:1100px; margin-inline:auto; aspect-ratio:16 / 9; background:#132935; border-radius:12px; }
+#debug-camera canvas[hidden] { display:none; }

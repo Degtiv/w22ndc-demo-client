@@ -56,7 +56,7 @@ final class GameApi {
         boolean advance = "/advance".equals(operation) && "POST".equals(method);
         boolean cameraLesson = "camera-training".equals(mission);
         boolean photo = cameraLesson && "/camera-photo".equals(operation) && "POST".equals(method);
-        boolean aim = cameraLesson && "/camera-aim".equals(operation) && "POST".equals(method);
+        boolean aim = (cameraLesson || ffa) && "/camera-aim".equals(operation) && "POST".equals(method);
         boolean workshop = "/workshop-actions".equals(operation) && "POST".equals(method);
         var unitOrders = UNIT_ORDERS.matcher(operation);
         boolean orders = unitOrders.matches() && ("POST".equals(method) || "DELETE".equals(method));
@@ -85,7 +85,9 @@ final class GameApi {
                 return error(400, "INVALID_CONNECTION");
             }
             path = "/games";
-            data = (ffa ? "{\"mode\":\"ffa\"}" : pvp ? "{\"mode\":\"pvp\"}" : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
+            boolean debug = ffa && "{\"debug\":true}".equals(json);
+            data = (ffa ? (debug ? "{\"mode\":\"ffa\",\"debug\":true,\"publicRoom\":false}" : "{\"mode\":\"ffa\"}")
+                : pvp ? "{\"mode\":\"pvp\"}" : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
                 .getBytes(StandardCharsets.UTF_8);
         } else {
             if (id == null || token == null || !UUID.fromString(id).toString().equalsIgnoreCase(id)

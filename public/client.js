@@ -5,6 +5,8 @@ import { bindSteering, Speedlink } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
 import { projectLocatorView } from "./locator-view.js";
 import { DRAG_THRESHOLD, formation, hitMarker, rectangle, toWorld, unitsInRectangle } from "./map-controls.js";
+import { DroneModels } from "./drone-models.js";
+import { DebugCameraPanel } from "./debug-camera.js";
 
 const form = document.querySelector("#connection");
 const statusLabel = document.querySelector("#connection-status");
@@ -19,6 +21,7 @@ const pvpMode = document.querySelector("#pvp-mode");
 const disconnectButton = document.querySelector("#disconnect");
 const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
+const droneModels = new DroneModels(document.querySelector("#drone-model-panel"), drawMap);
 const mapEmpty = document.querySelector("#map-empty");
 const mapScale = document.querySelector("#map-scale");
 const mapFit = document.querySelector("#map-fit");
@@ -108,6 +111,7 @@ const startControl = document.querySelector("#speedlink-control");
 const startObserve = document.querySelector("#speedlink-observe");
 const closeLink = document.querySelector("#speedlink-close");
 const cameraPanel = new CameraPanel(gameRequest);
+const debugCamera = new DebugCameraPanel(gameRequest);
 const RECOVERY = "recovery";
 const PVP = "artifact-hunt", FFA = "ffa";
 const competitive = scenario => scenario === PVP || scenario === FFA;
@@ -124,7 +128,8 @@ const ffaWave = document.querySelector("#ffa-wave-module");
 const ffaRepair = document.querySelector("#ffa-repair");
 const ffaAutoplay = document.querySelector("#ffa-autoplay");
 const unitOptions = [...unit.options].map(option => [option.value,option.textContent]);
-const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",LARGE:"Тяжёлый танк"};
+const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",
+    LARGE:"Тяжёлый танк",DEBUG_SCOUT:"DEBUG_SCOUT"};
 const PUBLIC_SERVER = "https://w22ndc.sknt.ru";
 const campaignOptions = missionOptions.filter(option => !competitive(option.value));
 let lastCampaignMission = form.elements.mission.value;
@@ -359,12 +364,17 @@ function projectScene(state, scenario) {
         const carrier = state.artifact?.id.startsWith("artifact:unit:") ? state.artifact.id.slice("artifact:unit:".length) : null;
         const markers = [{ kind:"center", ...arena.base.position, depotRadius:arena.deliveryRadiusMeters }];
         for (const drone of arena.units) markers.push({ kind:drone.role === "SCOUT" || drone.role === "COLLECTOR" ? drone.role.toLowerCase() : "built",
-            ...drone.position, unitId:drone.id, artifact:drone.id === carrier || hasArtifact(drone) });
+            ...drone.position, unitId:drone.id, artifact:drone.id === carrier || hasArtifact(drone),
+            xsHull:drone.model?.xsHull ?? (drone.role === "SCOUT" || drone.role === "DEBUG_SCOUT"),
+            battery:drone.model?.battery, team:state.competitive.team, heading:drone.headingRadians });
         for (const enemy of state.opponents) {
             const contact=ffa && state.contacts.find(item=>item.id===enemy.id);
+            const scout = /^unit:(blue|red|green|amber)-scout$/i.exec(enemy.id);
             markers.push({ kind:contact?.recoverable?"recovered":"evader", ...enemy.position, width:enemy.widthMeters,
                 depth:enemy.depthMeters, radius:enemy.radiusMeters, targetUnitId:contact?.recoverable?null:ffa?enemy.id:enemy.id.slice(5),
-                artifact:!ffa && enemy.id.slice(5)===carrier });
+                artifact:!ffa && enemy.id.slice(5)===carrier, xsHull:contact?.model?.xsHull ?? (!!scout && !contact?.recoverable),
+                battery:contact?.model?.battery, team:contact ? contact.team : scout?.[1].toUpperCase(),
+                heading:contact?.headingRadians });
         }
         for (const pile of state.piles) {
             const revealed = state.artifact?.id === "artifact:pile:" + pile.id;
@@ -379,7 +389,7 @@ function projectScene(state, scenario) {
     if (scenario === RECOVERY) {
         const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position, "relay"],
             ["collector", state.collector?.position, "collector"], ["recovered", state.recovered?.position, "recovered"]]
-            .filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId }));
+            .filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId, xsHull:kind === "relay" }));
         for (const drop of state.droppedParts) markers.push({ kind: "pile", ...drop.position, radius: drop.radiusMeters });
         return { markers, walls: state.visibleWalls ?? [] };
     }
@@ -403,7 +413,7 @@ function projectScene(state, scenario) {
         ["built", assembly ? state.assembledDrone?.position : null, scenario === "training-range" ? "combat" : "assembled"],
         ["reported", (assembly ? !state.piles.some(pile => pile.id === state.reportedPileId) : !visible)
             ? reported : null]
-    ].filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId }));
+    ].filter(([, point]) => validPoint(point)).map(([kind, point, unitId]) => ({ kind, ...point, unitId, xsHull:kind === "scout" }));
     if (assembly) {
         for (const pile of state.piles) {
             markers.push({ kind: "pile", ...pile.position, radius: pile.radiusMeters, label: String(pile.id), pileId:pile.id });
@@ -530,19 +540,22 @@ function drawMap() {
             context.stroke();
             context.setLineDash([]);
         }
-        context.beginPath();
         const radius = marker.radius ? Math.max(2, marker.radius * scale) : marker.kind === "center" ? 7 : 6;
-        if (!marker.radius && marker.width && marker.depth) {
-            const w = marker.width * scale, h = marker.depth * scale;
-            context.rect(x - w / 2, y - h / 2, w, h);
-        } else context.arc(x, y, radius, 0, Math.PI * 2);
-        context.fillStyle = MARKER[marker.kind].color;
-        if (marker.kind === "reported" || marker.outline) {
-            context.strokeStyle = context.fillStyle;
-            context.lineWidth = 2;
-            context.stroke();
-        } else {
-            context.fill();
+        if (!marker.xsHull || !droneModels.drawHull(context, x, y, Math.max(radius,
+            (marker.width ?? 0) * scale / 2, (marker.depth ?? 0) * scale / 2), marker.team, marker.heading)) {
+            context.beginPath();
+            if (!marker.radius && marker.width && marker.depth) {
+                const w = marker.width * scale, h = marker.depth * scale;
+                context.rect(x - w / 2, y - h / 2, w, h);
+            } else context.arc(x, y, radius, 0, Math.PI * 2);
+            context.fillStyle = MARKER[marker.kind].color;
+            if (marker.kind === "reported" || marker.outline) {
+                context.strokeStyle = context.fillStyle;
+                context.lineWidth = 2;
+                context.stroke();
+            } else {
+                context.fill();
+            }
         }
         if (mapSelection.has(marker.unitId)) {
             const ring = Math.max(10, radius + 5, (marker.width ?? 0) * scale / 2 + 5, (marker.depth ?? 0) * scale / 2 + 5);
@@ -831,6 +844,7 @@ function renderState(state, scenario) {
 }
 
 function endPolling() {
+    debugCamera.sync(null,false);
     resetMapInput();
     if (session) {
         const current = session;
@@ -954,6 +968,7 @@ function updateLobbyMode() {
     if (!pvp) lastCampaignMission = selected;
     const mode = selected===FFA?"ffa":pvp?"pvp":"campaign";
     document.querySelector("#competitive-title").textContent=selected===FFA?"Полное уничтожение · до 4 игроков":"Поиск артефакта";
+    document.querySelector("#debug-match-option").hidden=selected!==FFA;
     if (form.elements.lobbyMode.value !== mode) form.elements.lobbyMode.value = mode;
     for (const option of form.elements.lobbyMode) option.disabled = !!creation;
     form.elements.mission.disabled = !!creation;
@@ -1361,6 +1376,7 @@ function failMessage(code, reason) {
 
 async function gameRequest(path, connection, method = "GET", order) {
     const query = { server: connection.server, mission: connection.scenario };
+    if (path === "/missions" && order?.debug) query.debug = "true";
     const headers = {};
     if (connection.id) {
         query.id = connection.id;
@@ -1509,6 +1525,11 @@ async function refreshLocatorView(current) {
     const generation = ++current.viewGeneration;
     const summary = await gameRequest("/state", current);
     const scenario = summary?.objectives?.[0]?.id;
+    if (current.debugRequested && summary?.debug!==true) {
+        const error = new Error("Для отладочной комнаты нужен сервер W22NDC 0.0.24 или новее.");
+        error.status = 400;
+        throw error;
+    }
     if ((summary?.mode !== "campaign" && summary?.mode !== "pvp" && summary?.mode !== FFA) || !Object.hasOwn(PHASE_NAME, summary.phase)
             || !missionOptions.some(opt => opt.value === scenario)) {
         const error = new Error("Для подключения нужен игровой сервер с API v2");
@@ -1547,6 +1568,8 @@ async function refreshLocatorView(current) {
     current.scenario = scenario;
     current.units = [...new Map(observations.flatMap(view => view.units.map(unit => [unit.id,{ ...unit, present:true }]))).values()];
     current.wire = { session:summary, observations };
+    debugCamera.sync(current,scenario===FFA && summary.debug===true &&
+        (summary.phase==="RUNNING" || summary.phase==="ELIMINATED"));
     form.elements.mission.value = scenario;
     const state = projectLocatorView(summary, observations, current.latest, current.report);
     for (const view of observations) {
@@ -1590,14 +1613,16 @@ async function createMission(auto) {
     updateControls();
     status(competitive(request.scenario) ? "Создаём комнату…" : "Создаём миссию…", "pending");
     try {
-        const mission = await gameRequest("/missions", request, "POST");
+        const debug = request.scenario===FFA && form.elements.debug.checked;
+        const mission = await gameRequest("/missions",request,"POST",debug ? {debug:true} : undefined);
         if (creation !== request) return;
         const id = mission?.gameId;
         if (typeof id !== "string" || typeof mission?.token !== "string") {
             throw new Error("Сервер не вернул данные новой миссии");
         }
         form.elements.mission.value = request.scenario;
-        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, roomCode:mission.roomCode, observationCode:mission.observationCode }, auto);
+        beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, roomCode:mission.roomCode,
+            observationCode:mission.observationCode, debugRequested:debug }, auto);
     } catch (error) {
         if (creation === request) {
             status(error.status === 404 ? "На этом сервере выбранная миссия недоступна" : error.message, "error");
@@ -2035,6 +2060,33 @@ function updateMapControls() {
         altitudeDown.disabled = flyer.height <= 0.05 || !!session.sending;
         altitudeUp.disabled = flyer.height >= flyer.limit - 0.05 || !!session.sending;
     }
+    updateDroneModels();
+}
+
+function updateDroneModels() {
+    const state = session?.latest;
+    if (!state) {
+        droneModels.update([]);
+        return;
+    }
+    const id = selectedUnitId(session);
+    const marker = scene.markers.find(item => id && item.unitId === id);
+    const modelKinds = new Set(marker?.xsHull ? ["hull"] : []);
+    if (marker?.battery ?? marker?.xsHull) modelKinds.add("battery");
+    const teams = {};
+    for (const kind of modelKinds) teams[kind] = marker.team;
+    const competitiveUnit = state?.arena?.units.find(item => item.id === id);
+    const campaignParts = id === "collector" ? [state?.heldPart ?? state?.collector?.heldPart,
+        ...(state?.cargo ?? state?.collector?.cargo?.parts ?? [])]
+        : ["assembled", "combat"].includes(id) ? state?.assembledDrone?.build?.parts
+        : id === "recovered" ? state?.recovered?.systems?.parts : state?.systems?.parts;
+    const parts = competitiveUnit ? [competitiveUnit.heldPart, ...competitiveUnit.cargo, ...(competitiveUnit.tow ?? [])]
+        : campaignParts ?? [];
+    for (const part of parts) {
+        if (part?.type === "HULL" && part.hullClass === "XS") modelKinds.add("hull");
+        if (part?.type === "POWER_CELL") modelKinds.add("battery");
+    }
+    droneModels.update([...modelKinds],teams);
 }
 
 function mapFeedback(message, tone = "") {

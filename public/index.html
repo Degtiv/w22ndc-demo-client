@@ -49,6 +49,9 @@
                 </select>
             </label>
             <div id="pvp-mode" class="mode-summary" hidden><span class="mode-mark" aria-hidden="true"></span><strong id="competitive-title">Поиск артефакта</strong></div>
+            <label id="debug-match-option" class="debug-option" hidden><input name="debug" type="checkbox">
+                Отладочная комната с 3D-камерой
+            </label>
             <div class="form-actions">
                 <button id="new-mission" type="button" class="primary launch-action">Новая миссия</button>
                 <button id="demo-mission" type="button" class="tonal">Автопрохождение</button>
@@ -136,6 +139,29 @@
     </section>
 
     <div class="dashboard" hidden>
+        <section id="debug-camera" class="card" aria-labelledby="debug-title" hidden>
+            <header class="section-header"><h2 id="debug-title">Камера DEBUG_SCOUT</h2></header>
+            <div class="controls-body">
+                <div class="command-row camera-actions">
+                    <button id="debug-video" class="primary" type="button">Начать трансляцию</button>
+                    <div class="button-group" role="group" aria-label="Направление камеры">
+                        <button type="button" class="tonal" data-debug-aim="-15 0" aria-label="Камера влево" disabled>←</button>
+                        <button type="button" class="tonal" data-debug-aim="15 0" aria-label="Камера вправо" disabled>→</button>
+                        <button type="button" class="tonal" data-debug-aim="0 15" aria-label="Камера вверх" disabled>↑</button>
+                        <button type="button" class="tonal" data-debug-aim="0 -15" aria-label="Камера вниз" disabled>↓</button>
+                    </div>
+                    <div class="button-group" role="group" aria-label="Полёт камеры">
+                        <button type="button" class="tonal" data-debug-fly="8 0" disabled>Вперёд</button>
+                        <button type="button" class="tonal" data-debug-fly="-8 0" disabled>Назад</button>
+                        <button type="button" class="tonal" data-debug-fly="0 3" disabled>Выше</button>
+                        <button type="button" class="tonal" data-debug-fly="0 -3" disabled>Ниже</button>
+                    </div>
+                </div>
+                <p class="notice" role="status"></p>
+                <canvas aria-label="Видеопоток с отладочной камеры" hidden></canvas>
+            </div>
+        </section>
+
         <section class="card map-card" aria-labelledby="map-title">
             <header class="section-header">
                 <h2 id="map-title">Карта наблюдений</h2>
@@ -167,6 +193,15 @@
             </div>
             <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
             <p id="mission-goal" class="notice"></p>
+            <details id="drone-model-panel" hidden>
+                <summary>3D-модели деталей</summary>
+                <div class="button-group" role="group" aria-label="Деталь дрона">
+                    <button class="tonal" type="button" data-drone-model="hull" aria-pressed="false">Корпус XS</button>
+                    <button class="tonal" type="button" data-drone-model="battery" aria-pressed="false">Аккумулятор</button>
+                </div>
+                <canvas width="480" height="288" tabindex="0" aria-label="3D-модель детали. Вращение перетаскиванием или стрелками влево и вправо"></canvas>
+                <p class="notice" role="status"></p>
+            </details>
         </section>
         <div class="workbench">
             <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>

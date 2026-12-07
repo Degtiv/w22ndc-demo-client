@@ -91,7 +91,7 @@ $zxing = Build-Dependency 'zxing-core-3.5.4.jar' `
 $assets = Join-Path $build 'assets'
 Copy-Item -LiteralPath (Join-Path $repo 'public') -Destination $assets -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE-zxing.txt') -Destination $assets
-Copy-Item -LiteralPath (Join-Path $repo 'docs/GolosText-OFL.txt'), (Join-Path $repo 'docs/IBMPlexMono-OFL.txt') -Destination $assets
+Copy-Item -LiteralPath (Join-Path $repo 'docs/GolosText-OFL.txt'), (Join-Path $repo 'docs/IBMPlexMono-OFL.txt'), (Join-Path $repo 'docs/three-license.txt') -Destination $assets
 $aapt = Join-Path $buildTools 'aapt2.exe'
 Invoke-BuildTool $aapt @('compile', '--dir', (Join-Path $PSScriptRoot 'res'), '-o', $resources)
 $linkArguments = @('-I', $platform, '--manifest', (Join-Path $PSScriptRoot 'AndroidManifest.xml'),
