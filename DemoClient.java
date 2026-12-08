@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.25-00";
+    public static final String VERSION = "0.0.28-00";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -39,7 +39,7 @@ public class DemoClient {
     private record Route(URI endpoint, String mission, String gameId, boolean debug) {}
 
     private enum Operation {
-        STATE("GET"), SLOTS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"),
+        STATE("GET"), SLOTS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
         ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
 
@@ -66,6 +66,7 @@ public class DemoClient {
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
             Map.entry("/debug-camera.js", asset("debug-camera.js", "text/javascript; charset=utf-8")),
+            Map.entry("/room-qr.js", asset("room-qr.js", "text/javascript; charset=utf-8")),
             Map.entry("/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-autoplay.js", asset("ffa-autoplay.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-rules.js", asset("ffa-rules.js", "text/javascript; charset=utf-8")),
@@ -74,6 +75,8 @@ public class DemoClient {
             Map.entry("/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8")),
             Map.entry("/locator-view.js", asset("locator-view.js", "text/javascript; charset=utf-8")),
             Map.entry("/map-controls.js", asset("map-controls.js", "text/javascript; charset=utf-8")),
+            Map.entry("/world-models.js", asset("world-models.js", "text/javascript; charset=utf-8")),
+            Map.entry("/ffa-terrain.js", asset("ffa-terrain.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-models.js", asset("drone-models.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-three.js", asset("drone-three.js", "text/javascript; charset=utf-8")),
             Map.entry("/w22ndc-xs-hull.glb", asset("w22ndc-xs-hull.glb", "model/gltf-binary")),
@@ -117,6 +120,8 @@ public class DemoClient {
             Operation operation = switch (path) {
                 case "/state" -> Operation.STATE;
                 case "/slots" -> Operation.SLOTS;
+                case "/room-team" -> Operation.TEAM;
+                case "/room-membership" -> Operation.LEAVE;
                 case "/locators" -> Operation.LOCATORS;
                 case "/missions" -> Operation.CREATE;
                 case "/join-room" -> Operation.JOIN;
@@ -143,6 +148,17 @@ public class DemoClient {
             if (!exchange.getRequestMethod().equals("GET")) {
                 exchange.getResponseHeaders().set("Allow", "GET");
                 error(exchange, 405, "METHOD_NOT_ALLOWED");
+                return;
+            }
+            if (path.matches("/models/(game|distant|world)/[a-z0-9-]+[.]glb")) {
+                Path file=Path.of("public",path.substring(1));
+                if (!Files.isRegularFile(file)) { error(exchange,404,"NOT_FOUND"); return; }
+                var headers=exchange.getResponseHeaders();
+                headers.set("Content-Type","model/gltf-binary");
+                headers.set("X-Content-Type-Options","nosniff");
+                headers.set("Cache-Control","no-cache");
+                exchange.sendResponseHeaders(200,Files.size(file));
+                try(var out=exchange.getResponseBody()){Files.copy(file,out);}
                 return;
             }
             Asset asset = assets.get(path);
@@ -194,7 +210,7 @@ public class DemoClient {
                 : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + route.mission() + "\"}}";
             body = HttpRequest.BodyPublishers.ofString(json);
             request.header("Content-Type", JSON);
-        } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.ADVANCE
+        } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.ADVANCE || operation == Operation.TEAM
                 || operation == Operation.AIM || operation == Operation.WORKSHOP
                 || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
@@ -258,9 +274,9 @@ public class DemoClient {
             case JOIN_CODE -> query.size() == 2;
             case CREATE -> query.containsKey("mission") && query.containsKey("server") && MISSIONS.contains(scenario)
                 && (query.size() == 2 || query.size() == 3 && debug);
-            case JOIN, RESIGN -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
+            case JOIN, RESIGN, TEAM -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case START -> query.size() == 3 && FFA.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case HANDOFF, ADVANCE, STATE, SLOTS, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP -> query.size() == 3 && MISSIONS.contains(scenario)
+            case HANDOFF, ADVANCE, STATE, SLOTS, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
@@ -284,6 +300,8 @@ public class DemoClient {
             case VERSION_INFO -> "/version";
             case STATE -> "/session";
             case SLOTS -> "/rooms/slots";
+            case TEAM -> "/rooms/team";
+            case LEAVE -> "/rooms/membership";
             case LOCATORS -> "/locators";
             case LOCATOR_VIEW -> "/locators/" + unitId;
             case RESULT -> "/orders/" + unitId;

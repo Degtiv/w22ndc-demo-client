@@ -1,3 +1,5 @@
+import { installedParts, pileKey } from "./world-models.js";
+import { terrain } from "./ffa-terrain.js";
 import { lightScene, makeDroneAsset, teamColor } from "./drone-models.js";
 
 const RENDER_RANGE = 140;
@@ -5,7 +7,7 @@ const CAMERA_PITCH_LIMIT = 85;
 const degrees = Math.PI / 180;
 const angle = value => ((value + 180) % 360 + 360) % 360 - 180;
 
-async function createScene(canvas) {
+export async function createScene(canvas) {
     const three = await import("./drone-three.js");
     const scene = new three.Scene();
     scene.background = new three.Color("#213d51");
@@ -39,38 +41,83 @@ async function createScene(canvas) {
         proxy.scale.set(shape.widthMeters,shape.heightMeters,shape.depthMeters);
         root.add(proxy);
         scene.add(root);
-        const node = { root, team };
+        const node = { root, team, proxy, signature:null, asset:null, failed:false, retryAt:0 };
         nodes.set(shape.id,node);
-        async function attach(kind,size,hull=null) {
-            const asset = await makeDroneAsset(three,kind,team,size);
-            if (nodes.get(shape.id)!==node) { asset.userData.dispose(); return null; }
-            if (kind==="hull") root.remove(proxy);
-            else asset.position.y = ((hull?.userData.height ?? shape.heightMeters) + asset.userData.height) / 2;
-            root.add(asset);
-            return asset;
-        }
-        const hull = model?.xsHull ? attach("hull",.7).catch(()=>null) : Promise.resolve(null);
-        if (model?.battery) void hull.then(asset => attach("battery",.29,asset)).catch(()=>{});
         return node;
     }
 
+    const hills=new three.Group();
+    scene.add(hills);
+    let hillLoad;
+    function loadHills() {
+        hillLoad ??= makeDroneAsset(three,"hill",null,"native","distant").then(hill=>{
+            for(const [x,y] of terrain.centers){
+                const copy=hill.clone(true);
+                copy.position.set(x,hill.userData.height/2,y);
+                hills.add(copy);
+            }
+        }).catch(()=>{hillLoad=null;});
+    }
+    function appearance(node,item,dist){
+        const {shape,model,team}=item;
+        const parts=installedParts(model,model?.xsHull?["hull-xs",...(model.battery?["cell"]:[])]:[]);
+        const kind=shape.kind==="DRONE"?parts.length?parts:null:shape.kind==="CENTER"?"center":
+            shape.kind==="PILE"?pileKey(shape.id):shape.kind==="WALL"?"wall":null;
+        if(!kind){node.failed=true;return;}
+        const pixels=canvas.height*camera.zoom*Math.max(shape.widthMeters,shape.depthMeters,shape.heightMeters)/Math.max(1,dist);
+        const tier=pixels>(node.tier==="game"?72:96)?"game":"distant";
+        const assetKey=shape.kind==="PILE" && tier==="distant"?kind+"-far":kind;
+        const signature=JSON.stringify([assetKey,team,Array.isArray(kind)?tier:"world"]);
+        if(node.signature===signature && (!node.failed || performance.now()<node.retryAt))return;
+        node.signature=signature;node.tier=tier;node.failed=false;
+        const loading=makeDroneAsset(three,assetKey,team,"native",tier);
+        const withFallback=Array.isArray(assetKey)
+            ? loading.catch(()=>makeDroneAsset(three,assetKey,team,"native",tier==="game"?"distant":"game"))
+            : loading;
+        void withFallback.then(asset=>{
+            if(nodes.get(shape.id)!==node || node.signature!==signature)return;
+            if(node.asset)node.root.remove(node.asset);
+            node.asset=asset;node.root.remove(node.proxy);node.root.add(asset);
+            fit(node,shape);
+        }).catch(error=>{
+            if(nodes.get(shape.id)!==node || node.signature!==signature)return;
+            node.failed=true;
+            node.retryAt=performance.now()+10000;
+            console.warn("DEBUG_SCOUT: model load failed",shape.id,assetKey,error);
+        });
+    }
+    function fit(node,shape){
+        node.proxy.scale.set(shape.widthMeters,shape.heightMeters,shape.depthMeters);
+        node.proxy.position.y=0;
+        const asset=node.asset;
+        if(!asset)return;
+        if(shape.kind!=="DRONE"){
+            const d=asset.userData.dimensions;
+            asset.scale.set(shape.widthMeters/d.x,shape.heightMeters/d.y,shape.depthMeters/d.z);
+        }
+        asset.position.y=(asset.userData.height*asset.scale.y-shape.heightMeters)/2;
+    }
+
     return {
-        draw(frame) {
+        draw(frame, zoom=1) {
             const width = Math.min(960,Math.max(300,Math.round(canvas.clientWidth)));
             const height = Math.round(width * 9 / 16);
             if (canvas.width!==width || canvas.height!==height) renderer.setSize(width,height,false);
             const { position, altitudeMeters, yawDegrees, pitchDegrees } = frame.camera;
+            if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
             const yaw = yawDegrees * degrees, pitch = pitchDegrees * degrees;
             const up = Math.max(.18,altitudeMeters + .15);
             camera.position.set(position.x,up,position.y);
             camera.lookAt(position.x + Math.cos(yaw) * Math.cos(pitch), up + Math.sin(pitch),
                 position.y + Math.sin(yaw) * Math.cos(pitch));
+            hills.visible=frame.objects.some(item=>Array.isArray(item.model?.parts)) || hillLoad!=null;
+            if(hills.visible)loadHills();
             const groundSize = RENDER_RANGE * 2;
             floor.scale.set(Math.min(frame.mapWidth,groundSize),.2,Math.min(frame.mapHeight,groundSize));
-            floor.position.set(Math.max(floor.scale.x/2,Math.min(frame.mapWidth-floor.scale.x/2,position.x)), -.12,
+            floor.position.set(Math.max(floor.scale.x/2,Math.min(frame.mapWidth-floor.scale.x/2,position.x)), -.10,
                 Math.max(floor.scale.z/2,Math.min(frame.mapHeight-floor.scale.z/2,position.y)));
             grid.scale.set(groundSize,1,groundSize);
-            grid.position.set(Math.floor(position.x / 6) * 6,.02,Math.floor(position.y / 6) * 6);
+            grid.position.set(Math.floor(position.x / 6) * 6,.006,Math.floor(position.y / 6) * 6);
             const seen = new Set();
             for (const item of frame.objects) {
                 const { shape, team, headingRadians } = item;
@@ -78,13 +125,24 @@ async function createScene(canvas) {
                 let node = nodes.get(shape.id);
                 if (node && node.team!==team) { remove(shape.id,node); node=null; }
                 node ??= add(item);
-                node.root.position.set(shape.position.x,shape.altitudeMeters + shape.heightMeters / 2,shape.position.y);
-                if (shape.kind==="DRONE") node.root.rotation.y = -headingRadians + Math.PI/2;
-                const proxy = node.root.children.find(child => child.isMesh);
-                if (proxy) proxy.scale.set(shape.widthMeters,shape.heightMeters,shape.depthMeters);
+                appearance(node,item,Math.hypot(shape.position.x-position.x,shape.position.y-position.y,shape.altitudeMeters-up));
+                node.root.position.set(shape.position.x,shape.altitudeMeters+shape.heightMeters/2,shape.position.y);
+                const q=item.orientation;
+                if(q) node.root.quaternion.set(q.x,q.y,q.z,q.w);
+                else if (shape.kind==="DRONE") node.root.rotation.set(0,-headingRadians,0);
+                fit(node,shape);
             }
             for (const [id,node] of nodes) if (!seen.has(id)) remove(id,node);
             renderer.render(scene,camera);
+            return renderer.info.render;
+        },
+        modelStatus() {
+            let loading=0, failed=0;
+            for(const node of nodes.values()){
+                if(node.failed)failed++;
+                else if(!node.asset)loading++;
+            }
+            return {loading,failed};
         },
         clear() {
             for (const [id,node] of nodes) remove(id,node);
@@ -101,6 +159,12 @@ export class DebugCameraPanel {
         this.toggle = this.panel.querySelector("#debug-video");
         this.status = this.panel.querySelector("[role=status]");
         this.controls = this.panel.querySelectorAll("[data-debug-aim],[data-debug-fly]");
+        this.focus = this.panel.querySelector("#debug-focus");
+        this.zoom = this.panel.querySelector("#debug-zoom");
+        this.focus.addEventListener("change", () => void this.aimAtUnit());
+        this.zoom.addEventListener("change", () => {
+            if(this.frame && this.scene)this.scene.draw(this.frame,Number(this.zoom.value));
+        });
         this.toggle.addEventListener("click", () => this.socket ? this.stop() : void this.start());
         for (const button of this.controls) button.addEventListener("click", () => void this.command(button));
     }
@@ -115,6 +179,8 @@ export class DebugCameraPanel {
     updateButtons() {
         this.toggle.textContent = this.socket ? "Остановить трансляцию" : "Начать трансляцию";
         for (const button of this.controls) button.disabled = !this.frame || this.connection?.observe || this.sending;
+        this.focus.disabled=!this.frame || this.connection?.observe || this.sending || this.focus.options.length<2;
+        this.zoom.disabled=!this.frame;
     }
 
     stop(message = "") {
@@ -122,6 +188,9 @@ export class DebugCameraPanel {
         this.socket = null;
         socket?.close();
         this.frame = null;
+        this.focus.replaceChildren(new Option("Навести на дрона…",""));
+        this.focusSignature=null;
+        this.zoom.value="1";
         this.canvas.hidden = true;
         delete this.canvas.dataset.tick;
         this.scene?.clear();
@@ -152,14 +221,50 @@ export class DebugCameraPanel {
                 this.scene = scene;
                 this.frame = frame;
                 this.canvas.hidden = false;
-                this.scene.draw(frame);
+                this.scene.draw(frame,Number(this.zoom.value));
+                const own=frame.objects.filter(item=>item.shape.kind==="DRONE" && item.team===frame.team);
+                const signature=JSON.stringify(own.map(item=>item.shape.id));
+                if(signature!==this.focusSignature){
+                    this.focusSignature=signature;
+                    this.focus.replaceChildren(new Option("Навести на дрона…",""),...own.map(({shape,model})=>{
+                        const parts=installedParts(model);
+                        const name=parts.includes("manipulator")?"Сборщик":parts.includes("locator")?"Локатор":"Дрон";
+                        return new Option(name+" · "+shape.id.replace(/^unit:/,""),shape.id);
+                    }));
+                }
                 this.canvas.dataset.tick = frame.tick;
-                this.status.textContent = "Высота " + frame.camera.altitudeMeters.toFixed(1) + " м";
+                const {loading,failed}=scene.modelStatus();
+                this.status.textContent = "Высота " + frame.camera.altitudeMeters.toFixed(1) + " м"
+                    + (failed ? " · Не удалось загрузить моделей: "+failed+". Проверьте комплект файлов клиента." : "")
+                    + (loading ? " · Загружаем модели ("+loading+")" : "");
                 this.updateButtons();
             } catch {
                 if (this.socket===socket) this.stop("Не удалось открыть 3D-трансляцию. Проверьте поддержку WebGL 2.");
             }
         };
+    }
+
+    async aimAtUnit(){
+        const {frame,connection}=this;
+        const target=frame?.objects.find(item=>item.shape.id===this.focus.value && item.team===frame.team && item.shape.kind==="DRONE");
+        this.focus.value="";
+        if(!target || !connection || connection.observe || this.sending)return;
+        const {shape}=target, {camera}=frame;
+        const dx=shape.position.x-camera.position.x, dy=shape.position.y-camera.position.y;
+        const dz=shape.altitudeMeters+shape.heightMeters/2-(camera.altitudeMeters+.15);
+        this.sending=true;
+        this.updateButtons();
+        try {
+            await this.request("/camera-aim", connection, "POST", {
+                yawDegrees:angle(Math.atan2(dy,dx)/degrees),
+                pitchDegrees:Math.max(-CAMERA_PITCH_LIMIT,Math.min(CAMERA_PITCH_LIMIT,Math.atan2(dz,Math.hypot(dx,dy))/degrees))
+            });
+        } catch(error) {
+            if(this.connection===connection)this.status.textContent=error.message;
+        } finally {
+            this.sending=false;
+            this.updateButtons();
+        }
     }
 
     async command(button) {

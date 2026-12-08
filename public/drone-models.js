@@ -1,8 +1,4 @@
-const ASSETS = {
-    hull: "/w22ndc-xs-hull.glb",
-    battery: "/w22ndc-battery.glb"
-};
-
+import { makeAsset, partNames } from "./world-models.js";
 const TEAM_LIGHT = {
     BLUE: "#75bdff",
     RED: "#ff7f69",
@@ -10,46 +6,22 @@ const TEAM_LIGHT = {
     AMBER: "#ffc46b"
 };
 
+const TEAM_PANEL = {
+    BLUE: "#308eff",
+    RED: "#ff263b",
+    GREEN: "#27ec72",
+    AMBER: "#ffba26"
+};
+
 export function teamColor(team) {
     return TEAM_LIGHT[team] ?? "#75dacd";
 }
 
-const assets = new Map();
-
-export async function makeDroneAsset(three, kind, team, size) {
-    if (!assets.has(kind)) {
-        assets.set(kind, new three.GLTFLoader().loadAsync(ASSETS[kind]).then(({ scene }) => {
-            const bounds = new three.Box3().setFromObject(scene);
-            scene.position.sub(bounds.getCenter(new three.Vector3()));
-            return { scene, dimensions: bounds.getSize(new three.Vector3()) };
-        }));
-    }
-    const { scene, dimensions } = await assets.get(kind);
-    const root = new three.Group();
-    const model = scene.clone(true);
-    const color = new three.Color(teamColor(team));
-    const materials = new Map();
-    function tint(material) {
-        if (material?.name !== "TEAM_LIGHT") return material;
-        if (!materials.has(material)) {
-            const emissive = material.clone();
-            emissive.color.copy(color);
-            emissive.emissive.copy(color);
-            emissive.emissiveIntensity = .72;
-            materials.set(material, emissive);
-        }
-        return materials.get(material);
-    }
-    model.traverse(object => {
-        if (object.isMesh) object.material = Array.isArray(object.material)
-            ? object.material.map(tint) : tint(object.material);
-    });
-    root.add(model);
-    root.scale.setScalar(size == null ? 1 / dimensions.length() : size / Math.max(dimensions.x,dimensions.z));
-    root.userData.height = dimensions.y*root.scale.y;
-    root.userData.dispose = () => materials.forEach(material => material.dispose());
-    return root;
+export function teamPanelColor(team) {
+    return TEAM_PANEL[team] ?? "#75dacd";
 }
+
+export { makeAsset as makeDroneAsset } from "./world-models.js";
 
 export function lightScene(three, scene) {
     const key = new three.DirectionalLight(0xfff6eb, 2.25);
@@ -66,9 +38,12 @@ async function makeRenderer() {
     lightScene(three, scene);
     const camera = new three.OrthographicCamera(-1, 1, 1, -1, .01, 20);
     const variants = new Map();
-    return async (kind, team, canvas, azimuth, elevation, extent, isCurrent = () => true) => {
-        const key = kind + ":" + teamColor(team);
-        if (!variants.has(key)) variants.set(key,makeDroneAsset(three,kind,team));
+    return async (kind, team, canvas, azimuth, elevation, extent, isCurrent = () => true, tier="game") => {
+        const key = JSON.stringify([kind,team,tier]);
+        if (!variants.has(key)) {
+            if (variants.size >= 96) variants.delete(variants.keys().next().value);
+            variants.set(key,makeAsset(three,kind,team,null,tier).catch(e=>{variants.delete(key);throw e;}));
+        }
         const root = await variants.get(key);
         if (!isCurrent()) return;
         const { width, height } = canvas;
@@ -98,7 +73,7 @@ export class DroneModels {
         this.panel = panel;
         this.canvas = panel.querySelector("canvas");
         this.status = panel.querySelector("[role=status]");
-        this.buttons = [...panel.querySelectorAll("[data-drone-model]")];
+        this.buttons = [];
         this.icons = new Map();
         this.drawMap = drawMap;
         this.asset = null;
@@ -106,10 +81,6 @@ export class DroneModels {
         this.elevation = .78;
         this.renderId = 0;
         panel.addEventListener("toggle", () => this.updateViewer());
-        for (const button of this.buttons) button.addEventListener("click", () => {
-            this.asset = button.dataset.droneModel;
-            this.updateViewer();
-        });
         this.canvas.addEventListener("keydown", event => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
@@ -135,14 +106,23 @@ export class DroneModels {
         return this.graphics;
     }
 
-    update(kinds, teams = {}) {
-        const signature = kinds.map(kind => kind + ":" + (teams[kind] ?? "")).join(",");
+    update(kinds, teams = {}, assembly = []) {
+        this.assembly=assembly;
+        const signature = kinds.map(kind => kind + ":" + (teams[kind] ?? "")).join(",") + ":" + assembly.join(",");
         if (signature === this.signature) return;
         this.signature = signature;
         this.teams = teams;
         this.panel.hidden = !kinds.length;
         if (!kinds.includes(this.asset)) this.asset = kinds[0] ?? null;
-        for (const button of this.buttons) button.hidden = !kinds.includes(button.dataset.droneModel);
+        const container=this.panel.querySelector(".button-group");
+        container.replaceChildren();
+        this.buttons=kinds.map(kind=>{
+            const button=document.createElement("button");
+            button.type="button";button.className="tonal";button.dataset.droneModel=kind;
+            button.textContent=kind==="assembly"?"Сборка":partNames[kind]??kind;
+            button.addEventListener("click",()=>{this.asset=kind;this.updateViewer()});
+            container.append(button);return button;
+        });
         this.updateViewer();
     }
 
@@ -153,10 +133,11 @@ export class DroneModels {
         for (const button of this.buttons) {
             button.setAttribute("aria-pressed", String(button.dataset.droneModel === asset));
         }
+        this.status.textContent = "Загружаем 3D-модель…";
         try {
             const render = await this.renderer();
             if (request !== this.renderId) return;
-            await render(asset, this.teams[asset], this.canvas, this.azimuth, this.elevation, .45, () => request === this.renderId);
+            await render(asset==="assembly"?this.assembly:asset, this.teams[asset], this.canvas, this.azimuth, this.elevation, .45, () => request === this.renderId);
             if (request !== this.renderId) return;
             this.canvas.dataset.asset = asset;
             this.status.textContent = "";
@@ -168,24 +149,30 @@ export class DroneModels {
         }
     }
 
-    drawHull(context, x, y, radius, team, heading) {
-        const color = teamColor(team);
-        if (!this.icons.has(color)) {
-            this.icons.set(color, null);
+    drawModel(context, x, y, size, team, heading, kind) {
+        const tier = size >= 100 ? "game" : "distant";
+        const key = JSON.stringify([kind,team,tier]);
+        const previous = this.icons.get(key);
+        if (previous === undefined || typeof previous === "number" && performance.now() >= previous) {
+            if (this.icons.size >= 128 && !this.icons.has(key)) this.icons.delete(this.icons.keys().next().value);
+            this.icons.set(key, null);
             const canvas = document.createElement("canvas");
-            canvas.width = canvas.height = 96;
-            void this.renderer().then(render => render("hull", team, canvas, 0, Math.PI / 2 - .025, .49))
+            canvas.width = canvas.height = tier === "game" ? 192 : 112;
+            void this.renderer().then(render => render(kind, team, canvas, 0, 1.06, .52, () => this.icons.has(key), tier))
                 .then(() => {
-                    this.icons.set(color, canvas);
-                    this.drawMap();
-                }).catch(() => {});
+                    if (this.icons.has(key)) {
+                        this.icons.set(key, canvas);
+                        this.drawMap();
+                    }
+                }).catch(() => { if (this.icons.has(key)) this.icons.set(key, performance.now() + 5000); });
         }
-        const icon = this.icons.get(color);
-        if (!icon) return false;
-        const size = radius * 2.8;
+        const primary = this.icons.get(key);
+        const fallback = tier === "game" && this.icons.get(JSON.stringify([kind,team,"distant"]));
+        const icon = primary instanceof HTMLCanvasElement ? primary : fallback;
+        if (!(icon instanceof HTMLCanvasElement)) return false;
         context.save();
         context.translate(x, y);
-        if (Number.isFinite(heading)) context.rotate(heading - Math.PI / 2);
+        if (Number.isFinite(heading)) context.rotate(heading);
         context.drawImage(icon, -size / 2, -size / 2, size, size);
         context.restore();
         return true;

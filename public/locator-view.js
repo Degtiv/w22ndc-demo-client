@@ -40,7 +40,9 @@ export function projectLocatorView(summary, observations, previous, report) {
     const pile = objects.find(item => item.kind === "PILE");
     const target = objects.find(item => item.kind === "TARGET");
     const orders = { active: facts?.orders.active, pendingCount: facts?.orders.pending ?? 0, lastOutcome: facts?.orders.last };
-    const core = { ...orders, tick: Math.max(previous?.tick ?? 0, ...observations.map(view => view.tick)),
+    const equipment = Object.fromEntries([...Object.entries(aircraft),...Object.entries(ground)].map(([id,unit]) =>
+        [id,unit.systems?.parts ?? unit.build?.parts ?? []]));
+    const core = { ...orders, equipment, tick: Math.max(previous?.tick ?? 0, ...observations.map(view => view.tick)),
         phase: summary.phase, objects, centerOnline: summary.phase !== "FAILED", center: facts?.center ?? previous?.center,
         maxAltitudeMeters: facts?.maxAltitudeMeters, visibleWalls, stage: facts?.stage };
 

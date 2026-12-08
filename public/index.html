@@ -15,7 +15,7 @@
         <div class="project"><img src="/chassis-mark.png" width="36" height="36" alt="">W22NDC</div>
         <div class="page-actions">
             <div id="connection-status" class="status" role="status">Ожидание подключения</div>
-            <button type="button" id="disconnect" class="text-button" hidden>В лобби</button>
+            <button type="button" id="disconnect" class="text-button" hidden>Покинуть комнату</button>
             <a href="#mcp-connection" id="mcp-open" class="text-action tonal" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
             <button type="button" id="theme-toggle" class="icon-button" aria-label="Светлая тема" title="Светлая тема"><span aria-hidden="true">☼</span></button>
         </div>
@@ -122,6 +122,22 @@
         <div id="room-options" class="command-row"></div>
     </section>
 
+    <section id="room-tools" class="card" aria-label="Управление комнатой" hidden>
+        <div class="controls-body">
+            <div class="command-row">
+                <button id="copy-room-code" type="button">Скопировать код комнаты</button>
+                <button id="show-room-qr" type="button" aria-expanded="false">Сгенерировать QR-код</button>
+                <button id="change-room-team" type="button" aria-expanded="false" hidden>Сменить команду</button>
+                <select id="room-team" aria-label="Свободные команды" hidden></select>
+            </div>
+            <div id="room-qr" class="room-qr" hidden><canvas aria-label="QR-код комнаты"></canvas><p class="notice"></p></div>
+            <figure id="room-preview" class="room-preview" hidden>
+                <figcaption>Превью карты</figcaption><canvas aria-label="Расположение баз и препятствий"></canvas>
+            </figure>
+            <p id="room-action-status" class="notice" role="status" hidden></p>
+        </div>
+    </section>
+
     <section id="ffa-lobby" class="card" hidden>
         <header class="section-header"><h2>Полное уничтожение</h2><button id="ffa-start" type="button" class="primary" hidden>Начать матч</button></header>
         <div class="controls-body">
@@ -148,6 +164,8 @@
             <div class="controls-body">
                 <div class="command-row camera-actions">
                     <button id="debug-video" class="primary" type="button">Начать трансляцию</button>
+                    <select id="debug-focus" aria-label="Навести камеру на свой дрон" disabled><option value="">Навести на дрона…</option></select>
+                    <select id="debug-zoom" aria-label="Увеличение камеры" disabled><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
                     <div class="button-group" role="group" aria-label="Направление камеры">
                         <button type="button" class="tonal" data-debug-aim="-15 0" aria-label="Камера влево" disabled>←</button>
                         <button type="button" class="tonal" data-debug-aim="15 0" aria-label="Камера вправо" disabled>→</button>
@@ -169,8 +187,15 @@
         <section class="card map-card" aria-labelledby="map-title">
             <header class="section-header">
                 <h2 id="map-title">Карта наблюдений</h2>
-                <div class="map-actions"><span id="map-scale">Координаты в метрах</span>
-                    <button id="map-fit" class="text-button" type="button" hidden>Вписать</button></div>
+                <div id="map-actions" class="map-actions" hidden>
+                    <span id="map-scale"></span>
+                    <div class="button-group" role="group" aria-label="Масштаб карты">
+                        <button id="map-zoom-out" class="tonal" type="button" aria-label="Отдалить">−</button>
+                        <button id="map-zoom-in" class="tonal" type="button" aria-label="Приблизить">+</button>
+                    </div>
+                    <button id="map-fit" class="text-button" type="button">Вписать</button>
+                    <button id="map-inspect-model" class="text-button" type="button" aria-controls="drone-model-panel" hidden>Осмотреть 3D</button>
+                </div>
             </header>
             <div class="pvp-hud" id="pvp-hud" aria-label="Данные матча" hidden>
                 <span id="pvp-side"></span><span id="pvp-clock"></span><span id="pvp-ammo"></span>
@@ -198,10 +223,8 @@
             <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
             <p id="mission-goal" class="notice"></p>
             <details id="drone-model-panel" hidden>
-                <summary>3D-модели деталей</summary>
+                <summary>3D-сборка и детали</summary>
                 <div class="button-group" role="group" aria-label="Деталь дрона">
-                    <button class="tonal" type="button" data-drone-model="hull" aria-pressed="false">Корпус XS</button>
-                    <button class="tonal" type="button" data-drone-model="battery" aria-pressed="false">Аккумулятор</button>
                 </div>
                 <canvas width="480" height="288" tabindex="0" aria-label="3D-модель детали. Вращение перетаскиванием или стрелками влево и вправо"></canvas>
                 <p class="notice" role="status"></p>
@@ -254,6 +277,10 @@
                         <p id="ffa-build-status" class="notice"></p>
                         <label>Чертёж<select id="ffa-blueprint"></select></label>
                         <label class="ffa-link-option"><input id="ffa-wave-module" type="checkbox">Установить WaveSpeedlink</label>
+                        <fieldset id="ffa-custom" hidden>
+                            <legend>Детали со склада</legend>
+                            <div id="ffa-custom-parts"></div>
+                        </fieldset>
                         <div class="command-row"><button id="ffa-build" type="button" class="tonal">Собрать</button></div>
                     </section>
                     <details id="assembly-parts" hidden>

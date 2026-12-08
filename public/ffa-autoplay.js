@@ -9,7 +9,7 @@ const stageCaches = {
     LARGE:['heavy-hull','heavy-drive','heavy-systems','heavy-gun','bridge-crane']
 };
 const empty = record => Object.values(record).every(value => value<=0);
-const unitSizes = {COLLECTOR:.7,MEDIUM:2.4,LARGE:4.2};
+const unitSizes = {COLLECTOR:Math.hypot(4,2)/2,MEDIUM:2.4,LARGE:4.2};
 const tiers = ['SMALL','MEDIUM','LARGE'];
 
 function crosses(a,b,r) {

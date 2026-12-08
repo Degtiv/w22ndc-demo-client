@@ -96,6 +96,12 @@ final class GameApi {
             }
             if ("/handoff".equals(operation) && "POST".equals(method)) {
                 path = "/rooms/handoff";
+            } else if ("/room-membership".equals(operation) && "DELETE".equals(method)) {
+                path = "/rooms/membership";
+            } else if (pvp && "/room-team".equals(operation) && "POST".equals(method)) {
+                path = "/rooms/team";
+                if (json == null || json.length() > 64) return error(400, "INVALID_TEAM");
+                data = json.getBytes(StandardCharsets.UTF_8);
             } else if (ffa && "/start-match".equals(operation) && "POST".equals(method)) {
                 path = "/rooms/start";
             } else if (pvp && "/resign".equals(operation) && "DELETE".equals(method)) {
@@ -139,6 +145,7 @@ final class GameApi {
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", photo ? "image/jpeg, application/json" : "application/json");
+            connection.setRequestProperty("User-Agent", "W22NDC-Android");
             if (!versionRequest && !rooms && !join && !joinCode && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
                 connection.setRequestProperty("X-Game-Id", id);

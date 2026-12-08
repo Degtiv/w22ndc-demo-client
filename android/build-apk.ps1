@@ -99,14 +99,14 @@ Copy-Item -LiteralPath (Join-Path $repo 'docs/GolosText-OFL.txt'), (Join-Path $r
 $aapt = Join-Path $buildTools 'aapt2.exe'
 Invoke-BuildTool $aapt @('compile', '--dir', (Join-Path $PSScriptRoot 'res'), '-o', $resources)
 $linkArguments = @('-I', $platform, '--manifest', (Join-Path $PSScriptRoot 'AndroidManifest.xml'),
-    '-A', $assets, '--min-sdk-version', $minSdk, '--target-sdk-version', $targetSdk,
+    '--min-sdk-version', $minSdk, '--target-sdk-version', $targetSdk,
     '--version-code', $versionCode, '--version-name', $version, $resources)
 Invoke-BuildTool $aapt (@('link', '-o', $unsigned) + $linkArguments)
 Invoke-BuildTool (Join-Path $jdkBin 'javac.exe') (@('--release', '17', '-encoding', 'UTF-8', '-classpath',
     ($platform + [IO.Path]::PathSeparator + $zxing), '-d', $compiledClasses) + $sources)
 Invoke-BuildTool (Join-Path $jdkBin 'jar.exe') @('--create', '--file', $jar, '-C', $compiledClasses, '.')
 Invoke-BuildTool (Join-Path $buildTools 'd8.bat') @('--lib', $platform, '--min-api', $minSdk, '--output', $build, $jar, $zxing)
-Invoke-BuildTool (Join-Path $jdkBin 'jar.exe') @('--update', '--file', $unsigned, '-C', $build, 'classes.dex')
+Invoke-BuildTool (Join-Path $jdkBin 'jar.exe') @('--update', '--file', $unsigned, '-C', $build, 'classes.dex', '-C', $build, 'assets')
 Invoke-BuildTool (Join-Path $buildTools 'zipalign.exe') @('-f', '4', $unsigned, $aligned)
 
 if (!(Test-Path -LiteralPath $key)) {
@@ -135,6 +135,7 @@ try {
         Invoke-BuildTool $aapt (@('link', '--proto-format', '-o', $proto) + $linkArguments)
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($proto, $base)
+        Copy-Item -LiteralPath $assets -Destination (Join-Path $base 'assets') -Recurse
         New-Item -ItemType Directory -Path (Join-Path $base 'manifest'), (Join-Path $base 'dex') | Out-Null
         Move-Item -LiteralPath (Join-Path $base 'AndroidManifest.xml') -Destination (Join-Path $base 'manifest')
         Copy-Item -LiteralPath (Join-Path $build 'classes.dex') -Destination (Join-Path $base 'dex')

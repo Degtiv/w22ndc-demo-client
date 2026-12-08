@@ -29,8 +29,8 @@
     --tonal: #334365;
     --on-tonal: #e2eaff;
     --launch: #232c41;
-    --selected: #cbd6ff;
-    --on-selected: #1b2d62;
+    --group-line: rgba(237, 241, 250, .1);
+    --control-hover: #ff6571;
     --live: #9ee4ce;
     --live-container: #1b3a36;
     --error: #ffb4a9;
@@ -73,8 +73,8 @@
     --tonal: #e0e8fb;
     --on-tonal: #23375d;
     --launch: #e8eefc;
-    --selected: #ccd9fc;
-    --on-selected: #182b62;
+    --group-line: rgba(23, 31, 49, .1);
+    --control-hover: #e12d43;
     --live: #13564a;
     --live-container: #d5f3e8;
     --error: #9c2921;
@@ -216,16 +216,21 @@ a { color: var(--accent); text-underline-offset: .22em; }
 }
 .settings-body label { flex: 1 1 205px; max-width: 520px; }
 
+:is(.segments, .button-group) {
+    padding: 3px;
+    border: 1px solid var(--group-line);
+    border-radius: 16px;
+    transition: border-color var(--effects);
+}
 .segments {
     display: flex;
     gap: 3px;
     min-width: 0;
     width: min(100%, 22rem);
     margin: 0;
-    padding: 0;
-    border: 0;
 }
-.segments label { position: relative; flex: 1 1 0; min-width: 0; }
+.segments label { position: relative; flex: 1 1 0; min-width: 0; transition: flex-grow var(--spring-layout); }
+.segments label:has(input:checked) { flex-grow: 1.35; }
 .segments input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .segments span {
     display: flex;
@@ -234,14 +239,14 @@ a { color: var(--accent); text-underline-offset: .22em; }
     min-height: var(--small-control);
     padding: 5px 10px;
     border-radius: 20px 8px 8px 20px;
-    background: var(--tonal);
-    color: var(--on-tonal);
+    border: 1px solid transparent;
+    color: var(--muted);
     font-size: .88rem;
     font-weight: 680;
-    transition: border-radius var(--spring-fast), background-color var(--effects), color var(--effects);
+    transition: border-radius var(--spring-layout), border-color var(--spring-layout), color var(--effects);
 }
 .segments label:last-of-type span { border-radius: 8px 20px 20px 8px; }
-.segments input:checked + span { border-radius: 24px; background: var(--selected); color: var(--on-selected); }
+.segments input:checked + span { border-color: var(--line); border-radius: 24px; color: var(--ink); }
 .segments i {
     flex: none;
     width: 0;
@@ -351,15 +356,23 @@ button:disabled { opacity: .52; cursor: default; }
 #command-row { align-items: end; }
 #pvp-target-label { flex: 1 1 155px; }
 .button-group { display: inline-flex; gap: 2px; min-width: 0; }
-.button-group button { border-radius: 8px; }
+.button-group button {
+    --button-fill: transparent;
+    --button-line: transparent;
+    border-radius: 8px;
+    transition: padding-inline-start var(--spring-layout), padding-inline-end var(--spring-layout),
+        border-radius var(--spring-layout), border-color var(--spring-layout), color var(--effects),
+        transform var(--spring-fast);
+}
 .button-group button:first-child { border-start-start-radius: 20px; border-end-start-radius: 20px; }
 .button-group button:last-child, .button-group button:not(:has(~ button:not([hidden]))) {
     border-start-end-radius: 20px;
     border-end-end-radius: 20px;
 }
 .button-group button[aria-pressed="true"] {
-    --button-fill: var(--selected);
-    --button-color: var(--on-selected);
+    --button-line: var(--line);
+    --button-color: var(--ink);
+    padding-inline: 17px;
     border-radius: 22px;
 }
 .button-group button:active:enabled { border-radius: 11px; }
@@ -368,6 +381,12 @@ button:disabled { opacity: .52; cursor: default; }
         background: color-mix(in srgb, var(--button-color) 10%, var(--button-fill));
     }
     input:hover, select:hover { border-color: var(--accent); }
+    :is(.segments, .button-group):hover,
+    .segments input:hover:enabled + span,
+    .button-group button:hover:enabled {
+        border-color: var(--control-hover);
+        background: transparent;
+    }
 }
 
 .card {
@@ -558,10 +577,11 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 .result-card #result-summary { margin: 0; font-size: clamp(1rem, 2vw, 1.35rem); }
 .result-card .campaign-stats { padding: 0; }
 
-#stock-choices, #spare-choices { display: grid; gap: 7px; margin: 6px 0; }
-#stock-choices label, #spare-choices label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#stock-choices, #spare-choices, #ffa-custom-parts { display: grid; gap: 7px; margin: 6px 0; }
+#ffa-custom-parts { max-height: 15rem; overflow: auto; }
+#stock-choices label, #spare-choices label, #ffa-custom-parts label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #stock-choices select, #spare-choices select { flex: 1 1 160px; width: auto; margin: 0; }
-#stock-choices input[type="checkbox"], #spare-choices input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; margin: 0; }
+#stock-choices input[type="checkbox"], #spare-choices input[type="checkbox"], #ffa-custom-parts input { width: 20px; height: 20px; min-height: 0; margin: 0; }
 .speedlink-controls { display: grid; gap: 12px; }
 .direction-pad { display: flex; flex-wrap: wrap; gap: 7px; }
 .direction-pad button, .camera-actions button[data-aim] { min-width: var(--small-control); }
@@ -638,3 +658,7 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 #debug-camera { grid-column:1 / -1; }
 #debug-camera canvas { display:block; width:100%; max-width:1100px; margin-inline:auto; aspect-ratio:16 / 9; background:#132935; border-radius:12px; }
 #debug-camera canvas[hidden] { display:none; }
+.room-preview { margin: 0; width: min(100%, 480px); }
+.room-preview figcaption { margin-bottom: .45rem; font-weight: 600; }
+.room-preview canvas { display: block; width: 100%; height: auto; border-radius: .75rem; }
+.room-qr canvas { display: block; max-width: 100%; height: auto; }

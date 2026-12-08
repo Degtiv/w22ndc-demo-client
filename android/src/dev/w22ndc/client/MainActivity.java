@@ -319,8 +319,8 @@ public final class MainActivity extends Activity {
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
                 case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
-                     "locator-view.js", "map-controls.js", "ffa-autoplay.js", "ffa-rules.js", "drone-models.js", "drone-three.js" -> "text/javascript";
-                default -> null;
+                     "locator-view.js", "map-controls.js", "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
+                default -> file.matches("models/(game|distant|world)/[a-z0-9-]+[.]glb") ? "model/gltf-binary" : null;
             };
             if (type == null) {
                 return missing();
