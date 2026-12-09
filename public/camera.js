@@ -9,6 +9,8 @@ export class CameraPanel {
         this.feedback = document.querySelector("#camera-feedback");
         this.photo = document.querySelector("#camera-photo");
         this.video = document.querySelector("#camera-video");
+        this.watchPhoto=document.querySelector("#watch-photo");
+        this.watchPhoto.addEventListener("click",()=>void this.run(()=>this.capture(true)));
         this.captureButton = document.querySelector("#take-photo");
         this.broadcastButton = document.querySelector("#toggle-camera-video");
         this.aimButtons = [...this.root.querySelectorAll("[data-aim]")];
@@ -37,6 +39,8 @@ export class CameraPanel {
         this.state = state;
         if (this.lastAim && Number.isSafeInteger(state?.tick) && state.tick > this.lastAim.tick + 1) this.lastAim = null;
         if (!state?.relay || state.speedlinkLinked === false || state.phase !== "RUNNING") this.stop();
+        if (connection?.observe && state?.camera?.streaming && state.phase==="RUNNING" && !this.socket) this.start();
+        if (connection?.observe && !state?.camera?.streaming) this.stop();
         this.render();
     }
 
@@ -44,6 +48,7 @@ export class CameraPanel {
         const camera = this.state?.camera;
         this.root.hidden = this.connection?.scenario !== CAMERA_MISSION || !camera;
         if (this.root.hidden) return;
+        this.watchPhoto.hidden=!this.connection.observe;
         const angles = this.lastAim ?? camera;
         this.angles.textContent = this.state.relay
             ? "Курс " + Math.round(angles.yawDegrees) + "° · наклон " + Math.round(angles.pitchDegrees) + "°" : "";
@@ -90,13 +95,14 @@ export class CameraPanel {
         }
     }
 
-    async capture() {
+    async capture(readOnly=false) {
         const current = this.connection;
         this.photoBusy = true;
         this.render();
         try {
-            const result = await this.request("/camera-photo", current, "POST");
+            const result = await this.request("/camera-photo", current, readOnly?"GET":"POST");
             if (this.connection !== current) return;
+            if (!result) { this.feedback.textContent="Эта сторона ещё не делала снимок."; return; }
             const bytes = Uint8Array.from(atob(result.jpeg), letter => letter.charCodeAt(0));
             this.setImage(this.photo, new Blob([bytes], { type: "image/jpeg" }));
             document.querySelector("#photo-caption").textContent = result.tick ? "Снимок · тик " + result.tick : "Снимок";

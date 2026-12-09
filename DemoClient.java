@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.28-00";
+    public static final String VERSION = "0.0.30-00";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -32,16 +32,16 @@ public class DemoClient {
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
         "part-condition", CAMERA_MISSION, "recovery", PVP, FFA);
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
-    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan|locator-view)/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan|locator-view|drone-info)/([a-z][a-z0-9-]{0,63})");
     private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
 
     private record Asset(String contentType, byte[] data) {}
     private record Route(URI endpoint, String mission, String gameId, boolean debug) {}
 
     private enum Operation {
-        STATE("GET"), SLOTS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
-        ORDERS("POST, DELETE"), SCAN("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
-        VERSION_INFO("GET"), AIM("POST"), PHOTO("POST");
+        STATE("GET"), SLOTS("GET"), ALL_SENSORS("GET"), RADIO_SENSORS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
+        ORDERS("POST, DELETE"), SCAN("POST"), INSPECT("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
+        VERSION_INFO("GET"), AIM("POST"), PHOTO("POST"), LAST_PHOTO("GET");
 
         private final String methods;
 
@@ -66,7 +66,8 @@ public class DemoClient {
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
             Map.entry("/debug-camera.js", asset("debug-camera.js", "text/javascript; charset=utf-8")),
-            Map.entry("/room-qr.js", asset("room-qr.js", "text/javascript; charset=utf-8")),
+            Map.entry("/room-qr-decoder.js", asset("room-qr-decoder.js","text/javascript; charset=utf-8")),
+        Map.entry("/room-qr.js", asset("room-qr.js", "text/javascript; charset=utf-8")),
             Map.entry("/autoplay.js", asset("autoplay.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-autoplay.js", asset("ffa-autoplay.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-rules.js", asset("ffa-rules.js", "text/javascript; charset=utf-8")),
@@ -75,6 +76,11 @@ public class DemoClient {
             Map.entry("/speedlink-codec.js", asset("speedlink-codec.js", "text/javascript; charset=utf-8")),
             Map.entry("/locator-view.js", asset("locator-view.js", "text/javascript; charset=utf-8")),
             Map.entry("/map-controls.js", asset("map-controls.js", "text/javascript; charset=utf-8")),
+            Map.entry("/map-actions.js", asset("map-actions.js", "text/javascript; charset=utf-8")),
+            Map.entry("/selection-hud.js", asset("selection-hud.js", "text/javascript; charset=utf-8")),
+            Map.entry("/tactical-map.js", asset("tactical-map.js", "text/javascript; charset=utf-8")),
+            Map.entry("/tactical-symbols.js", asset("tactical-symbols.js", "text/javascript; charset=utf-8")),
+            Map.entry("/tactical-scene.js", asset("tactical-scene.js", "text/javascript; charset=utf-8")),
             Map.entry("/world-models.js", asset("world-models.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-terrain.js", asset("ffa-terrain.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-models.js", asset("drone-models.js", "text/javascript; charset=utf-8")),
@@ -119,6 +125,8 @@ public class DemoClient {
             boolean resultAddress = resultPath.matches();
             Operation operation = switch (path) {
                 case "/state" -> Operation.STATE;
+                case "/observations" -> Operation.ALL_SENSORS;
+                case "/radio-observations" -> Operation.RADIO_SENSORS;
                 case "/slots" -> Operation.SLOTS;
                 case "/room-team" -> Operation.TEAM;
                 case "/room-membership" -> Operation.LEAVE;
@@ -134,10 +142,11 @@ public class DemoClient {
                 case "/workshop-actions" -> Operation.WORKSHOP;
                 case "/server-version" -> Operation.VERSION_INFO;
                 case "/camera-aim" -> Operation.AIM;
-                case "/camera-photo" -> Operation.PHOTO;
+                case "/camera-photo" -> "GET".equals(exchange.getRequestMethod())?Operation.LAST_PHOTO:Operation.PHOTO;
                 default -> unitAddress ? switch (unitPath.group(1)) {
                     case "orders" -> Operation.ORDERS;
                     case "locator-scan" -> Operation.SCAN;
+                    case "drone-info" -> Operation.INSPECT;
                     default -> Operation.LOCATOR_VIEW;
                 } : resultAddress ? Operation.RESULT : null;
             };
@@ -199,7 +208,7 @@ public class DemoClient {
         }
         var request = HttpRequest.newBuilder(route.endpoint())
             .timeout(Duration.ofSeconds(5))
-            .header("Accept", operation == Operation.PHOTO ? "image/jpeg, application/json" : "application/json");
+            .header("Accept", (operation == Operation.PHOTO || operation == Operation.LAST_PHOTO) ? "image/jpeg, application/json" : "application/json");
         if (usesToken) {
             request.header("Authorization", authorization).header("X-Game-Id", route.gameId());
         }
@@ -208,10 +217,13 @@ public class DemoClient {
             var json = FFA.equals(route.mission()) ? (route.debug() ? "{\"mode\":\"ffa\",\"debug\":true,\"publicRoom\":false}" : "{\"mode\":\"ffa\"}")
                 : PVP.equals(route.mission()) ? "{\"mode\":\"pvp\"}"
                 : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + route.mission() + "\"}}";
-            body = HttpRequest.BodyPublishers.ofString(json);
+            byte[] settings=exchange.getRequestBody().readNBytes(MAX_ORDER_BYTES+1);
+            if (settings.length>MAX_ORDER_BYTES) { error(exchange,413,"REQUEST_TOO_LARGE"); return; }
+            body = settings.length==0 || new String(settings,StandardCharsets.UTF_8).equals("{\"debug\":true}")
+                ? HttpRequest.BodyPublishers.ofString(json) : HttpRequest.BodyPublishers.ofByteArray(settings);
             request.header("Content-Type", JSON);
         } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.ADVANCE || operation == Operation.TEAM
-                || operation == Operation.AIM || operation == Operation.WORKSHOP
+                || operation == Operation.AIM || operation == Operation.WORKSHOP || operation == Operation.INSPECT
                 || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
@@ -244,7 +256,7 @@ public class DemoClient {
         String contentType = response.headers().firstValue("Content-Type").orElse("");
         if (code == 204) {
             send(exchange, code, JSON, response.body());
-        } else if (operation == Operation.PHOTO && code == 200 && contentType.startsWith("image/jpeg")) {
+        } else if ((operation == Operation.PHOTO || operation == Operation.LAST_PHOTO) && code == 200 && contentType.startsWith("image/jpeg")) {
             String tick = response.headers().firstValue("X-Game-Tick").filter(value -> value.matches("[0-9]{1,19}")).orElse("");
             String jpeg = java.util.Base64.getEncoder().encodeToString(response.body());
             send(exchange, code, JSON, ("{\"jpeg\":\"" + jpeg + "\",\"tick\":\"" + tick + "\"}").getBytes(StandardCharsets.UTF_8));
@@ -276,9 +288,9 @@ public class DemoClient {
                 && (query.size() == 2 || query.size() == 3 && debug);
             case JOIN, RESIGN, TEAM -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case START -> query.size() == 3 && FFA.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case HANDOFF, ADVANCE, STATE, SLOTS, LOCATORS, LOCATOR_VIEW, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
+            case HANDOFF, ADVANCE, STATE, SLOTS, ALL_SENSORS, RADIO_SENSORS, LOCATORS, LOCATOR_VIEW, INSPECT, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case AIM, PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
+            case AIM, PHOTO, LAST_PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
         };
         if (!validFields
@@ -300,16 +312,19 @@ public class DemoClient {
             case VERSION_INFO -> "/version";
             case STATE -> "/session";
             case SLOTS -> "/rooms/slots";
+            case ALL_SENSORS -> "/locators/observations";
+            case RADIO_SENSORS -> "/locators/observations?channel=RADIO";
             case TEAM -> "/rooms/team";
             case LEAVE -> "/rooms/membership";
             case LOCATORS -> "/locators";
             case LOCATOR_VIEW -> "/locators/" + unitId;
+            case INSPECT -> "/locators/" + unitId + "/drones/query";
             case RESULT -> "/orders/" + unitId;
             case ORDERS -> "/units/" + unitId + "/orders";
             case SCAN -> "/locators/" + unitId + "/report";
             case WORKSHOP -> "/workshop/actions";
             case AIM -> "/camera/aim";
-            case PHOTO -> "/camera/photo";
+            case PHOTO, LAST_PHOTO -> "/camera/photo";
         };
         return new Route(origin.resolve("/api/v2" + suffix), scenario, id, debug);
     }

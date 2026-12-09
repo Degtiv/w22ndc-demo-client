@@ -19,6 +19,7 @@ final class GameApi {
     private static final Pattern UNIT_ORDERS = Pattern.compile("/orders/([a-z][a-z0-9-]{0,63})");
     private static final Pattern LOCATOR_SCAN = Pattern.compile("/locator-scan/([a-z][a-z0-9-]{0,63})");
     private static final Pattern LOCATOR_VIEW = Pattern.compile("/locator-view/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern DRONE_INFO = Pattern.compile("/drone-info/([a-z][a-z0-9-]{0,63})");
     private static final Pattern ORDER_RESULT = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
 
     static final class Reply {
@@ -55,7 +56,7 @@ final class GameApi {
         boolean joinCode = "/join-code".equals(operation) && "POST".equals(method);
         boolean advance = "/advance".equals(operation) && "POST".equals(method);
         boolean cameraLesson = "camera-training".equals(mission);
-        boolean photo = cameraLesson && "/camera-photo".equals(operation) && "POST".equals(method);
+        boolean photo = cameraLesson && "/camera-photo".equals(operation) && ("POST".equals(method) || "GET".equals(method));
         boolean aim = (cameraLesson || ffa) && "/camera-aim".equals(operation) && "POST".equals(method);
         boolean workshop = "/workshop-actions".equals(operation) && "POST".equals(method);
         var unitOrders = UNIT_ORDERS.matcher(operation);
@@ -63,6 +64,7 @@ final class GameApi {
         var locator = LOCATOR_SCAN.matcher(operation);
         boolean scan = locator.matches() && "POST".equals(method);
         var view = LOCATOR_VIEW.matcher(operation);
+        var inspection = DRONE_INFO.matcher(operation);
         var result = ORDER_RESULT.matcher(operation);
         if (versionRequest) {
             path = "/version";
@@ -89,6 +91,10 @@ final class GameApi {
             data = (ffa ? (debug ? "{\"mode\":\"ffa\",\"debug\":true,\"publicRoom\":false}" : "{\"mode\":\"ffa\"}")
                 : pvp ? "{\"mode\":\"pvp\"}" : "{\"mode\":\"campaign\",\"campaign\":{\"mission\":\"" + mission + "\"}}")
                 .getBytes(StandardCharsets.UTF_8);
+            if (json!=null && !json.isEmpty() && !"{\"debug\":true}".equals(json)) {
+                if (json.length()>MAX_ORDER_BYTES) return error(413,"REQUEST_TOO_LARGE");
+                data=json.getBytes(StandardCharsets.UTF_8);
+            }
         } else {
             if (id == null || token == null || !UUID.fromString(id).toString().equalsIgnoreCase(id)
                     || !TOKEN.matcher(token).matches()) {
@@ -110,8 +116,8 @@ final class GameApi {
                 path = "/camera/photo";
             } else if (scan) {
                 path = "/locators/" + locator.group(1) + "/report";
-            } else if (aim || workshop || orders || advance) {
-                path = advance ? "/campaign/advance" : aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
+            } else if (aim || workshop || orders || advance || "POST".equals(method) && inspection.matches()) {
+                path = inspection.matches() ? "/locators/"+inspection.group(1)+"/drones/query" : advance ? "/campaign/advance" : aim ? "/camera/aim" : workshop ? "/workshop/actions" : "/units/" + unitOrders.group(1) + "/orders";
                 if ("POST".equals(method)) {
                     if (json == null || json.length() > MAX_ORDER_BYTES) {
                         return error(400, "INVALID_ORDER");
@@ -125,6 +131,8 @@ final class GameApi {
                 return error(400, "INVALID_CONNECTION");
             } else if ("/state".equals(operation)) {
                 path = "/session";
+            } else if ("GET".equals(method) && ("/observations".equals(operation) || "/radio-observations".equals(operation))) {
+                path="/locators/observations"+("/radio-observations".equals(operation)?"?channel=RADIO":"");
             } else if ("/slots".equals(operation)) {
                 path = "/rooms/slots";
             } else if ("/locators".equals(operation)) {

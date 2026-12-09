@@ -69,13 +69,11 @@ async function makeRenderer() {
 }
 
 export class DroneModels {
-    constructor(panel, drawMap) {
+    constructor(panel) {
         this.panel = panel;
         this.canvas = panel.querySelector("canvas");
         this.status = panel.querySelector("[role=status]");
         this.buttons = [];
-        this.icons = new Map();
-        this.drawMap = drawMap;
         this.asset = null;
         this.azimuth = .73;
         this.elevation = .78;
@@ -147,34 +145,5 @@ export class DroneModels {
             this.canvas.getContext("2d").clearRect(0, 0, this.canvas.width, this.canvas.height);
             this.status.textContent = "Не удалось показать 3D-модель.";
         }
-    }
-
-    drawModel(context, x, y, size, team, heading, kind) {
-        const tier = size >= 100 ? "game" : "distant";
-        const key = JSON.stringify([kind,team,tier]);
-        const previous = this.icons.get(key);
-        if (previous === undefined || typeof previous === "number" && performance.now() >= previous) {
-            if (this.icons.size >= 128 && !this.icons.has(key)) this.icons.delete(this.icons.keys().next().value);
-            this.icons.set(key, null);
-            const canvas = document.createElement("canvas");
-            canvas.width = canvas.height = tier === "game" ? 192 : 112;
-            void this.renderer().then(render => render(kind, team, canvas, 0, 1.06, .52, () => this.icons.has(key), tier))
-                .then(() => {
-                    if (this.icons.has(key)) {
-                        this.icons.set(key, canvas);
-                        this.drawMap();
-                    }
-                }).catch(() => { if (this.icons.has(key)) this.icons.set(key, performance.now() + 5000); });
-        }
-        const primary = this.icons.get(key);
-        const fallback = tier === "game" && this.icons.get(JSON.stringify([kind,team,"distant"]));
-        const icon = primary instanceof HTMLCanvasElement ? primary : fallback;
-        if (!(icon instanceof HTMLCanvasElement)) return false;
-        context.save();
-        context.translate(x, y);
-        if (Number.isFinite(heading)) context.rotate(heading);
-        context.drawImage(icon, -size / 2, -size / 2, size, size);
-        context.restore();
-        return true;
     }
 }

@@ -16,7 +16,8 @@ export const ffaRules = {
         "hull-s": 1,
         "motor-light": 1,
         "left-light": 1,
-        "right-light": 1
+        "right-light": 1,
+        "manipulator": 2
       }
     },
     {
@@ -167,7 +168,8 @@ export const ffaRules = {
         "traction-cell": 1,
         "cpu": 1,
         "radio": 1,
-        "locator": 1
+        "locator": 1,
+        "manipulator": 2
       }
     },
     {

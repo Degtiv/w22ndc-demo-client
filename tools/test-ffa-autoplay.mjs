@@ -9,10 +9,10 @@ const heading=-Math.PI*.75;
 const at=({x,y},angle,r)=>({x:x+Math.cos(angle)*r,y:y+Math.sin(angle)*r});
 const house=at({x:size/2,y:size/2},heading,ffaRules.arena.spawnRadius);
 const blueprints={
-    COLLECTOR:{'hull-s':1,'motor-light':1,'left-light':1,'right-light':1,cell:1,cpu:1,radio:1},
+    COLLECTOR:{'hull-s':1,'motor-light':1,'left-light':1,'right-light':1,cell:1,cpu:1,radio:1,manipulator:2},
     SCOUT:{'hull-xs':1,jet:1,cell:1,cpu:1,radio:1,locator:1},
     MEDIUM:{'hull-m':1,'motor-heavy':2,'left-medium':1,'right-medium':1,'traction-cell':1,
-        cpu:1,radio:1,locator:1,'gun-medium':1,'ammo-medium':1},
+        cpu:1,radio:1,locator:1,'gun-medium':1,'ammo-medium':1,manipulator:2},
     LARGE:{'hull-l':1,'motor-heavy':8,'left-large':2,'right-large':2,'traction-cell':2,
         cpu:1,radio:1,locator:1,'gun-heavy':1,'ammo-heavy':1}
 };

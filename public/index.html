@@ -27,6 +27,9 @@
     </section>
 
     <form id="connection" method="post" autocomplete="off">
+        <label class="pilot-identity field-label">Позывной игрока
+            <input name="playerName" maxlength="32" placeholder="Назначить автоматически" autocomplete="nickname">
+        </label>
         <section class="lobby-launch" aria-labelledby="launch-title">
             <h2 id="launch-title">Новая игра</h2>
             <fieldset id="lobby-modes" class="segments">
@@ -64,11 +67,12 @@
         </section>
         <section class="lobby-join" aria-labelledby="join-title">
             <h2 id="join-title">Вход в комнату</h2>
-            <p class="notice">Введите ключ игрока или наблюдателя.</p>
+            <p class="notice">Ключ определяет сторону и права подключения.</p>
             <label class="field-label">Ключ комнаты
                 <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
             </label>
-            <button id="join-room" type="button" class="tonal">Войти по ключу</button>
+            <div class="command-row"><button id="join-room" type="button" class="tonal">Войти по ключу</button>
+                <button id="lobby-scan" type="button">Считать QR-код</button><input id="qr-file" type="file" accept="image/*" hidden></div>
         </section>
         <details class="lobby-settings" id="lobby-settings">
             <summary>Сервер и доступ с другого устройства</summary>
@@ -122,28 +126,35 @@
         <div id="room-options" class="command-row"></div>
     </section>
 
-    <section id="room-tools" class="card" aria-label="Управление комнатой" hidden>
+    <section id="room-tools" class="card room-staging" aria-labelledby="room-heading" hidden>
+        <header class="section-header"><div><h2 id="room-heading">Игровая комната</h2><p id="room-mode" class="notice"></p></div>
+            <button type="button" id="reveal-key" aria-controls="invite-picker" aria-expanded="false">Показать ключ подключения</button>
+        </header>
         <div class="controls-body">
+            <section id="invite-picker" class="invite-picker" hidden>
+                <label class="field-label">Кого подключить<select id="invite-kind">
+                    <option value="controlCode">Управляющий моей стороной</option>
+                    <option value="observationCode">Наблюдатель моей стороны</option>
+                    <option value="roomCode">Соперник на свободное место</option>
+                </select></label>
+                <div><p id="invite-help" class="notice"></p><output id="invite-key" class="invite-key"></output></div>
+                <div class="command-row"><button id="copy-room-code" type="button">Скопировать код</button>
+                    <button id="show-room-qr" type="button" aria-expanded="false">Показать QR-код</button></div>
+                <div id="room-qr" class="room-qr" hidden><canvas aria-label="QR-код выбранного приглашения"></canvas><p class="notice"></p></div>
+            </section>
+            <details id="crew-panel"><summary>Участники <span id="crew-count"></span></summary>
+                <div class="crew-layout">
+                    <table class="crew-table"><thead><tr><th>Сторона</th><th>Игроки</th></tr></thead><tbody id="crew-rows"></tbody></table>
+                    <figure id="room-preview" class="room-preview" hidden><figcaption>Превью карты</figcaption><canvas aria-label="Расположение баз и препятствий"></canvas></figure>
+                </div>
+            </details>
             <div class="command-row">
-                <button id="copy-room-code" type="button">Скопировать код комнаты</button>
-                <button id="show-room-qr" type="button" aria-expanded="false">Сгенерировать QR-код</button>
                 <button id="change-room-team" type="button" aria-expanded="false" hidden>Сменить команду</button>
                 <select id="room-team" aria-label="Свободные команды" hidden></select>
+                <div id="ffa-lobby" class="command-row" hidden><button id="ffa-start" type="button" class="primary" hidden>Начать матч</button>
+                    <p id="ffa-lobby-status" class="notice" role="status"></p></div>
             </div>
-            <div id="room-qr" class="room-qr" hidden><canvas aria-label="QR-код комнаты"></canvas><p class="notice"></p></div>
-            <figure id="room-preview" class="room-preview" hidden>
-                <figcaption>Превью карты</figcaption><canvas aria-label="Расположение баз и препятствий"></canvas>
-            </figure>
             <p id="room-action-status" class="notice" role="status" hidden></p>
-        </div>
-    </section>
-
-    <section id="ffa-lobby" class="card" hidden>
-        <header class="section-header"><h2>Полное уничтожение</h2><button id="ffa-start" type="button" class="primary" hidden>Начать матч</button></header>
-        <div class="controls-body">
-            <p id="ffa-lobby-status" class="notice" role="status"></p>
-            <ul id="ffa-slots" class="room-slots" aria-label="Места игроков"></ul>
-            <p id="ffa-room-key" class="notice"></p>
         </div>
     </section>
 
@@ -195,18 +206,42 @@
                     </div>
                     <button id="map-fit" class="text-button" type="button">Вписать</button>
                     <button id="map-inspect-model" class="text-button" type="button" aria-controls="drone-model-panel" hidden>Осмотреть 3D</button>
+                    <button id="ffa-autoplay" class="tonal" type="button" hidden>Автопрохождение FFA</button>
+                    <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
                 </div>
             </header>
             <div class="pvp-hud" id="pvp-hud" aria-label="Данные матча" hidden>
                 <span id="pvp-side"></span><span id="pvp-clock"></span><span id="pvp-ammo"></span>
                 <button id="pvp-cargo" class="primary" type="button" hidden></button>
             </div>
-            <div id="map-command-bar" class="map-command-bar" hidden>
-                <p id="map-command-status" role="status">Выберите юниты.</p>
+            <div class="map-field">
+                <canvas id="map" tabindex="0" aria-label="Тактическая карта" aria-describedby="map-hint"></canvas>
+                <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
+                <section id="map-object-actions" class="map-object-actions" aria-label="Действия с объектом" hidden></section>
+            </div>
+            <section id="map-command-bar" class="map-command-bar" aria-label="Тактическое управление" hidden>
+                <div class="selection-readout">
+                    <div class="selection-heading"><h3 id="selection-title">Выберите объект</h3><span id="selection-side"></span></div>
+                    <div id="selection-icons" class="selection-icons" role="group" aria-label="Выбранные юниты"></div>
+                    <dl id="selection-facts"></dl>
+                    <div id="selection-equipment" class="equipment-strip" role="group" aria-label="Установленные детали"></div>
+                    <p id="part-description" class="notice"></p>
+                </div>
+                <div class="command-console">
+                <div id="tactical-actions" class="command-row">
+                    <button id="map-center" type="button" title="Центрировать на выборе (Пробел)">В центр</button>
+                    <button id="map-attack" type="button" aria-pressed="false">Атака <kbd>A</kbd></button>
+                    <button id="map-scan" type="button">Сканировать <kbd>R</kbd></button>
+                    <button id="map-stop" type="button" title="Отменить приказы выбранных дронов">Отмена приказов <kbd>X</kbd></button>
+                    <button id="map-workshop" type="button">Открыть мастерскую</button>
+                    <button id="map-link" type="button" hidden>WaveSpeedlink</button>
+                    <button id="map-optics" type="button" hidden>Управление камерой</button>
+                </div>
+                <div id="map-cargo-actions" class="command-row"></div>
                 <div class="command-row">
                     <div class="button-group" role="group" aria-label="Команда по карте">
-                        <button type="button" id="map-touch-order" class="tonal" aria-pressed="false">Указать цель</button>
-                        <button type="button" id="map-turn" class="tonal" aria-pressed="false" hidden>Развернуть</button>
+                        <button type="button" id="map-touch-order" class="tonal" aria-pressed="false">Движение <kbd>M</kbd></button>
+                        <button type="button" id="map-turn" class="tonal" aria-pressed="false" hidden>Развернуть <kbd>T</kbd></button>
                     </div>
                     <div class="altitude-control" id="altitude-controls" hidden>
                         <button type="button" id="altitude-down" aria-label="Снизиться на 2 метра">−</button>
@@ -214,13 +249,19 @@
                         <button type="button" id="altitude-up" aria-label="Подняться на 2 метра">+</button>
                     </div>
                 </div>
-                <p id="map-hint"></p>
-            </div>
-            <div class="map-field">
-                <canvas id="map" tabindex="0" aria-label="Карта объектов из телеметрии игрока" aria-describedby="map-hint"></canvas>
-                <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
-            </div>
-            <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
+                </div>
+                <div class="roster-line"><span>Отряд</span><div id="map-units" class="command-row map-units" role="group" aria-label="Свои юниты"></div>
+                    <button id="map-multi" class="text-button" type="button" aria-pressed="false">Мультивыбор</button></div>
+                <p id="map-command-status" role="status"></p>
+            </section>
+            <details class="map-key">
+                <summary>Управление и обозначения</summary>
+                <p id="map-hint" class="notice"></p>
+                <p class="notice">Shift меняет состав выбора. Ctrl + 1–9 запоминает группу, цифра выбирает её, двойное нажатие центрирует карту. Ctrl + A выбирает всех своих дронов. Пробел центрирует выбор, Esc отменяет указание цели или снимает выделение.</p>
+                <p class="notice">Контуры даны в игровых метрах. Размер значков условный.</p>
+                <p class="notice">Тёмная область находится вне обзора локаторов. Туда можно отправить дрон на разведку.</p>
+                <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
+            </details>
             <p id="mission-goal" class="notice"></p>
             <details id="drone-model-panel" hidden>
                 <summary>3D-сборка и детали</summary>
@@ -231,12 +272,10 @@
             </details>
         </section>
         <div class="workbench">
-            <section id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
-                <header class="section-header">
+            <details id="play-controls" class="card controls-card" aria-labelledby="controls-title" hidden>
+                <summary class="section-header">
                     <h2 id="controls-title">Управление миссией</h2>
-                    <button id="ffa-autoplay" class="tonal" type="button" hidden>Автопрохождение FFA</button>
-                    <button id="stop-demo" type="button" hidden>Остановить автопрохождение</button>
-                </header>
+                </summary>
                 <div class="controls-body">
                     <div id="move-order" class="move-form">
                         <label id="unit-label">Юнит
@@ -314,7 +353,7 @@
                     </details>
                     <p id="order-feedback" role="status" class="notice"></p>
                 </div>
-            </section>
+            </details>
 
             <section id="camera-panel" class="card" aria-labelledby="camera-title" hidden>
                 <header class="section-header"><h2 id="camera-title">Камеры Связного</h2><span id="camera-angles"></span></header>
@@ -333,6 +372,7 @@
                     <p id="camera-feedback" class="notice" role="status"></p>
                     <div class="camera-images">
                         <figure hidden><img id="camera-video" alt="Видеотрансляция с камеры Связного"><figcaption>Трансляция</figcaption></figure>
+                        <button id="watch-photo" type="button" hidden>Показать последний снимок</button>
                         <figure hidden><img id="camera-photo" alt="Последний снимок с камеры Связного"><figcaption id="photo-caption">Снимок</figcaption></figure>
                     </div>
                 </div>
@@ -352,5 +392,15 @@
 
     <footer id="mobile-privacy" hidden><a href="https://w22ndc.sknt.ru/privacy/" rel="noreferrer">Конфиденциальность</a></footer>
 </main>
+<dialog id="leave-dialog" class="leave-dialog" aria-labelledby="leave-title">
+    <form method="dialog">
+        <h2 id="leave-title">Покинуть комнату?</h2>
+        <p id="leave-description"></p>
+        <div class="command-row">
+            <button value="stay" autofocus>Остаться</button>
+            <button class="primary" value="leave">Покинуть</button>
+        </div>
+    </form>
+</dialog>
 </body>
 </html>

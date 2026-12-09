@@ -1,10 +1,11 @@
+import { symbolSize,worldFootprint } from "./tactical-symbols.js";
+
 const CLICK_RADIUS = 12;
 export const DRAG_THRESHOLD = 5;
 
 export function rectangle(a, b) {
     return { left:Math.min(a.x, b.x), top:Math.min(a.y, b.y), width:Math.abs(a.x - b.x), height:Math.abs(a.y - b.y) };
 }
-
 export function toWorld(point, projection) {
     return { x:projection.minX + point.x / projection.scale, y:projection.minY + point.y / projection.scale };
 }
@@ -17,14 +18,20 @@ export function hitMarker(markers, point, projection) {
     let closest;
     let bestDistance = Infinity;
     for (const marker of markers) {
+        if (marker.stale) continue;
         const position = toScreen(marker, projection);
-        const dx = Math.abs(position.x - point.x), dy = Math.abs(position.y - point.y);
-        const radius = Math.max(CLICK_RADIUS, (marker.radius ?? 0) * projection.scale);
-        const distance = Math.hypot(dx, dy);
-        const hit = marker.width && marker.depth && !marker.radius
-            ? dx <= Math.max(CLICK_RADIUS, marker.width * projection.scale / 2)
-                && dy <= Math.max(CLICK_RADIUS, marker.depth * projection.scale / 2)
-            : distance <= radius;
+        const dx = point.x-position.x, dy = point.y-position.y;
+        const size = symbolSize(marker,projection.scale);
+        const radius = Math.max(CLICK_RADIUS,size.width/2);
+        const distance = Math.hypot(dx,dy);
+        const shape = worldFootprint(marker);
+        let hit = distance <= radius;
+        if (shape?.radius) hit ||= distance <= shape.radius*projection.scale;
+        else if (shape) {
+            const c = Math.cos(shape.heading), s = Math.sin(shape.heading);
+            const across = Math.abs(dx*c+dy*s), along = Math.abs(-dx*s+dy*c);
+            hit ||= across <= shape.width*projection.scale/2 && along <= shape.depth*projection.scale/2;
+        }
         if (hit && distance < bestDistance) { closest = marker; bestDistance = distance; }
     }
     return closest;
