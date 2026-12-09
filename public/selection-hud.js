@@ -76,7 +76,8 @@ export function selectionFacts(marker,actor,state,ownBase) {
     if (marker.airborne || marker.altitude > 0) metric("Высота",marker.altitude,"м");
     const dims=actor?.dimensions;
     if (dims) add("Габариты",[dims.lengthMeters,dims.widthMeters,dims.heightMeters].map(v=>Number(v.toFixed(2))).join(" × ")+" м");
-    else if (marker.width > 0 && marker.depth > 0) add("Габариты",marker.width+" × "+marker.depth+" м");
+    else if (marker.width > 0 && marker.depth > 0)
+        add("Габариты",[marker.width,marker.depth].map(v=>Number(v.toFixed(2))).join(" × ")+" м");
     metric("Высота препятствия",marker.heightMeters,"м");
     metric("Радиус",marker.radius,"м");
     const hp = ownBase ? state.arena?.baseHealth : actor?.health;

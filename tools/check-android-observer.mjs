@@ -1,0 +1,258 @@
+// Use a disposable local game server and demo-client proxy. ASSET_DIR can point at extracted APK assets.
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {createRequire} from "node:module";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
+const assets=process.env.ASSET_DIR || fileURLToPath(new URL("../public/",import.meta.url));
+const server=process.env.ROOM_BACKEND || "http://127.0.0.1:18198";
+const proxy=process.env.MAP_CLIENT || "http://127.0.0.1:18194";
+const origin="https://w22ndc.local";
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+const seats=[];
+async function api(route,method,data,seat) {
+    const r=await fetch(server+"/api/v2"+route,{method,headers:{"Content-Type":"application/json","User-Agent":"W22NDC/0.0.30-03",
+        ...(seat?{"X-Game-Id":seat.gameId,Authorization:"Bearer "+seat.token}:{})},body:data && JSON.stringify(data)});
+    assert(r.ok,route+" "+r.status);
+    return r.status===204?null:r.json();
+}
+async function room(settings) {
+    const seat=await api("/games","POST",settings);
+    seats.push(seat);
+    return seat;
+}
+async function mobile() {
+    const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:393,height:852}});
+    const errors=[],calls=[],sockets=[];
+    page.on("pageerror",error=>errors.push(error.message));
+    await page.route(origin+"/**",async route=>{
+        const name=new URL(route.request().url()).pathname.slice(1) || "index.html";
+        const type={".html":"text/html",".css":"text/css",".js":"text/javascript",".ttf":"font/ttf",".png":"image/png"};
+        await route.fulfill({contentType:type[path.extname(name)] || "application/octet-stream",body:await readFile(path.join(assets,name))});
+    });
+    await page.routeWebSocket(/.*/,socket=>{
+        const route=new URL(socket.url()).pathname;
+        if (route==="/api/v2/camera/video") {
+            const upstream=new WebSocket(server.replace(/^http/,"ws")+route);
+            upstream.binaryType="arraybuffer";
+            socket.onMessage(message=>{
+                sockets.push([route,message]);
+                if (upstream.readyState===WebSocket.OPEN) upstream.send(message);
+                else upstream.addEventListener("open",()=>upstream.send(message),{once:true});
+            });
+            upstream.onmessage=e=>socket.send(Buffer.from(e.data));
+            upstream.onclose=()=>socket.close();
+            socket.onClose(()=>upstream.close());
+        } else socket.onMessage(message=>sockets.push([route,message]));
+    });
+    await page.exposeFunction("bridge",async(op,mission,id,token,method,body)=>{
+        const query=new URLSearchParams({server,mission});
+        if (id) query.set("id",id);
+        calls.push([method,op]);
+        const r=await fetch(proxy+op+"?"+query,{method,headers:{Origin:proxy,...(token?{Authorization:"Bearer "+token}:{}),
+            ...(body?{"Content-Type":"application/json"}:{})},body:body || undefined});
+        const data=await r.text();
+        if (r.ok && op==="/missions") seats.push(JSON.parse(data));
+        return [r.status,data];
+    });
+    await page.addInitScript(()=>{
+        window.W22ndcAndroid={ready(){},clientVersion(){return "test";},setLightTheme(){},
+            request(seq,op,server,mission,id,token,method,body){
+                window.bridge(op,mission,id,token,method,body).then(([status,text])=>window.w22ndcAndroidResponse(seq,status,text));
+            }};
+        // Record rendered symbol centres to tap the real map independently of scale and device orientation.
+        const canvas=CanvasRenderingContext2D.prototype, translate=canvas.translate, clear=canvas.fillRect;
+        const strokeRect=canvas.strokeRect, arc=canvas.arc;
+        canvas.fillRect=function(x,y,w,h){
+            if (this.canvas.id==="map" && !x && !y && w===this.canvas.clientWidth) window.symbols=[];
+            if (this.canvas.id==="overview" && this.fillStyle==="#101620" && !x && !y && w===this.canvas.clientWidth) {
+                window.overviewCircles=[];
+                window.overviewViewport=null;
+            }
+            return clear.call(this,x,y,w,h);
+        };
+        canvas.strokeRect=function(x,y,w,h){
+            if (this.canvas.id==="overview" && this.strokeStyle==="#b9eedc") window.overviewViewport=[x,y,w,h];
+            return strokeRect.call(this,x,y,w,h);
+        };
+        canvas.arc=function(x,y,r,...angles){
+            if (this.canvas.id==="overview") window.overviewCircles?.push({x,y,r});
+            return arc.call(this,x,y,r,...angles);
+        };
+        canvas.translate=function(x,y){
+            if (this.canvas.id==="map" && this.getTransform().e===0 && this.getTransform().f===0 && x>0 && y>0)
+                window.symbols?.push([x,y]);
+            return translate.call(this,x,y);
+        };
+    });
+    await page.goto(origin);
+    return {page,calls,sockets,errors};
+}
+const nav=(page,name)=>page.locator('#battle-nav button[data-screen="'+name+'"]');
+function onlyObservations(sockets) {
+    return sockets.every(([route,data])=>{
+        if (route!=="/api/v2/speedlink" || typeof data!=="string") return false;
+        const [opcode,,,clientId]=JSON.parse(data);
+        return opcode===69 || opcode===1 && clientId?.startsWith("map-");
+    });
+}
+async function join(page,code) {
+    await page.locator('[name="roomCode"]').fill(code);
+    await page.locator("#join-room").tap();
+    await page.locator("#map-command-bar").waitFor();
+}
+async function pick(page,match) {
+    const points=()=>page.evaluate(()=>[...new Set(window.symbols.map(p=>p.map(Math.round).join(",")))]);
+    const inspected=[];
+    for (let i=0;i<(await points()).length;i++) {
+        const [x,y]=(await points())[i].split(",").map(Number);
+        const map=page.locator("#map"), box=await map.boundingBox();
+        if (x>=box.width || y>=box.height) continue;
+        await map.tap({position:{x,y},force:true});
+        if (await match()) return;
+        inspected.push(await page.locator("#selection-title").textContent());
+    }
+    throw Error("Object not selected from rendered map: "+inspected.join(", "));
+}
+async function checkGestures(page) {
+    const map=page.locator("#map"), bounds=await map.boundingBox();
+    const mid={x:Math.floor(bounds.x+bounds.width/2),y:Math.floor(bounds.y+bounds.height/2)};
+    const cdp=await page.context().newCDPSession(page);
+    const touch=(type,...points)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:points.map(([x,y],id)=>({x:mid.x+x,y:mid.y+y,id}))});
+    const positions=()=>page.evaluate(()=>window.symbols.map(([x,y])=>[Math.round(x),Math.round(y)]));
+    const start=await positions();
+    await touch("touchStart",[0,0]);await touch("touchMove",[25,10]);await touch("touchEnd");
+    const pan=await positions();
+    assert(pan.some(([x,y])=>start.some(([a,b])=>Math.abs(x-a-25)<=1 && Math.abs(y-b-10)<=1)),"one-finger pan");
+    await touch("touchStart",[-22,0],[22,0]);await touch("touchMove",[-40,0],[40,0]);await touch("touchEnd");
+    assert.notDeepEqual(await positions(),pan,"pinch must zoom the map");
+    assert.match(await page.locator("#selection-title").textContent(),/Куча/);
+    await cdp.detach();
+}
+async function checkOverview(page) {
+    await page.locator("#overview-toggle").tap();
+    const mini=page.locator("#overview"), box=await mini.boundingBox();
+    const viewport=()=>page.evaluate(()=>window.overviewViewport);
+    await mini.tap({position:{x:box.width*.67,y:box.height*.52}});
+    const initial=await viewport();
+    assert(initial, "tap on the minimap must position the viewport");
+    const cdp=await page.context().newCDPSession(page);
+    const touch=(type,x,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x:box.x+x,y:box.y+y}]});
+    await touch("touchStart",box.width*.67,box.height*.52);
+    const start=await viewport();
+    await touch("touchMove",box.width*.31,box.height*.62);
+    const moved=await viewport();
+    assert(moved && Math.abs(start[0]-moved[0])>4, "drag must move the viewport before lifting the finger");
+    await touch("touchEnd");
+    await cdp.detach();
+}
+try {
+    const host=await room({mode:"ffa",publicRoom:false,debug:true});
+    const rival=await api("/rooms/join","POST",{roomCode:host.roomCode,requestId:crypto.randomUUID()});
+    seats.push(rival);
+    await api("/rooms/start","POST",null,host);
+    for (const spectator of [true,false]) {
+        const {page,calls,sockets,errors}=await mobile();
+        await join(page,spectator?host.observationCode:host.controlCode);
+        for (const id of ["#map-touch-order","#map-stop","#map-units","#map-workshop","#pvp-cargo","#play-controls","#mcp-open"])
+            assert(await page.locator(id).isHidden(),id);
+        await pick(page,async()=>await page.locator("#selection-equipment button").count()>0);
+        const part=page.locator("#selection-equipment button").first();
+        assert.match(await part.getAttribute("aria-label"),/состояние/);
+        await part.tap();
+        assert((await page.locator("#part-description").innerText()).length>12);
+        await pick(page,async()=>/Куча/.test(await page.locator("#selection-title").textContent()));
+        assert.match(await page.locator("#selection-facts").innerText(),/В куче/);
+        assert.match(await page.locator("#selection-measurements").innerText(),/Позиция/);
+        if (process.env.SHOTS && spectator) await page.screenshot({path:path.join(process.env.SHOTS,"ffa-pile.png")});
+        await checkGestures(page);
+        await checkOverview(page);
+        await page.setViewportSize({width:852,height:393});
+        assert((await page.locator("#map").boundingBox()).height>100);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        const field=await page.locator(".map-field").boundingBox(), mini=await page.locator("#overview").boundingBox();
+        assert(mini && mini.y+mini.height<=field.y+field.height, "minimap must fit inside the map in landscape");
+        if (process.env.SHOTS && spectator) await page.screenshot({path:path.join(process.env.SHOTS,"ffa-landscape.png")});
+        await page.setViewportSize({width:393,height:852});
+        for (const key of ["m","r","x","a","ArrowUp"]) await page.keyboard.press(key);
+        await page.locator("#map").click({button:"right",position:{x:12,y:12}});
+        await page.locator("#map-fit").tap();
+        await nav(page,"systems").tap();
+        assert(await page.locator("#debug-video").isVisible());
+        assert(await page.locator("[data-debug-fly]").first().isHidden());
+        assert(await page.locator("[data-debug-aim]").first().isHidden());
+        assert(await page.locator("#debug-focus").isHidden());
+        await nav(page,"room").tap();
+        assert.equal(await page.locator("#ffa-autoplay").isVisible(),!spectator);
+        await page.locator("#reveal-key").tap();
+        assert.equal((await page.locator("#invite-key").innerText()).trim(),host.observationCode);
+        await page.locator("#show-room-qr").tap();
+        await page.locator("#room-qr canvas").waitFor();
+        assert.deepEqual(calls.filter(([method,op])=>method!=="GET" && op!=="/join-code" && !op.startsWith("/drone-info/")),[]);
+        assert(onlyObservations(sockets));
+        if (!spectator) {
+            await page.locator("#ffa-autoplay").tap();
+            const deadline=Date.now()+15000;
+            while (!calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")) && Date.now()<deadline)
+                await page.waitForTimeout(100);
+            assert(calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")));
+            await page.locator("#stop-demo").tap();
+        }
+        assert.deepEqual(errors,[]);
+        await page.close();
+    }
+    const chase=await room({mode:"campaign",campaign:{mission:"wave-speedlink"}});
+    const idle=await mobile();
+    await join(idle.page,chase.controlCode);
+    await idle.page.waitForTimeout(1400);
+    assert(onlyObservations(idle.sockets),"manual steering opened in spectator mode");
+    assert.deepEqual(idle.errors,[]);
+    await idle.page.close();
+    const camera=await room({mode:"campaign",campaign:{mission:"camera-training"}});
+    const viewer=await api("/rooms/join","POST",{roomCode:camera.observationCode,requestId:crypto.randomUUID()});
+    const watching=await mobile();
+    await join(watching.page,camera.controlCode);
+    await nav(watching.page,"systems").tap();
+    assert(await watching.page.locator("#take-photo").isHidden());
+    await watching.page.locator("#watch-photo").tap();
+    assert(watching.calls.some(([method,op])=>method==="GET" && op==="/camera-photo"));
+    assert(!watching.sockets.some(([route])=>route.endsWith("/video")));
+    const publisher=new WebSocket(server.replace(/^http/,"ws")+"/api/v2/camera/video");
+    try {
+        publisher.onopen=()=>publisher.send(JSON.stringify([camera.gameId,camera.token]));
+        await watching.page.locator("#camera-video").waitFor();
+        assert(watching.sockets.some(([route,msg])=>route.endsWith("/video") && JSON.parse(msg)[1]===viewer.token),
+            "The phone must authenticate its video subscription as an observer");
+        assert.deepEqual(watching.errors,[]);
+    } finally {publisher.close();await watching.page.close();}
+    const {page,calls,errors}=await mobile();
+    await page.locator(".observer-create summary").tap();
+    await page.locator("#new-mission").tap();
+    await page.locator("#map-command-bar").waitFor();
+    await nav(page,"room").tap();
+    await page.locator("#ffa-autoplay").tap();
+    await page.locator("#stop-demo").waitFor();
+    await page.locator("#stop-demo").tap();
+    await page.locator("#ffa-autoplay").tap();
+    await page.locator("#next-mission").waitFor({timeout:150000});
+    assert(calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")));
+    await page.locator("#next-mission").tap();
+    await page.waitForFunction(()=>document.querySelector("#map-title").textContent.includes("Сбор запчастей"));
+    const mini=page.locator("#overview");
+    if (await mini.isHidden()) await page.locator("#overview-toggle").tap();
+    await mini.waitFor();
+    await page.waitForFunction(()=>window.overviewCircles?.length>0);
+    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"assembly-overview.png")});
+    const campaignOverview=await mini.evaluate(canvas=>({
+        width:canvas.clientWidth,height:canvas.clientHeight,circles:window.overviewCircles
+    }));
+    assert(campaignOverview.circles.every(({x,y,r})=>x-r>=0 && y-r>=0 && x+r<=campaignOverview.width && y+r<=campaignOverview.height),
+        "campaign minimap should fit the full observed area: "+JSON.stringify(campaignOverview));
+    assert.deepEqual(errors,[]);
+    console.log("Android viewer: both room roles, drone/pile inspection, passive cameras, no manual orders, QR, FFA and campaign autoplay, victory and campaign advance passed.");
+} finally {
+    await browser.close();
+    for (const seat of seats.reverse()) await api("/rooms/membership","DELETE",null,seat).catch(()=>{});
+}

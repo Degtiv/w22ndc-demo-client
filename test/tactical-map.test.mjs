@@ -1,16 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hitMarker } from "../public/map-controls.js";
-import { worldFootprint,footprintScreenBounds,symbolSize,unitSymbol } from "../public/tactical-symbols.js";
+import { worldFootprint,footprintScreenBounds,symbolScreenBounds,symbolSize,unitSymbol } from "../public/tactical-symbols.js";
 import { withObservedObjects,rememberMapContacts,mapOrders } from "../public/tactical-scene.js";
 import { objectActions } from "../public/map-actions.js";
 
-test("footprints scale in metres while icon sizes stay legible and bounded", () => {
+test("unit contours use measured metres when zoomed and stay legible in overview", () => {
     const unit = {unitId:"heavy",kind:"built",hull:"l",airborne:false,width:7,depth:3.5,heading:Math.PI/2};
     const light = {unitId:"drone",kind:"scout",xsHull:true};
     const pile = {kind:"pile",radius:2};
     assert.ok(symbolSize(unit,.25).width > symbolSize(light,.25).width);
-    assert.ok(symbolSize(unit,64).width < 1.4*symbolSize(unit,.25).width);
+    assert.deepEqual(symbolSize(unit,10),{width:70,height:35});
+    assert.deepEqual(symbolSize(unit,20),{width:140,height:70});
+    const rotated=symbolScreenBounds(unit,10);
+    assert.ok(Math.abs(rotated.x-17.5)<.001 && Math.abs(rotated.y-35)<.001);
+    assert.deepEqual(symbolSize({...light,radius:.35},64),{width:44.8,height:44.8});
     assert.deepEqual(symbolSize(pile,1),symbolSize(pile,64));
     const a=footprintScreenBounds(unit,2), b=footprintScreenBounds(unit,12);
     assert.ok(Math.abs(a.x-3.5)<.001 && Math.abs(a.y-7)<.001);

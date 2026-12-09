@@ -1,13 +1,13 @@
 import { terrain } from "./ffa-terrain.js";
 import {markerKey} from "./tactical-scene.js";
-import { MAP_SYMBOLS, TEAM_COLORS, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
+import { MAP_SYMBOLS, TEAM_COLORS, markerHeading, symbolScreenBounds, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
 
 const WORLD_STROKE = "#8195b4";
 const INK = "#e8f1ff";
 const ORDER = "#ded5ff";
 const FILL = "#15263a";
 
-export function drawOverview(canvas, scene, bounds, viewport, selected) {
+export function drawOverview(canvas, scene, bounds, viewport, selected, inspected) {
     const width=canvas.clientWidth, height=canvas.clientHeight;
     if (!width || !height) return null;
     const ratio=window.devicePixelRatio || 1;
@@ -15,12 +15,19 @@ export function drawOverview(canvas, scene, bounds, viewport, selected) {
     if (canvas.height!==Math.round(height*ratio)) canvas.height=Math.round(height*ratio);
     const ctx=canvas.getContext("2d");
     ctx.setTransform(ratio,0,0,ratio,0,0);
-    const scale=Math.min((width-10)/Math.max(25,bounds.right-bounds.left),(height-10)/Math.max(25,bounds.bottom-bounds.top));
+    const scale=Math.min(Math.max(1,width-10)/Math.max(1,bounds.right-bounds.left),Math.max(1,height-10)/Math.max(1,bounds.bottom-bounds.top));
     const minX=(bounds.left+bounds.right-width/scale)/2, minY=(bounds.top+bounds.bottom-height/scale)/2;
     const xAt=x=>(x-minX)*scale, yAt=y=>(y-minY)*scale;
-    ctx.fillStyle=FILL;
+    const area = {left:xAt(bounds.left),top:yAt(bounds.top),right:xAt(bounds.right),bottom:yAt(bounds.bottom)};
+    const areaWidth=area.right-area.left, areaHeight=area.bottom-area.top;
+    ctx.fillStyle="#101620";
     ctx.fillRect(0,0,width,height);
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(area.left,area.top,areaWidth,areaHeight);
+    ctx.clip();
+    ctx.fillStyle=FILL;
+    ctx.fillRect(area.left,area.top,areaWidth,areaHeight);
     clipCoverage(ctx,scene,{width,height,scale,xAt,yAt});
     ctx.fillStyle=WORLD_STROKE;
     for (const w of scene.walls) {
@@ -33,18 +40,27 @@ export function drawOverview(canvas, scene, bounds, viewport, selected) {
         const size=base?5:3;
         ctx.fillStyle=TEAM_COLORS[m.team] ?? (m.unitId?"#a5cbff":m.kind==="pile"?"#dcb27c":INK);
         ctx.fillRect(x-size/2,y-size/2,size,size);
-        if (selected.has(m.unitId)) {
+        if (selected.has(m.unitId) || markerKey(m)===inspected) {
             ctx.strokeStyle=INK;
             ctx.strokeRect(x-3.5,y-3.5,7,7);
         }
     }
     ctx.restore();
-    const clamp=(n,max)=>Math.max(1,Math.min(max-1,n));
-    const left=clamp(xAt(viewport.minX),width), top=clamp(yAt(viewport.minY),height);
-    const right=clamp(xAt(viewport.minX+viewport.width/viewport.scale),width);
-    const bottom=clamp(yAt(viewport.minY+viewport.height/viewport.scale),height);
-    ctx.strokeStyle="#b9eedc";
-    ctx.strokeRect(left,top,right-left,bottom-top);
+    ctx.strokeStyle="#536a83";
+    ctx.strokeRect(area.left,area.top,areaWidth,areaHeight);
+    const left=Math.max(xAt(viewport.minX),area.left), top=Math.max(yAt(viewport.minY),area.top);
+    const right=Math.min(xAt(viewport.minX+viewport.width/viewport.scale),area.right);
+    const bottom=Math.min(yAt(viewport.minY+viewport.height/viewport.scale),area.bottom);
+    if (right>left && bottom>top) {
+        ctx.strokeStyle="#b9eedc";
+        ctx.strokeRect(left,top,right-left,bottom-top);
+    }
+    const x=xAt(viewport.minX+viewport.width/viewport.scale/2), y=yAt(viewport.minY+viewport.height/viewport.scale/2);
+    if (x>=area.left && x<=area.right && y>=area.top && y<=area.bottom) {
+        ctx.strokeStyle="#b9eedc";
+        stroke(ctx,[[x-3,y],[x+3,y]]);
+        stroke(ctx,[[x,y-3],[x,y+3]]);
+    }
     return {minX,minY,scale};
 }
 
@@ -132,16 +148,16 @@ function drawFootprint(ctx, marker, view) {
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
     }
-    if (!shape || (shape.radius ? shape.radius*2 : Math.max(shape.width,shape.depth))*scale < 4) return;
+    if (unitMarker(marker) || !shape || (shape.radius ? shape.radius*2 : Math.max(shape.width,shape.depth))*scale < 4) return;
     ctx.save();
     ctx.translate(xAt(marker.x),yAt(marker.y));
-    ctx.globalAlpha = unitMarker(marker) ? .47 : .74;
+    ctx.globalAlpha = .74;
     ctx.fillStyle = marker.kind === "pile" ? "#352e2a" : "#202e43";
-    if (shape.radius) circle(ctx,0,0,shape.radius*scale,!unitMarker(marker));
+    if (shape.radius) circle(ctx,0,0,shape.radius*scale,true);
     else {
         ctx.rotate(shape.heading);
         const w = shape.width*scale, h = shape.depth*scale;
-        if (!unitMarker(marker)) ctx.fillRect(-w/2,-h/2,w,h);
+        ctx.fillRect(-w/2,-h/2,w,h);
         ctx.strokeRect(-w/2,-h/2,w,h);
     }
     ctx.restore();
@@ -170,14 +186,20 @@ function drawUnit(ctx, marker, size, selected) {
     const mods = unitSymbol(marker);
     const w = size.width/2, h = size.height/2;
     ctx.save();
-    const heading = marker.course ?? marker.heading;
+    const heading = markerHeading(marker);
     if (Number.isFinite(heading)) ctx.rotate(heading);
-    if (mods.air === true) circle(ctx,0,0,w,true);
+    if (mods.air === true) {
+        ctx.beginPath();
+        ctx.ellipse(0,0,w,h,0,0,Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+    }
     else if (mods.air === false) {
-        const notch = mods.grip ? [[w,-h*.4],[w-5,-h*.4],[w-5,h*.4],[w,h*.4]] : [];
+        const notchDepth = Math.min(w*.38,h*.75);
+        const notch = mods.grip ? [[w,-h*.4],[w-notchDepth,-h*.4],[w-notchDepth,h*.4],[w,h*.4]] : [];
         stroke(ctx,[[-w,-h],[w,-h],...notch,[w,h],[-w,h]],true,true);
     } else stroke(ctx,[[0,-h],[w,0],[0,h],[-w,0]],true,true);
-    if (Number.isFinite(heading) && !mods.grip) stroke(ctx,[[w+1,-3],[w+5,0],[w+1,3]],false);
+    if ((marker.heading!=null || marker.course!=null) && !mods.grip) stroke(ctx,[[w+1,-3],[w+5,0],[w+1,3]],false);
     ctx.restore();
     if (marker.kind === "wreck" || marker.kind === "recovered" && !marker.unitId) {
         stroke(ctx,[[-3,-3],[3,3]]);
@@ -246,7 +268,8 @@ function drawMarker(ctx, marker, view, selected) {
     }
     if (selected) {
         ctx.strokeStyle = INK;
-        const w = size.width/2 + 8, h = size.height/2 + 7;
+        const bounds = symbolScreenBounds(marker,view.scale);
+        const w = bounds.x + 8, h = bounds.y + 7;
         for (const sx of [-1,1]) for (const sy of [-1,1])
             stroke(ctx,[[sx*(w-5),sy*h],[sx*w,sy*h],[sx*w,sy*(h-5)]]);
     }
@@ -306,8 +329,8 @@ function drawOrders(ctx, markers, view, orders) {
 
 function labels(ctx, markers, view, selection) {
     const boxes = markers.map(marker => {
-        const {width,height} = symbolSize(marker,view.scale);
-        return {x:view.xAt(marker.x)-width/2-4,y:view.yAt(marker.y)-height/2-6,w:width+8,h:height+12};
+        const {x,y} = symbolScreenBounds(marker,view.scale);
+        return {x:view.xAt(marker.x)-x-4,y:view.yAt(marker.y)-y-6,w:x*2+8,h:y*2+12};
     });
     const written = [];
     const overlaps = (a,b) => a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
@@ -320,9 +343,9 @@ function labels(ctx, markers, view, selection) {
             : (view.scale >= 3 || ["center","artifact"].includes(marker.kind) ? marker.label : null);
         if (!label) continue;
         const x = view.xAt(marker.x), y = view.yAt(marker.y);
-        const {width,height} = symbolSize(marker,view.scale);
+        const half = symbolScreenBounds(marker,view.scale);
         const w = ctx.measureText(label).width+4, h = 14;
-        const offsets = [[width/2+9,-7],[-w-width/2-9,-7],[-w/2,height/2+10],[-w/2,-height/2-24]];
+        const offsets = [[half.x+9,-7],[-w-half.x-9,-7],[-w/2,half.y+10],[-w/2,-half.y-24]];
         const box = offsets.map(([dx,dy])=>({x:x+dx,y:y+dy,w,h})).find(b=>b.x>=0 && b.y>=0 &&
             b.x+b.w<=view.width && b.y+b.h<=view.height && !boxes.some(other=>overlaps(b,other)) &&
             !written.some(other=>overlaps(b,other)));
@@ -340,7 +363,7 @@ export function portrait(canvas,marker) {
     canvas.width=88; canvas.height=68;
     const ctx=canvas.getContext("2d");
     ctx.scale(2,2);
-    drawMarker(ctx,{...marker,course:0,heading:0},{xAt:()=>22,yAt:()=>18,scale:2},false);
+    drawMarker(ctx,{...marker,course:0,heading:0},{xAt:()=>22,yAt:()=>18,scale:0},false);
 }
 
 export function clipCoverage(ctx,scene,view) {
@@ -380,7 +403,10 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
         stroke(ctx,[collector,...tail].map(m=>[xAt(m.x),yAt(m.y)]));
     }
     drawOrders(ctx,visible,view,orders);
-    const markers = visible.filter(m=>xAt(m.x)>-32 && yAt(m.y)>-32 && xAt(m.x)<view.width+32 && yAt(m.y)<view.height+32)
+    const markers = visible.filter(m=>{
+        const {x,y} = symbolScreenBounds(m,scale);
+        return xAt(m.x)>-x-16 && yAt(m.y)>-y-16 && xAt(m.x)<view.width+x+16 && yAt(m.y)<view.height+y+16;
+    })
         .sort((a,b) => Number(unitMarker(a))-Number(unitMarker(b)));
     for (const marker of markers) drawMarker(ctx,marker,view,selection.has(marker.unitId) || markerKey(marker)===inspected);
     labels(ctx,markers,view,selection);

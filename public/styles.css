@@ -770,9 +770,17 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 [data-screen=field] :is(#map-actions,#battle-nav) button { min-height:34px; }
 [data-screen=field] .pvp-hud { margin:0 8px 4px; }
 [data-screen=field] .map-field { flex:1; min-height:74px; height:auto; margin:0 6px; border-radius:8px; }
-#overview-toggle,#overview { position:absolute; right:6px; z-index:1; background:#18283b; color:#e4edfa; }
-#overview-toggle { top:6px; min-height:30px; border:1px solid #536a83; padding:3px 8px; font-size:.75rem; border-radius:6px; }
-#overview { top:42px; width:clamp(115px,14vw,194px); height:clamp(72px,10vw,122px); border:1px solid #71879f; border-radius:4px; cursor:crosshair; }
+.map-overview {
+    position:absolute; z-index:1; inset:6px 6px 6px auto;
+    display:flex; flex-direction:column; align-items:flex-end; gap:5px;
+    pointer-events:none;
+}
+#overview-toggle,#overview { background:#18283b; color:#e4edfa; pointer-events:auto; }
+#overview-toggle { flex:none; min-height:30px; border:1px solid #536a83; padding:3px 8px; font-size:.75rem; border-radius:6px; }
+#overview {
+    width:clamp(136px,24vw,204px); height:clamp(88px,15vw,132px); min-height:0;
+    border:1px solid #71879f; border-radius:4px; cursor:crosshair; touch-action:none;
+}
 .map-object-actions { z-index:2; max-height:95%; overflow:auto; }
 [data-screen=field] .map-command-bar {
     flex:none; max-height:43%; overflow:auto; overscroll-behavior:contain;
@@ -818,10 +826,11 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 @media (pointer:coarse) {
     :is(#battle-nav,#map-actions,.command-console,.equipment-strip,.roster-line) button,
     #overview-toggle,.selection-icons button { min-height:44px !important; min-width:44px; }
-    #overview { top:56px; }
     #selection-details summary { min-height:44px; line-height:40px; }
 }
 @media (orientation:landscape) and (max-height:540px) {
+    .map-overview { flex-direction:row-reverse; align-items:flex-start; }
+    #overview { max-height:100%; }
     [data-screen=field] .map-card { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(255px,1fr); grid-template-rows:auto auto minmax(0,1fr); }
     [data-screen=field] .map-card > .section-header { grid-area:1/1; }
     [data-screen=field] .pvp-hud { grid-area:2/1; }
@@ -836,4 +845,31 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 #equipment-strip:empty, #selection-measurements:empty { display:none; }
 @media (max-width:380px) {
     [data-view=game] .project { font-size:0; gap:0; }
+}
+
+.android-client :is(#mcp-open,#mcp-connection,#import-access,#resign-match,#pvp-cargo,#pvp-ammo,
+    #mission-goal,.command-console,.roster-line,#map-object-actions,#map-inspect-model,
+    #play-controls,.map-key,#telemetry-panel,.campaign-card,#drone-model-panel,
+    #debug-focus,#debug-camera .button-group,#camera-panel .camera-actions) { display:none; }
+.android-client #connection { grid-template-columns:minmax(0,1fr); }
+.android-client .observer-create { background:var(--panel); border-radius:var(--shape-panel); padding:0 14px; }
+.android-client .observer-create summary { padding-block:14px; }
+.android-client .observer-create .lobby-launch { background:transparent; padding:0 0 14px; }
+.android-client #launch-title { display:none; }
+.android-client #map-command-bar { display:block; }
+.android-client #map-command-bar[hidden] { display:none; }
+.android-client #map-command-status:empty { display:none; }
+.android-client #map-command-status:not(:empty) { margin-top:4px; }
+.android-client #map-hint { display:block; }
+.android-client #map { cursor:grab; }
+.android-client #map:active { cursor:grabbing; }
+@media (orientation:landscape) and (max-height:540px) {
+    .android-client[data-screen=field] .map-card { display:flex; }
+    .android-client[data-screen=field] #map-command-bar { max-height:34%; margin:0 6px 3px; }
+    .android-client[data-screen=field] .map-card:has(#selection-details:not([hidden])) {
+        display:grid; grid-template-columns:minmax(0,1fr) clamp(184px,25vw,245px);
+    }
+    .android-client[data-screen=field] .map-card:has(#selection-details:not([hidden])) #map-command-bar {
+        max-height:100%; margin:4px 5px 5px 0;
+    }
 }

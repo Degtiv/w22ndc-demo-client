@@ -1,8 +1,9 @@
 export const CAMERA_MISSION = "camera-training";
 
 export class CameraPanel {
-    constructor(request) {
+    constructor(request, spectatorUi=false) {
         this.request = request;
+        this.spectatorUi = spectatorUi;
         this.root = document.querySelector("#camera-panel");
         this.angles = document.querySelector("#camera-angles");
         this.progress = document.querySelector("#camera-progress");
@@ -14,6 +15,7 @@ export class CameraPanel {
         this.captureButton = document.querySelector("#take-photo");
         this.broadcastButton = document.querySelector("#toggle-camera-video");
         this.aimButtons = [...this.root.querySelectorAll("[data-aim]")];
+        if (spectatorUi) return;
         this.aimButtons.forEach(button => button.addEventListener("click", () => {
             const [yaw, pitch] = button.dataset.aim.split(" ").map(Number);
             const angles = this.lastAim ?? this.state?.camera;
@@ -26,9 +28,12 @@ export class CameraPanel {
         this.broadcastButton.addEventListener("click", () => void this.run(() => this.socket ? this.stop() : this.start()));
     }
 
-    sync(connection, state) {
+    sync(connection, state, watching=true) {
         if (this.connection !== connection) {
             this.stop();
+            this.viewerToken=null;
+            this.viewerRequest=null;
+            this.retryViewerAt=0;
             this.setImage(this.photo, null);
             this.lastAim = null;
             this.aimBusy = false;
@@ -39,16 +44,43 @@ export class CameraPanel {
         this.state = state;
         if (this.lastAim && Number.isSafeInteger(state?.tick) && state.tick > this.lastAim.tick + 1) this.lastAim = null;
         if (!state?.relay || state.speedlinkLinked === false || state.phase !== "RUNNING") this.stop();
-        if (connection?.observe && state?.camera?.streaming && state.phase==="RUNNING" && !this.socket) this.start();
-        if (connection?.observe && !state?.camera?.streaming) this.stop();
+        const passive=connection?.observe || this.spectatorUi && !connection?.demo;
+        this.watchLive=!!(passive && watching && state?.camera?.streaming && state.relay && state.speedlinkLinked!==false && state.phase==="RUNNING");
+        if (this.watchLive && !this.socket) void this.watch(connection);
+        else if (this.passiveSocket && !this.watchLive) this.stop();
         this.render();
+    }
+
+    async watch(connection) {
+        if (this.viewerRequest || Date.now() < this.retryViewerAt) return;
+        try {
+            if (!connection.observe && !this.viewerToken) {
+                if (!connection.observationCode) return;
+                const {server,scenario,controller}=connection;
+                this.viewerRequest = this.request("/join-code",{server,scenario,controller},"POST",
+                    {roomCode:connection.observationCode,requestId:crypto.randomUUID()});
+                const viewer=await this.viewerRequest;
+                if (this.connection!==connection) return;
+                if (viewer.role!=="OBSERVER" || viewer.gameId!==connection.id || !viewer.token) throw Error();
+                this.viewerToken=viewer.token;
+            }
+            if (this.connection===connection && this.watchLive && !this.socket)
+                this.start(connection.observe ? connection.token : this.viewerToken,true);
+        } catch {
+            if (this.connection===connection) {
+                this.feedback.textContent="Не удалось подключиться к просмотру трансляции.";
+                this.retryViewerAt=Date.now()+5000;
+            }
+        } finally {
+            if (this.connection===connection) this.viewerRequest=null;
+        }
     }
 
     render() {
         const camera = this.state?.camera;
         this.root.hidden = this.connection?.scenario !== CAMERA_MISSION || !camera;
         if (this.root.hidden) return;
-        this.watchPhoto.hidden=!this.connection.observe;
+        this.watchPhoto.hidden=!(this.connection.observe || this.spectatorUi);
         const angles = this.lastAim ?? camera;
         this.angles.textContent = this.state.relay
             ? "Курс " + Math.round(angles.yawDegrees) + "° · наклон " + Math.round(angles.pitchDegrees) + "°" : "";
@@ -58,7 +90,7 @@ export class CameraPanel {
                 + (camera.requiredVideoTicks / camera.ticksPerSecond).toFixed(0) + " с",
             "Фото " + camera.photoCondition + "% · видео " + camera.videoCondition + "% · до " + camera.videoFps + " кадр/с"
         ].join(" · ");
-        this.root.querySelector(".camera-actions").hidden = !!this.connection.observe;
+        this.root.querySelector(".camera-actions").hidden = !!this.connection.observe || this.spectatorUi;
         const running = this.state.phase === "RUNNING" && !!this.state.relay && !this.connection.demo && !this.connection.observe;
         const radio = running && this.state.radioLinked !== false;
         const wave = running && this.state.speedlinkLinked !== false;
@@ -115,17 +147,18 @@ export class CameraPanel {
         }
     }
 
-    start() {
+    start(token=this.connection.token, passive=false) {
         if (this.socket) return;
         const current = this.connection;
         const address = new URL("/api/v2/camera/video", current.server);
         address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
         const socket = new WebSocket(address);
         this.socket = socket;
+        this.passiveSocket = passive;
         this.lastFrameTick = -1;
         socket.binaryType = "arraybuffer";
         socket.addEventListener("open", () => {
-            if (this.socket === socket) socket.send(JSON.stringify([current.id, current.token]));
+            if (this.socket === socket) socket.send(JSON.stringify([current.id, token]));
         });
         socket.addEventListener("message", event => {
             if (this.socket !== socket || !(event.data instanceof ArrayBuffer) || event.data.byteLength <= 8) return;
@@ -139,6 +172,7 @@ export class CameraPanel {
         socket.addEventListener("close", event => {
             if (this.socket !== socket) return;
             this.socket = null;
+            if (passive) this.retryViewerAt=Date.now()+1500;
             this.setImage(this.video, null);
             this.feedback.textContent = event.code === 1000 ? "Трансляция завершена" : "Видеоканал недоступен";
             this.render();
@@ -150,6 +184,7 @@ export class CameraPanel {
     stop() {
         const socket = this.socket;
         this.socket = null;
+        this.passiveSocket=false;
         if (!socket) return;
         socket.close();
         this.setImage(this.video, null);

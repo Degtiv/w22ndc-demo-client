@@ -188,8 +188,10 @@
                 <button id="pvp-cargo" class="primary" type="button" hidden></button>
             </div>
             <div class="map-field">
-                <button id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Мини-карта</button>
-                <canvas id="overview" tabindex="0" aria-label="Мини-карта. Касание переносит обзор, стрелки перемещают камеру" hidden></canvas>
+                <div class="map-overview">
+                    <button id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Мини-карта</button>
+                    <canvas id="overview" tabindex="0" aria-label="Мини-карта. Нажмите или перетащите для перемещения камеры. Можно использовать клавиши со стрелками." hidden></canvas>
+                </div>
                 <canvas id="map" tabindex="0" aria-label="Тактическая карта" aria-describedby="map-hint"></canvas>
                 <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
                 <section id="map-object-actions" class="map-object-actions" aria-label="Действия с объектом" hidden></section>
@@ -267,7 +269,7 @@
                 <summary>Управление и обозначения</summary>
                 <p id="map-hint" class="notice"></p>
                 <p class="notice">Shift меняет состав выбора. Ctrl + 1–9 запоминает группу, цифра выбирает её, двойное нажатие центрирует карту. Ctrl + A выбирает всех своих дронов. Пробел центрирует выбор, Esc отменяет указание цели или снимает выделение.</p>
-                <p class="notice">Контуры даны в игровых метрах. Размер значков условный.</p>
+                <p class="notice">Контуры дронов масштабируются по измеренным габаритам. При отдалении дроны остаются различимыми.</p>
                 <p class="notice">Тёмная область находится вне обзора локаторов. Туда можно отправить дрон на разведку.</p>
                 <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
             </details>

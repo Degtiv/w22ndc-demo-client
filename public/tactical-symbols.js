@@ -39,19 +39,41 @@ export function unitMarker(marker) {
         && !["center","workshop","pad","pile","wagon","artifact","target","reported"].includes(marker.kind);
 }
 
-// Symbols use CSS pixels. A little zoom helps class recognition, with a firm upper bound.
+export function markerHeading(marker) {
+    return marker.heading ?? marker.course ?? 0;
+}
+
+// Draw measured bodies in map metres, with a minimum size for readable symbols at overview zoom.
 export function symbolSize(marker, scale) {
     if (!unitMarker(marker)) return { width:marker.kind === "center" || marker.kind === "workshop" ? 27 : 17, height:17 };
     const { hull, air } = unitSymbol(marker);
-    const width = (HULL_SIZE[hull] ?? HULL_SIZE.s) * Math.max(.94, Math.min(1.22, 1 + .11 * Math.log2(Math.max(1, scale / 3))));
-    return { width, height:air !== false ? width : width * .62 };
+    const minimum = HULL_SIZE[hull] ?? HULL_SIZE.s;
+    const shape = worldFootprint(marker);
+    if (!shape) return {width:minimum,height:air === false ? minimum * .62 : minimum};
+    if (shape.radius) {
+        const diameter = Math.max(minimum, 2 * shape.radius * scale);
+        return {width:diameter,height:diameter};
+    }
+    const factor = Math.max(scale, minimum / Math.max(shape.width,shape.depth));
+    return {width:shape.width*factor,height:shape.depth*factor};
+}
+
+export function symbolScreenBounds(marker, scale) {
+    const {width,height} = symbolSize(marker,scale);
+    if (!unitMarker(marker)) return {x:width/2,y:height/2};
+    const heading = markerHeading(marker);
+    if (unitSymbol(marker).air === true) {
+        const c = Math.cos(heading), s = Math.sin(heading);
+        return {x:Math.hypot(c*width,s*height)/2,y:Math.hypot(s*width,c*height)/2};
+    }
+    return rotatedBounds(width,height,heading);
 }
 
 // Dimensions are emitted by the locator in metres. Absence of a measurement leaves a symbol only.
 export function worldFootprint(marker) {
     if (Number.isFinite(marker.radius) && marker.radius > 0) return { radius:marker.radius };
     if (marker.width > 0 && marker.depth > 0) {
-        return { width:marker.width, depth:marker.depth, heading:Number.isFinite(marker.heading) ? marker.heading : 0 };
+        return { width:marker.width, depth:marker.depth, heading:markerHeading(marker) };
     }
     return null;
 }
@@ -60,6 +82,10 @@ export function footprintScreenBounds(marker, scale) {
     const shape = worldFootprint(marker);
     if (!shape) return { x:0, y:0 };
     if (shape.radius) return { x:shape.radius * scale, y:shape.radius * scale };
-    const c = Math.abs(Math.cos(shape.heading)), s = Math.abs(Math.sin(shape.heading));
-    return { x:(c * shape.width + s * shape.depth) * scale / 2, y:(s * shape.width + c * shape.depth) * scale / 2 };
+    return rotatedBounds(shape.width*scale,shape.depth*scale,shape.heading);
+}
+
+function rotatedBounds(width,height,heading) {
+    const c = Math.abs(Math.cos(heading)), s = Math.abs(Math.sin(heading));
+    return {x:(c*width+s*height)/2,y:(s*width+c*height)/2};
 }

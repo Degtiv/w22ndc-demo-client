@@ -125,8 +125,8 @@ const speedlinkInputs = document.querySelector("#speedlink-inputs");
 const startControl = document.querySelector("#speedlink-control");
 const startObserve = document.querySelector("#speedlink-observe");
 const closeLink = document.querySelector("#speedlink-close");
-const cameraPanel = new CameraPanel(gameRequest);
-const debugCamera = new DebugCameraPanel(gameRequest);
+const cameraPanel = new CameraPanel(gameRequest, !!android);
+const debugCamera = new DebugCameraPanel(gameRequest, !!android);
 const RECOVERY = "recovery";
 const PVP = "artifact-hunt", FFA = "ffa";
 const competitive = scenario => scenario === PVP || scenario === FFA;
@@ -204,6 +204,24 @@ serverInput.addEventListener("change", () => {
 
 if (android) {
     root.classList.add("android-client");
+    document.title="W22NDC · Наблюдение";
+    const join = form.querySelector(".lobby-join");
+    form.prepend(join);
+    join.querySelector(".notice").textContent = "Введите ключ своей стороны или отсканируйте приглашение.";
+    const launch = form.querySelector(".lobby-launch");
+    const create = document.createElement("details");
+    create.className = "observer-create";
+    const summary = document.createElement("summary");
+    summary.textContent = "Создать комнату или запустить автопрохождение";
+    launch.before(create);
+    create.append(summary, launch);
+    document.querySelector("#battle-nav [data-screen=field]").textContent="Карта";
+    document.querySelector("#battle-nav [data-screen=systems]").textContent="Камера";
+    mapCommandBar.setAttribute("aria-label","Информация об объекте");
+    document.querySelector("#room-tools .controls-body").append(ffaAutoplay,stopDemoButton);
+    ffaAutoplay.textContent="Запустить автопрохождение";
+    mapHint.textContent="Коснитесь объекта, чтобы посмотреть сведения. Перетащите карту или измените масштаб щипком.";
+    for (const panel of document.querySelectorAll(".command-console,.roster-line,#play-controls,#map-object-actions")) panel.inert=true;
     serverInput.pattern = "https://.*";
     document.querySelector("#mobile-privacy").hidden = false;
     const qr = document.querySelector("#mcp-scan-code");
@@ -272,7 +290,10 @@ function showBattleScreen(name) {
     if (name!=="field") { mapObjectActions.hidden=true; mapMode=null; }
     window.scrollTo(0,0);
     if (name==="field") requestAnimationFrame(drawMap);
-    if (name==="systems") refreshDiagnostics();
+    if (android && session) {
+        cameraPanel.sync(session,session.latest,name==="systems");
+        if (name!=="systems" && debugCamera.socket) debugCamera.stop();
+    } else if (name==="systems") refreshDiagnostics();
 }
 battleNav.addEventListener("click",event=>{
     const button=event.target.closest("button");
@@ -281,16 +302,40 @@ battleNav.addEventListener("click",event=>{
 const overview=document.querySelector("#overview");
 const overviewToggle=document.querySelector("#overview-toggle");
 let overviewView=null;
+let overviewGesture=null;
 overviewToggle.addEventListener("click",()=>{
     overview.hidden=!overview.hidden;
     overviewToggle.setAttribute("aria-expanded",String(!overview.hidden));
     drawMap();
 });
-overview.addEventListener("click",event=>{
-    if (!projection || !overviewView) return;
+function moveFromOverview(event,view) {
+    if (!projection) return;
     const rect=overview.getBoundingClientRect();
-    const point=toWorld({x:event.clientX-rect.left,y:event.clientY-rect.top},overviewView);
-    mapCamera={...point,scale:projection.scale};
+    const point=toWorld({x:event.clientX-rect.left-overview.clientLeft,y:event.clientY-rect.top-overview.clientTop},view);
+    mapCamera={
+        x:Math.min(view.bounds.right,Math.max(view.bounds.left,point.x)),
+        y:Math.min(view.bounds.bottom,Math.max(view.bounds.top,point.y)),
+        scale:projection.scale
+    };
+    drawMap();
+}
+overview.addEventListener("pointerdown",event=>{
+    if (!overviewView || overviewGesture || event.button!==0) return;
+    event.preventDefault();
+    overview.focus({preventScroll:true});
+    overview.setPointerCapture(event.pointerId);
+    overviewGesture={id:event.pointerId,view:overviewView};
+    moveFromOverview(event,overviewGesture.view);
+});
+overview.addEventListener("pointermove",event=>{
+    if (overviewGesture?.id===event.pointerId) moveFromOverview(event,overviewGesture.view);
+});
+overview.addEventListener("pointerup",event=>{
+    if (overviewGesture?.id===event.pointerId) moveFromOverview(event,overviewGesture.view);
+});
+overview.addEventListener("lostpointercapture",event=>{
+    if (overviewGesture?.id!==event.pointerId) return;
+    overviewGesture=null;
     drawMap();
 });
 overview.addEventListener("keydown",event=>{
@@ -586,8 +631,16 @@ function drawMap() {
     mapZoomOut.disabled = scale <= .25;
     const xAt = x => (x - minX) * scale;
     const yAt = y => (y - minY) * scale;
-    if (!overview.hidden) overviewView=drawOverview(overview,scene,scene.bounds ?? {left,right,top,bottom},
-        {minX,minY,scale,width,height},mapSelection);
+    if (!overview.hidden) {
+        const bounds = overviewGesture?.view.bounds ?? scene.bounds ?? {
+            left:Math.min(left,...(scene.coverage??[]).map(c=>c.x-c.radius)),
+            right:Math.max(right,...(scene.coverage??[]).map(c=>c.x+c.radius)),
+            top:Math.min(top,...(scene.coverage??[]).map(c=>c.y-c.radius)),
+            bottom:Math.max(bottom,...(scene.coverage??[]).map(c=>c.y+c.radius))
+        };
+        const rendered=drawOverview(overview,scene,bounds,{minX,minY,scale,width,height},mapSelection,inspectedKey);
+        if (rendered) overviewView={...rendered,bounds};
+    }
     const target = 66 / scale;
     const magnitude = 10 ** Math.floor(Math.log10(target));
     const grid = [1, 2, 5, 10].find(step => step * magnitude >= target) * magnitude;
@@ -755,6 +808,7 @@ function refreshDiagnostics() {
 telemetryPanel.addEventListener("toggle",refreshDiagnostics);
 rawDetails.addEventListener("toggle",refreshDiagnostics);
 function renderDiagnostics(state,scenario) {
+    if (android) return;
     rawDetails.hidden=!state;
     if (state && (root.dataset.screen!=="systems" || !telemetryPanel.open)) return;
     rawState.textContent=state && rawDetails.open ? JSON.stringify(session?.wire,null,2) : "";
@@ -1045,6 +1099,10 @@ function updateControls() {
     updateRoomTools();
     renderCompetitiveHud(state);
     ffaLobby.hidden = ffaWorkshop.hidden = ffaAutoplay.hidden = true;
+    if (android) {
+        updateObserverControls(state);
+        return;
+    }
     if (session?.scenario!==FFA && unit.dataset.ffa) {
         delete unit.dataset.ffa;
         unit.replaceChildren(...unitOptions.map(([value,label])=>new Option(label,value)));
@@ -1131,6 +1189,20 @@ function updateControls() {
         button.hidden = !assembly || !eligible[button.dataset.order];
         button.disabled = !manual;
     }
+}
+
+function updateObserverControls(state) {
+    updateLobbyMode();
+    newMissionButton.disabled = demoMissionButton.disabled = findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
+    const canAutomate=session && !session.observe && state?.phase==="RUNNING" && session.scenario!==PVP;
+    ffaAutoplay.hidden=!canAutomate || !!session.demo;
+    stopDemoButton.hidden=!session?.demo || state?.phase!=="RUNNING";
+    if (session?.scenario===FFA && state?.phase==="WAITING") updateFfaLobby(session,state);
+    const cameras=battleNav.querySelector('[data-screen="systems"]');
+    cameras.hidden=!(session?.scenario===CAMERA_MISSION && state?.camera) && debugCamera.panel.hidden;
+    if (cameras.hidden && root.dataset.screen==="systems") showBattleScreen("field");
+    cameraPanel.sync(session,state,root.dataset.screen==="systems");
+    updateMapControls();
 }
 
 function competitiveStatus(state) {
@@ -1327,11 +1399,13 @@ ffaStart.addEventListener("click",async()=>{
 });
 
 ffaAutoplay.addEventListener("click",()=>{
-    if (session?.scenario!==FFA || ffaAutoplay.hidden || ffaAutoplay.disabled) return;
+    if (!session || session.observe || session.demo || session.latest?.phase!=="RUNNING" ||
+            (android ? session.scenario===PVP : session.scenario!==FFA) || ffaAutoplay.hidden || ffaAutoplay.disabled) return;
     const current=session;
-    current.demo={started:true,moves:new Map()};
+    current.demo={started:!android,moves:new Map()};
+    if (android) current.speedlinkStarted=false;
     updateControls();
-    void runDemo(current,current.demo);
+    if (!android) void runDemo(current,current.demo);
 });
 ffaBlueprint.addEventListener("change",updateControls);
 ffaWave.addEventListener("change",updateControls);
@@ -1403,13 +1477,13 @@ function releaseSpeedlink(current) {
 }
 
 async function openSpeedlink(current, control) {
-    if (!current || control && current.observe || current.speedlinkOpening || current.speedlink?.control === control) return;
+    if (!current || control && (current.observe || android && !current.demo) || current.speedlinkOpening || current.speedlink?.control === control) return;
     current.speedlinkOpening = true;
     updateControls();
     let channel;
     try {
         await releaseSpeedlink(current);
-        if (session !== current || current.latest?.phase !== "RUNNING") return;
+        if (session !== current || current.latest?.phase !== "RUNNING" || android && control && !current.demo) return;
         const id = current.scenario === FFA ? current.latest.arena?.units.find(actor=>actor.id===unit.value&&actor.wave)?.id
             : current.scenario === RECOVERY ? "relay"
             : current.latest.units.find(unit => unit.abilities.includes("WAVESPEEDLINK"))?.id;
@@ -1490,7 +1564,7 @@ async function poll(current) {
             current.timer = setTimeout(() => poll(current), 1200);
             return;
         }
-        if (current.scenario === "wave-speedlink" && !current.observe && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
+        if (current.scenario === "wave-speedlink" && !current.observe && (!android || current.demo) && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
             current.speedlinkStarted = true;
             openSpeedlink(current, !current.observe);
         } else if (current.scenario !== "wave-speedlink" && current.demo && !current.demo.started) {
@@ -1645,7 +1719,7 @@ function beginSession(connection, auto = false) {
     roomActionStatus.textContent = "";
     invitePicker.hidden=true;
     revealKey.textContent="Показать ключ подключения";
-    inviteKind.value=connection.observe?"observationCode":"controlCode";
+    inviteKind.value=connection.observe || android?"observationCode":"controlCode";
     revealKey.setAttribute("aria-expanded","false");
     crewPanel.open=false;
     delete crewPanel.dataset.phase;
@@ -1797,7 +1871,7 @@ function cancelCreation() {
 
 async function sendManual(order) {
     const current = session;
-    if (!current?.latest || current.sending || current.demo || current.observe) return;
+    if (android || !current?.latest || current.sending || current.demo || current.observe) return;
     current.sending = true;
     updateControls();
     try {
@@ -2119,7 +2193,7 @@ stopDemoButton.addEventListener("click", () => {
     cancelDemoMoves(session,demo);
     releaseSpeedlink(session);
     cameraPanel.stop();
-    feedback("Автопрохождение остановлено. Можно продолжить вручную.");
+    feedback(android ? "Автопрохождение остановлено." : "Автопрохождение остановлено. Можно продолжить вручную.");
     updateControls();
 });
 startControl.addEventListener("click", () => openSpeedlink(session, true));
@@ -2130,10 +2204,11 @@ closeLink.addEventListener("click", () => {
     feedback("Канал WaveSpeedlink закрыт");
     updateControls();
 });
-bindSteering(speedlinkInputs, () => root.dataset.screen==="room" || leaveDialog.open ? null : session?.speedlink);
+if (!android) bindSteering(speedlinkInputs, () => root.dataset.screen==="room" || leaveDialog.open ? null : session?.speedlink);
 function resetMapInput() {
     mapCamera = null;
     mapGesture = null;
+    overviewGesture = null;
     mapSelection.clear();
     inspectedKey=null;
     multiPick=false;
@@ -2150,7 +2225,7 @@ function resetMapInput() {
 
 function mapOrdersAvailable() {
     const state = session?.latest;
-    return state?.phase === "RUNNING" && !session.observe && !session.demo && (!state.competitive || !!state.arena);
+    return !android && state?.phase === "RUNNING" && !session.observe && !session.demo && (!state.competitive || !!state.arena);
 }
 
 function commandsFor(marker) {
@@ -2192,6 +2267,11 @@ function renderMapUnitButtons(markers) {
 }
 
 function updateMapControls() {
+    if (android) {
+        mapCommandBar.hidden = !session?.latest || session.latest.phase==="WAITING";
+        renderSelectionHud();
+        return;
+    }
     const enabled = mapOrdersAvailable();
     const markers = scene.markers.filter(m=>m.unitId && !m.stale);
     const selectable = new Set(markers.map(marker => marker.unitId));
@@ -2276,7 +2356,7 @@ function setMapSelection(ids, extend, toggle = false) {
     const lead = mapSelection.values().next().value;
     const option = lead && [...unit.options].find(item => selectedUnitId(session, item.value) === lead);
     if (option) unit.value = option.value;
-    mapFeedback("");
+    if (!android) mapFeedback("");
     updateControls();
     drawMap();
 }
@@ -2294,7 +2374,7 @@ function inspectedMarker() {
 function chooseObject(marker) {
     setMapSelection([],false);
     inspectedKey=markerKey(marker);
-    mapFeedback("");
+    if (!android) mapFeedback("");
     updateMapControls(); drawMap();
 }
 function markedUnits() {return scene.markers.filter(m=>m.unitId && mapSelection.has(m.unitId));}
@@ -2385,7 +2465,7 @@ function renderSelectionHud() {
     const actor=single && selectedActor(single);
     const ownBase=single && ["center","workshop"].includes(single.kind) && !single.targetUnitId &&
         (!state.competitive || single.team===state.competitive.team);
-    hud["selection-title"].textContent=single ? nameOf(single) : chosen.length ? "Выбрано дронов · "+chosen.length : "Выберите объект";
+    hud["selection-title"].textContent=single ? nameOf(single) : chosen.length ? "Выбрано дронов · "+chosen.length : android ? "Коснитесь объекта на карте" : "Выберите объект";
     hud["selection-side"].textContent=TEAM_NAME[single?.team ?? actor?.team] ?? "";
     const icons=hud["selection-icons"], iconMarkers=chosen.length>1 ? chosen : [];
     const signature=JSON.stringify(iconMarkers.map(m=>[markerKey(m),m.kind,m.team,unitSymbol(m),nameOf(m)]));
@@ -2406,6 +2486,8 @@ function renderSelectionHud() {
         }));
     }
     const rows=single ? selectionFacts(single,actor,state,ownBase) : [];
+    if (android && single?.kind==="pile" && !rows.some(([key])=>key==="В куче"))
+        rows.push(["В куче","Количество неизвестно"]);
     const detector=single?.unitId && session.wire?.observations.find(v=>v.locator.id===single.unitId)?.locator;
     if (Number.isFinite(detector?.sightRadiusMeters)) rows.push(["Обзор",detector.sightRadiusMeters.toFixed(1)+" м"]);
     if (actor?.orders && !Array.isArray(actor.orders)) {
@@ -2416,10 +2498,12 @@ function renderSelectionHud() {
     const factsPanel=document.querySelector("#selection-details");
     factsPanel.hidden=!single;
     const identity=single ? markerKey(single) : "";
-    if (factsPanel.dataset.object!==identity) { factsPanel.dataset.object=identity; factsPanel.open=false; }
-    renderSelectionFacts(hud["selection-facts"],rows.filter(([label])=>primaryFacts.has(label)));
-    renderSelectionFacts(document.querySelector("#selection-measurements"),rows.filter(([label])=>!primaryFacts.has(label)));
+    if (factsPanel.dataset.object!==identity) { factsPanel.dataset.object=identity; factsPanel.open=!!android && !droneId(single ?? {}); }
+    const headline=([label])=>primaryFacts.has(label) || android && (label==="Энергия" || label==="Высота");
+    renderSelectionFacts(hud["selection-facts"],rows.filter(headline));
+    renderSelectionFacts(document.querySelector("#selection-measurements"),rows.filter(row=>!headline(row)));
     renderEquipment(hud["selection-equipment"],hud["part-description"],single && droneId(single)?partLoadout(single,actor):[],single && markerKey(single));
+    if (android) return;
     const can=mapOrdersAvailable(), available=new Set(can?chosen.flatMap(commandsFor):[]);
     const busy=!!session.sending;
     hud["map-multi"].hidden=!touchMap || !mapUnits.children.length;
@@ -2597,7 +2681,7 @@ canvas.addEventListener("pointerdown", event => {
         if (mapTouches.size !== 1 || mapGesture) return;
     }
     mapGesture = {id:event.pointerId, start:point, end:point, projection, camera:{...mapCamera},
-        type:touch ? "tap" : event.button ? "pan" : "select", command:event.button === 2,
+        type:android ? "inspect" : touch ? "tap" : event.button ? "pan" : "select", command:event.button === 2,
         dragging:false, extend:event.shiftKey};
 });
 canvas.addEventListener("pointermove", event => {
@@ -2614,7 +2698,7 @@ canvas.addEventListener("pointermove", event => {
     const dx = point.x - mapGesture.start.x, dy = point.y - mapGesture.start.y;
     mapGesture.end = point;
     mapGesture.dragging ||= Math.hypot(dx, dy) >= DRAG_THRESHOLD;
-    if (mapGesture.type === "pan" && mapGesture.dragging) {
+    if ((mapGesture.type === "pan" || mapGesture.type === "inspect") && mapGesture.dragging) {
         const {x, y, scale} = mapGesture.camera;
         mapCamera = { x:x - dx / scale, y:y - dy / scale, scale };
     }
@@ -2630,6 +2714,15 @@ canvas.addEventListener("pointerup", event => {
     const gesture = mapGesture;
     mapGesture = null;
     const point = screenPoint(event);
+    if (gesture.type === "inspect") {
+        if (!gesture.dragging) {
+            const object=objectAt(point,gesture.projection);
+            if (object?.unitId) setMapSelection([object.unitId],false);
+            else if (object) chooseObject(object);
+            else setMapSelection([],false);
+        }
+        return;
+    }
     if (gesture.type === "pan") {
         if (gesture.command && !gesture.dragging) {
             const mode=mapMode ?? "order";mapMode=null;updateMapControls();void orderFromMap(point,mode);
@@ -2742,6 +2835,7 @@ hud["map-stop"].onclick=async()=>{
     } finally {current.sending=false;if(session===current)updateControls();}
 };
 document.addEventListener("keydown",event=>{
+    if (android) return;
     if (root.dataset.screen!=="field" || event.defaultPrevented || event.isComposing || event.altKey || event.repeat || !session?.latest ||
         mapCommandBar.hidden || document.querySelector("dialog[open]") || event.target.closest?.("input,textarea,select,[contenteditable=true],#drone-model-panel,#mcp-connection")) return;
     if (!event.target.closest?.(".map-card,#battle-nav") && event.target!==document.body) return;
@@ -2885,7 +2979,7 @@ function updateRoomTools() {
         crewPanel.dataset.phase=phase;
     }
     const missionLabel=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
-    document.querySelector("#room-mode").textContent=missionLabel+" · "+(phase==="WAITING"?"ожидание игроков":current.observe?"наблюдение":"управление");
+    document.querySelector("#room-mode").textContent=missionLabel+" · "+(phase==="WAITING"?"ожидание игроков":current.demo && android?"автопрохождение":current.observe || android?"наблюдение":"управление");
     renderRoster(current);
     updateInvitations(current);
     const waiting = current?.latest?.phase === "WAITING";
@@ -3160,7 +3254,9 @@ document.querySelector("#qr-file").addEventListener("change",async event=>{
     } catch { status("На изображении не найден QR-код комнаты W22NDC.","error"); }
     finally { bitmap?.close(); }
 });
-new ResizeObserver(drawMap).observe(canvas);
+const mapResizer = new ResizeObserver(drawMap);
+mapResizer.observe(canvas);
+mapResizer.observe(overview);
 document.fonts?.load('11px "IBM Plex Mono"').then(drawMap, () => {});
 renderState(null);
 updateControls();

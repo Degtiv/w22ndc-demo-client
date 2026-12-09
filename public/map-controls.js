@@ -1,4 +1,4 @@
-import { symbolSize,worldFootprint } from "./tactical-symbols.js";
+import { markerHeading, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
 
 const CLICK_RADIUS = 12;
 export const DRAG_THRESHOLD = 5;
@@ -21,20 +21,27 @@ export function hitMarker(markers, point, projection) {
         if (marker.stale) continue;
         const position = toScreen(marker, projection);
         const dx = point.x-position.x, dy = point.y-position.y;
-        const size = symbolSize(marker,projection.scale);
-        const radius = Math.max(CLICK_RADIUS,size.width/2);
         const distance = Math.hypot(dx,dy);
-        const shape = worldFootprint(marker);
-        let hit = distance <= radius;
-        if (shape?.radius) hit ||= distance <= shape.radius*projection.scale;
-        else if (shape) {
-            const c = Math.cos(shape.heading), s = Math.sin(shape.heading);
-            const across = Math.abs(dx*c+dy*s), along = Math.abs(-dx*s+dy*c);
-            hit ||= across <= shape.width*projection.scale/2 && along <= shape.depth*projection.scale/2;
-        }
+        const hit = distance <= CLICK_RADIUS || hitsSymbol(marker,dx,dy,projection.scale);
         if (hit && distance < bestDistance) { closest = marker; bestDistance = distance; }
     }
     return closest;
+}
+
+function hitsSymbol(marker, dx, dy, scale) {
+    if (unitMarker(marker)) {
+        const {width,height} = symbolSize(marker,scale);
+        const heading = markerHeading(marker);
+        const c = Math.cos(heading), s = Math.sin(heading);
+        const x = 2*Math.abs(dx*c+dy*s)/width, y = 2*Math.abs(-dx*s+dy*c)/height;
+        const {air} = unitSymbol(marker);
+        return air === true ? x*x+y*y <= 1 : air === false ? x <= 1 && y <= 1 : x+y <= 1;
+    }
+    const shape = worldFootprint(marker);
+    if (shape?.radius) return Math.hypot(dx,dy) <= shape.radius*scale;
+    if (!shape) return false;
+    const c = Math.cos(shape.heading), s = Math.sin(shape.heading);
+    return Math.abs(dx*c+dy*s) <= shape.width*scale/2 && Math.abs(-dx*s+dy*c) <= shape.depth*scale/2;
 }
 
 export function unitsInRectangle(markers, area, projection) {

@@ -152,8 +152,9 @@ export async function createScene(canvas) {
 }
 
 export class DebugCameraPanel {
-    constructor(request) {
+    constructor(request, spectatorUi=false) {
         this.request = request;
+        this.spectatorUi=spectatorUi;
         this.panel = document.querySelector("#debug-camera");
         this.canvas = this.panel.querySelector("canvas");
         this.toggle = this.panel.querySelector("#debug-video");
@@ -161,12 +162,14 @@ export class DebugCameraPanel {
         this.controls = this.panel.querySelectorAll("[data-debug-aim],[data-debug-fly]");
         this.focus = this.panel.querySelector("#debug-focus");
         this.zoom = this.panel.querySelector("#debug-zoom");
-        this.focus.addEventListener("change", () => void this.aimAtUnit());
         this.zoom.addEventListener("change", () => {
             if(this.frame && this.scene)this.scene.draw(this.frame,Number(this.zoom.value));
         });
         this.toggle.addEventListener("click", () => this.socket ? this.stop() : void this.start());
-        for (const button of this.controls) button.addEventListener("click", () => void this.command(button));
+        if (!spectatorUi) {
+            this.focus.addEventListener("change", () => void this.aimAtUnit());
+            for (const button of this.controls) button.addEventListener("click", () => void this.command(button));
+        }
     }
 
     sync(connection, enabled) {
@@ -177,7 +180,8 @@ export class DebugCameraPanel {
     }
 
     updateButtons() {
-        this.toggle.textContent = this.socket ? "Остановить трансляцию" : "Начать трансляцию";
+        this.toggle.textContent = this.spectatorUi ? (this.socket ? "Закрыть видео" : "Смотреть видео")
+            : this.socket ? "Остановить трансляцию" : "Начать трансляцию";
         for (const button of this.controls) button.disabled = !this.frame || this.connection?.observe || this.sending;
         this.focus.disabled=!this.frame || this.connection?.observe || this.sending || this.focus.options.length<2;
         this.zoom.disabled=!this.frame;
