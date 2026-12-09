@@ -162,7 +162,8 @@ const ffaAutoplay = document.querySelector("#ffa-autoplay");
 const unitOptions = [...unit.options].map(option => [option.value,option.textContent]);
 const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",
     LARGE:"Тяжёлый танк",DEBUG_SCOUT:"DEBUG_SCOUT"};
-const PUBLIC_SERVER = "https://w22ndc.sknt.ru";
+const serverInput = form.elements.server;
+const PUBLIC_SERVER = serverInput.defaultValue;
 const campaignOptions = missionOptions.filter(option => !competitive(option.value));
 let lastCampaignMission = form.elements.mission.value;
 const joinRequests = new Map();
@@ -198,19 +199,28 @@ themeToggle.addEventListener("click", () => {
     }
 });
 
+const serverPreference = "w22ndc-server";
+serverInput.placeholder = PUBLIC_SERVER;
+try {
+    const savedOrigin = gameServerOrigin(localStorage.getItem(serverPreference));
+    if (savedOrigin && !/^https?:\/\/degtech\.sknt\.ru:18080$/.test(savedOrigin)) {
+        serverInput.value = savedOrigin;
+    } else {
+        localStorage.removeItem(serverPreference);
+    }
+} catch { /* The HTML default works when local storage is unavailable. */ }
+
+serverInput.addEventListener("change", () => {
+    if (!serverInput.value.trim()) serverInput.value = PUBLIC_SERVER;
+    const origin = gameServerOrigin(serverInput.value);
+    if (!origin) return;
+    serverInput.value = origin;
+    try { localStorage.setItem(serverPreference, origin); } catch {}
+});
+
 if (android) {
     root.classList.add("android-client");
-    const server = form.elements.server;
-    const preference = "w22ndc-server";
-    const savedOrigin = gameServerOrigin(localStorage.getItem(preference));
-    if (!savedOrigin) localStorage.removeItem(preference);
-    server.value = savedOrigin ?? PUBLIC_SERVER;
-    server.placeholder = PUBLIC_SERVER;
-    server.pattern = "https://.*";
-    server.addEventListener("change", () => {
-        const origin = gameServerOrigin(server.value);
-        if (origin) localStorage.setItem(preference, origin);
-    });
+    serverInput.pattern = "https://.*";
     document.querySelector("#mobile-privacy").hidden = false;
     const qr = document.querySelector("#mcp-scan-code");
     qr.hidden = false;
