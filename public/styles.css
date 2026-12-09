@@ -733,3 +733,107 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 .invite-key { display:block; font:700 1.65rem var(--mono); letter-spacing:.14em; user-select:all; }
 [data-waiting="true"] .dashboard { display:none; }
 @media(max-width:700px){.crew-layout {grid-template-columns:1fr;} .room-staging .section-header{align-items:flex-start;} }
+
+/* Battle navigation keeps the same room and selection in all three views. */
+#battle-nav { display:flex; gap:3px; align-items:center; }
+#battle-nav button { flex:1 1 auto; white-space:nowrap; min-width:max-content; border-radius:8px; padding:4px 12px; }
+#battle-nav [aria-current] { flex-grow:1.28; border-color:var(--outline); color:var(--ink); font-weight:740; }
+#battle-nav button:hover:enabled { border-color:var(--control-hover); }
+[data-view=game] main { max-width:none; padding:8px 12px; gap:8px; }
+[data-view=game] .page-header { display:flex; flex-wrap:wrap; gap:4px 12px; }
+[data-view=game] .page-actions { display:flex; gap:5px; }
+[data-view=game] .project { margin-right:auto; }
+[data-view=game]:not([data-screen=room]) :is(.intro,#room-tools,#mcp-connection,#disconnect,#mcp-open,#theme-toggle,#mobile-privacy),
+[data-view=game]:not([data-screen=field]) :is(.map-card,#mission-result),
+[data-view=game]:not([data-screen=systems]) .workbench,
+[data-view=game][data-screen=room] .dashboard { display:none; }
+[data-view=game] .game-title { display:none; }
+[data-view=game] .intro { justify-content:flex-end; border:0; }
+[data-screen=room] main,[data-screen=systems] main { align-content:start; }
+[data-screen=systems] .workbench { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); align-items:start; }
+.workbench > :is(#debug-camera,#camera-panel,#drone-model-panel) { grid-column:1/-1; }
+.workbench > :is(#drone-model-panel,.map-key) { margin:0; padding:8px 12px; background:var(--panel); border-radius:12px; }
+#operation-status:empty, #operation-status:has(:only-child:empty) { display:none; }
+#operation-status p { margin:0; }
+#play-controls:not(:has(#command-row:not([hidden]) button:not([hidden]),#ffa-workshop:not([hidden]),#recovery-controls:not([hidden]),#assembly-parts:not([hidden]),#speedlink-controls:not([hidden]),#locator-result:not([hidden]))) { display:none; }
+
+[data-view=game][data-screen=field] main {
+    height:100vh; height:100dvh; min-height:270px; display:flex; flex-direction:column;
+}
+[data-screen=field] .dashboard { flex:1; min-height:0; display:flex; align-items:stretch; }
+[data-screen=field] .map-card { flex:1; min-height:0; display:flex; flex-direction:column; border-radius:12px; overflow:hidden; }
+[data-screen=field] .map-card > .section-header { flex-wrap:nowrap; padding:5px 10px; gap:8px; }
+.battle-objective { flex:1 1 120px; min-width:0; }
+.battle-objective h2 { font-size:1.02rem; }
+.battle-objective #mission-goal:not(:empty) { margin:2px 0 0; padding:0; border:0; background:none; font-size:.8rem; line-height:1.25; }
+[data-screen=field] .map-actions { gap:3px; flex-wrap:nowrap; }
+[data-screen=field] :is(#map-actions,#battle-nav) button { min-height:34px; }
+[data-screen=field] .pvp-hud { margin:0 8px 4px; }
+[data-screen=field] .map-field { flex:1; min-height:74px; height:auto; margin:0 6px; border-radius:8px; }
+#overview-toggle,#overview { position:absolute; right:6px; z-index:1; background:#18283b; color:#e4edfa; }
+#overview-toggle { top:6px; min-height:30px; border:1px solid #536a83; padding:3px 8px; font-size:.75rem; border-radius:6px; }
+#overview { top:42px; width:clamp(115px,14vw,194px); height:clamp(72px,10vw,122px); border:1px solid #71879f; border-radius:4px; cursor:crosshair; }
+.map-object-actions { z-index:2; max-height:95%; overflow:auto; }
+[data-screen=field] .map-command-bar {
+    flex:none; max-height:43%; overflow:auto; overscroll-behavior:contain;
+    margin:4px 6px; padding:6px 8px; gap:4px 16px; border-radius:8px; align-items:start;
+}
+.selection-readout { display:flex; align-items:center; align-content:start; flex-wrap:wrap; gap:4px 10px; }
+.selection-heading { gap:5px; }
+#selection-facts { margin:0; }
+#selection-measurements { display:grid; grid-template-columns:max-content 1fr; gap:3px 10px; margin:4px 0; }
+#selection-measurements dd { margin:0; font-family:var(--mono); }
+#selection-details { order:4; font-size:.78rem; }
+#selection-details[open] { flex:1 0 100%; }
+#selection-details summary { padding:2px; min-height:22px; color:var(--muted); }
+.selection-readout .equipment-strip:not(:empty),.selection-readout .selection-icons:not(:empty) {
+    display:flex; flex-wrap:nowrap; max-width:100%; overflow-x:auto; margin:0; gap:3px;
+}
+.equipment-strip button,.unit-portrait { flex:none; }
+.selection-icons:empty,.equipment-strip:empty,.command-console .command-row:not(:has(> :not([hidden]))),#selection-facts:empty { display:none; }
+.command-console { align-self:start; display:flex; align-items:start; flex-wrap:wrap; gap:4px; }
+.command-console .command-row { gap:3px; }
+.command-console button { min-height:32px; border-radius:6px; }
+#map-touch-order { border-color:var(--outline); }
+.roster-line { grid-column:1/-1; display:flex; min-width:0; flex-wrap:nowrap; padding-top:4px; }
+.roster-line>span { white-space:nowrap; }
+.roster-line .map-units { flex:1 1 0; overflow-x:auto; flex-wrap:nowrap; gap:3px; }
+.map-units button { flex:none; }
+.roster-line button { min-height:29px; }
+#map-command-status { font-size:.82rem; line-height:1.3; }
+[data-screen=field] #mission-result:not([hidden]) { max-height:46dvh; overflow:auto; flex-shrink:0; }
+@media (max-width:720px) {
+    [data-view=game] main { padding:4px; gap:3px; }
+    [data-view=game] .project { font-size:.93rem; gap:3px; }
+    [data-view=game] .project img { width:24px; height:24px; }
+    #battle-nav button { padding-inline:8px; }
+    [data-view=game]:not([data-screen=room]) #connection-status[data-tone=live] { position:absolute; inset:0 auto auto 0; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+    [data-screen=field] #map-scale { display:none; }
+    [data-screen=field] .map-card > .section-header { flex-wrap:wrap; padding:4px 6px; }
+    [data-screen=field] .map-actions { flex-wrap:wrap; }
+    .command-console { grid-row:1; }
+    .selection-readout { gap:2px 8px; }
+    .roster-line { gap:4px; }
+}
+@media (pointer:coarse) {
+    :is(#battle-nav,#map-actions,.command-console,.equipment-strip,.roster-line) button,
+    #overview-toggle,.selection-icons button { min-height:44px !important; min-width:44px; }
+    #overview { top:56px; }
+    #selection-details summary { min-height:44px; line-height:40px; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+    [data-screen=field] .map-card { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(255px,1fr); grid-template-rows:auto auto minmax(0,1fr); }
+    [data-screen=field] .map-card > .section-header { grid-area:1/1; }
+    [data-screen=field] .pvp-hud { grid-area:2/1; }
+    [data-screen=field] .map-field { grid-area:3/1; margin-bottom:5px; }
+    [data-screen=field] .map-command-bar { grid-area:1/2/4/3; align-self:stretch; align-content:start; max-height:100%; grid-template-columns:minmax(0,1fr); gap:5px; margin-left:0; }
+    .command-console { grid-row:1; }
+    [data-screen=field] #map-scale { display:none; }
+}
+
+#battle-nav [aria-current=page] { background:var(--tonal); }
+[data-view=game] [data-screen=field],[data-view=game] [data-screen=systems],[data-view=game] [data-screen=room] { transition:flex-grow var(--spring-layout),background-color var(--effects),border-color var(--effects); }
+#equipment-strip:empty, #selection-measurements:empty { display:none; }
+@media (max-width:380px) {
+    [data-view=game] .project { font-size:0; gap:0; }
+}

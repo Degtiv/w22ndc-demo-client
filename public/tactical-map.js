@@ -7,6 +7,47 @@ const INK = "#e8f1ff";
 const ORDER = "#ded5ff";
 const FILL = "#15263a";
 
+export function drawOverview(canvas, scene, bounds, viewport, selected) {
+    const width=canvas.clientWidth, height=canvas.clientHeight;
+    if (!width || !height) return null;
+    const ratio=window.devicePixelRatio || 1;
+    if (canvas.width!==Math.round(width*ratio)) canvas.width=Math.round(width*ratio);
+    if (canvas.height!==Math.round(height*ratio)) canvas.height=Math.round(height*ratio);
+    const ctx=canvas.getContext("2d");
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    const scale=Math.min((width-10)/Math.max(25,bounds.right-bounds.left),(height-10)/Math.max(25,bounds.bottom-bounds.top));
+    const minX=(bounds.left+bounds.right-width/scale)/2, minY=(bounds.top+bounds.bottom-height/scale)/2;
+    const xAt=x=>(x-minX)*scale, yAt=y=>(y-minY)*scale;
+    ctx.fillStyle=FILL;
+    ctx.fillRect(0,0,width,height);
+    ctx.save();
+    clipCoverage(ctx,scene,{width,height,scale,xAt,yAt});
+    ctx.fillStyle=WORLD_STROKE;
+    for (const w of scene.walls) {
+        ctx.fillRect(xAt(w.x-w.width/2),yAt(w.y-w.height/2),Math.max(1,w.width*scale),Math.max(1,w.height*scale));
+    }
+    for (const m of scene.markers) {
+        if (m.stale) continue;
+        const x=xAt(m.x), y=yAt(m.y);
+        const base=m.kind==="center" || m.kind==="workshop";
+        const size=base?5:3;
+        ctx.fillStyle=TEAM_COLORS[m.team] ?? (m.unitId?"#a5cbff":m.kind==="pile"?"#dcb27c":INK);
+        ctx.fillRect(x-size/2,y-size/2,size,size);
+        if (selected.has(m.unitId)) {
+            ctx.strokeStyle=INK;
+            ctx.strokeRect(x-3.5,y-3.5,7,7);
+        }
+    }
+    ctx.restore();
+    const clamp=(n,max)=>Math.max(1,Math.min(max-1,n));
+    const left=clamp(xAt(viewport.minX),width), top=clamp(yAt(viewport.minY),height);
+    const right=clamp(xAt(viewport.minX+viewport.width/viewport.scale),width);
+    const bottom=clamp(yAt(viewport.minY+viewport.height/viewport.scale),height);
+    ctx.strokeStyle="#b9eedc";
+    ctx.strokeRect(left,top,right-left,bottom-top);
+    return {minX,minY,scale};
+}
+
 function stroke(ctx, points, closed = false, fill = false) {
     ctx.beginPath();
     ctx.moveTo(...points[0]);

@@ -59,7 +59,8 @@ export function projectLocatorView(summary, observations, previous, report) {
             abilities: drone.speedlinkLinked ? ["WAVESPEEDLINK"] : [] }));
         return { ...core, units, collector:ground.collector?.position, pursuer: aircraft.pursuer?.position, relay: aircraft.relay?.position,
             altitudeMeters: flyer?.altitudeMeters, systems: flyer?.systems, visibleTarget: target,
-            radioLinked: flyer?.radioLinked, speedlinkLinked: flyer?.speedlinkLinked, camera: lead?.locator.camera,
+            radioLinked: flyer?.radioLinked, speedlinkLinked: flyer?.speedlinkLinked,
+            camera: observations.findLast(view => view.locator.camera)?.locator.camera,
             captureTicks: facts?.capture?.ticks, requiredTicks: facts?.capture?.requiredTicks ?? 0 };
     }
     if (scenario === "recovery") {

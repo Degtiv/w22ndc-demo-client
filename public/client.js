@@ -1,5 +1,5 @@
 import { installedParts, partKey } from "./world-models.js";
-import { drawTacticalMap,clipCoverage,portrait } from "./tactical-map.js";
+import { drawTacticalMap,drawOverview,clipCoverage,portrait } from "./tactical-map.js";
 import { MAP_SYMBOLS, footprintScreenBounds, unitMarker, unitSymbol } from "./tactical-symbols.js";
 import { mapOrders, rememberMapContacts, withObservedObjects,markerKey,inSight,locatorCoverage } from "./tactical-scene.js";
 import { partLoadout,selectionFacts,renderEquipment } from "./selection-hud.js";
@@ -65,9 +65,6 @@ const mcpPanel = document.querySelector("#mcp-connection");
 const mcpMessage = document.querySelector("#mcp-message");
 const inviteDetails = document.querySelector("#invite-details");
 const ownAccess = document.querySelector("#own-access");
-const roomSlots = document.querySelector("#room-slots");
-const opponentAccess = document.querySelector("#opponent-access");
-const observerAccess = document.querySelector("#observer-access");
 const handoffDetails = document.querySelector("#handoff-details");
 const accessFile = document.querySelector("#access-file");
 const lobbySettings = document.querySelector("#lobby-settings");
@@ -84,11 +81,7 @@ const joinRoomButton = document.querySelector("#join-room");
 const roomList = document.querySelector("#room-list");
 const roomOptions = document.querySelector("#room-options");
 const roomFeedback = document.querySelector("#room-feedback");
-const activeRoomCode = document.querySelector("#active-room-code");
-const observationCode = document.querySelector("#observation-code");
 const handoffSlot = document.querySelector("#handoff-slot");
-const pvpTarget = document.querySelector("#pvp-target");
-const pvpTargetLabel = document.querySelector("#pvp-target-label");
 const resignMatch = document.querySelector("#resign-match");
 const pvpReturn = document.querySelector("#pvp-return");
 const pvpHud = document.querySelector("#pvp-hud");
@@ -98,7 +91,6 @@ const pvpAmmo = document.querySelector("#pvp-ammo");
 const pvpCargo = document.querySelector("#pvp-cargo");
 const stopDemoButton = document.querySelector("#stop-demo");
 const controls = document.querySelector("#play-controls");
-const controlsTitle = document.querySelector("#controls-title");
 const campaignStats = document.querySelector("#campaign-stats");
 const resultPanel = document.querySelector("#mission-result");
 const resultTitle = document.querySelector("#result-title");
@@ -111,9 +103,7 @@ const nextMissionButton = document.querySelector("#next-mission");
 const missionOptions = [...form.elements.mission.options];
 const campaignLog = new Map();
 const missionGoal = document.querySelector("#mission-goal");
-const moveForm = document.querySelector("#move-order");
 const commandRow = document.querySelector("#command-row");
-const unitLabel = document.querySelector("#unit-label");
 const unit = document.querySelector("#order-unit");
 const mapTurn = document.querySelector("#map-turn");
 const altitudeControls = document.querySelector("#altitude-controls");
@@ -121,17 +111,12 @@ const altitudeDown = document.querySelector("#altitude-down");
 const altitudeUp = document.querySelector("#altitude-up");
 const altitudeValue = document.querySelector("#altitude-value");
 const ALTITUDE_STEP = 2;
-const cancelButton = document.querySelector("#cancel-orders");
-const pileControls = document.querySelector("#pile-controls");
-const sourcePile = document.querySelector("#source-pile");
 const assemblyParts = document.querySelector("#assembly-parts");
 const stockChoices = document.querySelector("#stock-choices");
 const recoveryControls = document.querySelector("#recovery-controls");
 const spareChoices = document.querySelector("#spare-choices");
 const repairButton = document.querySelector("#repair");
 const orderButtons = [...document.querySelectorAll("[data-order]")];
-const orderFeedback = document.querySelector("#order-feedback");
-const scanButton = document.querySelector("#scan-locator");
 const scanPanel = document.querySelector("#locator-result");
 const scanSummary = document.querySelector("#locator-summary");
 const scanObjects = document.querySelector("#locator-objects");
@@ -157,7 +142,6 @@ const ffaBuild = document.querySelector("#ffa-build");
 const ffaWave = document.querySelector("#ffa-wave-module");
 const ffaCustom = document.querySelector("#ffa-custom");
 const ffaCustomParts = document.querySelector("#ffa-custom-parts");
-const ffaRepair = document.querySelector("#ffa-repair");
 const ffaAutoplay = document.querySelector("#ffa-autoplay");
 const unitOptions = [...unit.options].map(option => [option.value,option.textContent]);
 const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",
@@ -275,6 +259,49 @@ let inspectedUnits = new Map();
 let inspectionRequest = null;
 const hud = Object.fromEntries(["selection-title","selection-side","selection-icons","selection-facts","selection-equipment","part-description",
     "map-attack","map-stop","map-scan","map-center","map-multi","map-workshop","map-cargo-actions","map-link","map-optics"].map(id=>[id,document.getElementById(id)]));
+const battleNav=document.querySelector("#battle-nav");
+function showBattleScreen(name) {
+    root.dataset.screen=name;
+    for (const button of battleNav.querySelectorAll("button")) {
+        if (button.dataset.screen===name) button.setAttribute("aria-current","page");
+        else button.removeAttribute("aria-current");
+    }
+    const parent=name==="field"?mapCommandBar:document.querySelector("#operation-status");
+    if (mapStatus.parentNode!==parent) parent.append(mapStatus);
+    if (name==="room" && session?.speedlink?.buttons.size) session.speedlink.release();
+    if (name!=="field") { mapObjectActions.hidden=true; mapMode=null; }
+    window.scrollTo(0,0);
+    if (name==="field") requestAnimationFrame(drawMap);
+    if (name==="systems") refreshDiagnostics();
+}
+battleNav.addEventListener("click",event=>{
+    const button=event.target.closest("button");
+    if (button && !button.disabled) showBattleScreen(button.dataset.screen);
+});
+const overview=document.querySelector("#overview");
+const overviewToggle=document.querySelector("#overview-toggle");
+let overviewView=null;
+overviewToggle.addEventListener("click",()=>{
+    overview.hidden=!overview.hidden;
+    overviewToggle.setAttribute("aria-expanded",String(!overview.hidden));
+    drawMap();
+});
+overview.addEventListener("click",event=>{
+    if (!projection || !overviewView) return;
+    const rect=overview.getBoundingClientRect();
+    const point=toWorld({x:event.clientX-rect.left,y:event.clientY-rect.top},overviewView);
+    mapCamera={...point,scale:projection.scale};
+    drawMap();
+});
+overview.addEventListener("keydown",event=>{
+    const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+    if (!step || !projection || !overviewView) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const at=cameraFromProjection();
+    mapCamera={x:at.x+step[0]*canvas.clientWidth/(4*at.scale),y:at.y+step[1]*canvas.clientHeight/(4*at.scale),scale:at.scale};
+    drawMap();
+});
 const mapTouches = new Map();
 let versionRequest;
 
@@ -534,6 +561,9 @@ function drawMap() {
         });
     }
     if (scene.bounds && !scene.localFocus) extents.push(scene.bounds);
+    overviewToggle.hidden=!extents.length;
+    overviewView=null;
+    if (!extents.length && !overview.hidden) overview.getContext("2d").clearRect(0,0,overview.width,overview.height);
     mapEmpty.hidden = extents.length !== 0;
     mapActions.hidden = !extents.length;
     if (!extents.length) {
@@ -556,6 +586,8 @@ function drawMap() {
     mapZoomOut.disabled = scale <= .25;
     const xAt = x => (x - minX) * scale;
     const yAt = y => (y - minY) * scale;
+    if (!overview.hidden) overviewView=drawOverview(overview,scene,scene.bounds ?? {left,right,top,bottom},
+        {minX,minY,scale,width,height},mapSelection);
     const target = 66 / scale;
     const magnitude = 10 ** Math.floor(Math.log10(target));
     const grid = [1, 2, 5, 10].find(step => step * magnitude >= target) * magnitude;
@@ -715,8 +747,17 @@ function renderState(state, scenario) {
     scene = state ? observation(state, scenario) : EMPTY_SCENE;
     renderLegend();
     drawMap();
-    rawDetails.hidden = !state;
-    rawState.textContent = state ? JSON.stringify(session?.wire, null, 2) : "";
+    renderDiagnostics(state,scenario);
+}
+function refreshDiagnostics() {
+    renderDiagnostics(session?.latest && {...session.latest,...session.live},session?.scenario);
+}
+telemetryPanel.addEventListener("toggle",refreshDiagnostics);
+rawDetails.addEventListener("toggle",refreshDiagnostics);
+function renderDiagnostics(state,scenario) {
+    rawDetails.hidden=!state;
+    if (state && (root.dataset.screen!=="systems" || !telemetryPanel.open)) return;
+    rawState.textContent=state && rawDetails.open ? JSON.stringify(session?.wire,null,2) : "";
     if (!state) {
         details.replaceChildren(text("p", "Состояние появится после подключения.", "notice"));
         return;
@@ -868,16 +909,7 @@ function endPolling() {
 }
 
 function feedback(message, tone = "") {
-    orderFeedback.textContent = message;
-    orderFeedback.dataset.tone = tone;
-}
-
-function updatePileChoices(piles) {
-    const choices = piles.map(pile => String(pile.id));
-    if (choices.join(",") === [...sourcePile.options].map(option => option.value).join(",")) return;
-    const previous = sourcePile.value;
-    sourcePile.replaceChildren(...choices.map(value => new Option(`Куча № ${value}`, value)));
-    if (choices.includes(previous)) sourcePile.value = previous;
+    mapFeedback(message,tone);
 }
 
 function updateCampaign(current, state) {
@@ -963,7 +995,7 @@ function renderMatchResult(current, state) {
     if (!current.observe) info.push(["Приказы этого клиента", stats.orders]);
     renderMetrics(resultStats, info);
     resultStats.hidden = info.length === 0;
-    if (show) resultPanel.scrollIntoView({block:"start"});
+    if (show) { showBattleScreen("field"); resultPanel.scrollIntoView({block:"start"}); }
 }
 
 function validServerInput() {
@@ -1012,7 +1044,7 @@ function updateControls() {
     disconnectButton.textContent = session?.observe ? "Выйти из просмотра" : "Покинуть комнату";
     updateRoomTools();
     renderCompetitiveHud(state);
-    ffaLobby.hidden = ffaWorkshop.hidden = ffaRepair.hidden = ffaAutoplay.hidden = true;
+    ffaLobby.hidden = ffaWorkshop.hidden = ffaAutoplay.hidden = true;
     if (session?.scenario!==FFA && unit.dataset.ffa) {
         delete unit.dataset.ffa;
         unit.replaceChildren(...unitOptions.map(([value,label])=>new Option(label,value)));
@@ -1035,13 +1067,12 @@ function updateControls() {
         updateMapControls();
         return;
     }
-    pvpTargetLabel.hidden = resignMatch.hidden = true;
+    resignMatch.hidden = true;
     const pursuit = session?.scenario === "wave-speedlink";
     const camera = session?.scenario === CAMERA_MISSION;
     const recovery = session?.scenario === RECOVERY;
     const assembly = !!session && session.scenario !== "recon" && !pursuit && !camera && !recovery;
     const range = session?.scenario === "training-range";
-    const actor = assembly || camera || recovery ? state : state?.drone;
     const running = state?.phase === "RUNNING" && state.centerOnline;
     const showCommands = running && !session.demo && !session.observe;
     const piloting = (camera || recovery) && session.speedlink?.control;
@@ -1059,18 +1090,10 @@ function updateControls() {
     }
     if (state && !optionEnabled[unit.value]) unit.value = Object.keys(optionEnabled).find(key => optionEnabled[key]) ?? "SCOUT";
     const canSend = showCommands && !session.sending;
-    const detector = locatorUnit(session);
-    scanButton.hidden = !showCommands || !detector;
-    scanButton.disabled = !canSend || !!session?.scanning;
     const manual = canSend && optionEnabled[unit.value];
-    const piles = assembly ? state?.piles ?? [] : [];
     controls.hidden = !state || !running || session.observe && !pursuit && !camera && !recovery;
-    controlsTitle.textContent = session?.observe ? "Канал наблюдения" : "Действия юнита";
     stopDemoButton.hidden = !session?.demo;
-    moveForm.hidden = !showCommands;
-    unitLabel.hidden = moveForm.hidden;
-    commandRow.hidden = moveForm.hidden;
-    pileControls.hidden = !showCommands || unit.value !== "COLLECTOR" || !piles.length;
+    commandRow.hidden = !showCommands;
     assemblyParts.hidden = !manual || !assembly || !state?.stock?.length;
     if (!assemblyParts.hidden) updatePartChoices(stockChoices, state.stock);
     recoveryControls.hidden = !showCommands || !recovery || !state?.spares?.length || !state.recovered;
@@ -1079,7 +1102,6 @@ function updateControls() {
     newMissionButton.disabled = demoMissionButton.disabled = !!creation;
     unit.disabled = !canSend;
     updateMapControls();
-    cancelButton.disabled = !(recovery ? canSend : manual) || !(actor?.active || actor?.pendingCount);
     speedlinkControls.hidden = !pursuit && !camera && !recovery || !running;
     speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
     startControl.hidden = !!session?.observe;
@@ -1099,32 +1121,15 @@ function updateControls() {
         : assembly ? ((GOAL[state.stage] ?? "") + (session?.scenario === "part-condition" && running
             ? ` Для сборки нужны детали в состоянии от ${state.requiredPartCondition}%.` : ""))
         : state.phase === "SUCCEEDED" ? "Куча обнаружена сканированием."
-            : "Подлетите ближе к куче и получите снимок локатора.";
-    updatePileChoices(piles);
-    sourcePile.disabled = !manual;
-    const selected = piles.find(pile => String(pile.id) === sourcePile.value);
-    const held = state.heldPart;
+            : "Подлетите к куче и запросите обзор локатора.";
     const eligible = {
-        FIRE: state.range?.weapon?.rounds && state.range.target?.integrity,
         DEPLOY_COLLECTOR: !state.collector,
-        FACE_PILE: state.reportedPile && selected?.canReach,
-        UNLOAD: state.cargo?.length || state.wagons?.length,
-        DETACH: state.wagons?.length,
         ASSEMBLE_COLLECTOR: !!state.collector && !!state.stock?.length,
-        ASSEMBLE: !state.assembledDrone && state.missing?.length === 0,
-        INSPECT: selected?.canInteract,
-        TAKE: selected?.canInteract && !held,
-        PUT_CARGO: held && !held.towOnly && state.cargoAreaM2 + held.areaM2 <= state.cargoCapacityM2 + 1e-9,
-        PUT_GROUND: held,
-        HITCH: held
+        ASSEMBLE: !state.assembledDrone && state.missing?.length === 0
     };
     for (const button of orderButtons) {
-        const workshop = ["DEPLOY_COLLECTOR","ASSEMBLE","ASSEMBLE_COLLECTOR"].includes(button.dataset.order);
-        const actorHasOrder = session.units?.find(item => item.id === selectedUnitId(session))?.orders.includes(button.dataset.order);
-        button.hidden = camera || recovery || !workshop && !actorHasOrder || button.hasAttribute("data-assembly") && !assembly
-            || button.hasAttribute("data-range") && !range;
-        if (workshop && !eligible[button.dataset.order]) button.hidden = true;
-        button.disabled = !manual || !eligible[button.dataset.order];
+        button.hidden = !assembly || !eligible[button.dataset.order];
+        button.disabled = !manual;
     }
 }
 
@@ -1183,50 +1188,19 @@ function updateCompetitiveControls(state) {
         option.disabled = !competitiveActor(state,PvPRoles[option.value]);
     }
     if (!competitiveActor(state)) unit.value = usable.find(option => !option.disabled)?.value ?? "SCOUT";
-    const actor = competitiveActor(state);
-    const actorOrders = actor?.orders ?? [];
-    const isCollector = actor?.role === "COLLECTOR";
-    const isFighter = actorOrders.includes("FIRE");
     controls.hidden = !state || session.observe || !running && state.phase !== "WAITING";
-    controlsTitle.textContent = running ? "Действия юнита" : "Комната PvP";
     stopDemoButton.hidden = speedlinkControls.hidden = speedlinkInputs.hidden = true;
     repairButton.disabled = true;
     assemblyParts.hidden = recoveryControls.hidden = true;
-    moveForm.hidden = commandRow.hidden = !running || session.observe;
-    unitLabel.hidden = moveForm.hidden;
     unit.disabled = !control;
     newMissionButton.disabled = !!creation;
-    cancelButton.disabled = !control || actor?.activeOrderId == null;
-    scanButton.hidden = !running || session.observe || !locatorUnit(session);
-    scanButton.disabled = !control || !!session.scanning;
     cameraPanel.sync(session, null);
     resignMatch.hidden = !state || session.observe || !["WAITING","RUNNING"].includes(state.phase);
     resignMatch.textContent = state?.phase === "WAITING" ? "Закрыть комнату" : "Сдаться";
     resignMatch.disabled = !!session.sending;
     if (!state) return;
     missionGoal.textContent = competitiveGoal(state,collector);
-    updatePileChoices(state.piles);
-    pileControls.hidden = !control || !isCollector || !state.piles.length;
-    sourcePile.disabled = !control || !isCollector;
-    const pile = state.piles.find(item => String(item.id) === sourcePile.value);
-    const targetIds = state.opponents.map(enemy => enemy.id.slice(5));
-    const targetOptions = targetIds.length ? targetIds : [""];
-    if (targetOptions.join(",") !== [...pvpTarget.options].map(option => option.value).join(",")) {
-        const previous = pvpTarget.value;
-        pvpTarget.replaceChildren(...targetOptions.map(id => new Option(id || "Нет видимых целей", id)));
-        if (targetIds.includes(previous)) pvpTarget.value = previous;
-    }
-    pvpTargetLabel.hidden = !isFighter || !running || session.observe;
-    pvpTarget.disabled = !control || !targetIds.length;
-    const eligible = {
-        FIRE: actor?.rounds > 0 && !!pvpTarget.value, FACE_PILE: pile?.canReach, INSPECT: pile?.canInteract,
-        TAKE: pile?.canInteract && !collector?.heldPart, PUT_CARGO: collector?.heldPart, PUT_GROUND: collector?.heldPart,
-        UNLOAD: collector?.cargo.length
-    };
-    for (const button of orderButtons) {
-        button.hidden = session.observe || !actorOrders.includes(button.dataset.order);
-        button.disabled = !control || !eligible[button.dataset.order];
-    }
+    commandRow.hidden = true;
 }
 
 
@@ -1278,14 +1252,11 @@ function updateFfaControls(state) {
         if(values.includes(old)) unit.value=old;
     }
     const actor=units.find(item=>item.id===unit.value);
-    const can=new Set(actor?.orders??[]);
-    controlsTitle.textContent="Действия юнита";
     controls.hidden=!active;
     assemblyParts.hidden=recoveryControls.hidden=true;
     stopDemoButton.hidden=!active||!current.demo;
     ffaAutoplay.hidden=!active||!!current.demo||!arena?.workshop?.tier;
     ffaAutoplay.disabled=!!current.sending;
-    moveForm.hidden=commandRow.hidden=unitLabel.hidden=!active;
     unit.disabled=!allowed;
     speedlinkControls.hidden=!active||!actor?.wave;
     speedlinkInputs.hidden=speedlinkControls.hidden||!current.speedlink?.control;
@@ -1293,9 +1264,6 @@ function updateFfaControls(state) {
     startControl.disabled=!allowed||!!current.speedlinkOpening;
     startObserve.disabled=!allowed||!!current.speedlinkOpening;
     closeLink.disabled=!current.speedlink;
-    cancelButton.disabled=!allowed||actor?.activeOrderId==null;
-    scanButton.hidden=!active||!locatorUnit(current);
-    scanButton.disabled=!allowed||current.scanning;
     resignMatch.hidden=!active;
     resignMatch.textContent="Сдаться";
     resignMatch.disabled=!!current.sending;
@@ -1303,36 +1271,7 @@ function updateFfaControls(state) {
     if (state?.phase==="WAITING") updateFfaLobby(current,state);
     missionGoal.textContent=state?.phase==="ELIMINATED"?"Ваш центр уничтожен. Остальные стороны продолжают матч."
         :running?"Уничтожьте главные центры соперников. Мастерская собирает дроны из доставленных деталей.":"";
-    updatePileChoices(state?.piles??[]);
-    const collector=can.has("TAKE");
-    const pile=state?.piles.find(item=>String(item.id)===sourcePile.value);
-    pileControls.hidden=!active||!collector||!state?.piles.length;
-    sourcePile.disabled=!allowed;
-    const targets=(state?.contacts??[]).filter(contact=>contact.recoverable?can.has("REPAIR"):can.has("FIRE"));
-    const targetIds=targets.map(target=>target.id);
-    const options=targetIds.length?targetIds:[""];
-    if (options.join(",")!==[...pvpTarget.options].map(option=>option.value).join(",")) {
-        const previous=pvpTarget.value;
-        pvpTarget.replaceChildren(...options.map(id=>{
-            const target=targets.find(item=>item.id===id);
-            return new Option(id?target.recoverable?"Отключённый · "+id.slice(5):id.replace("base:","Центр · ").replace("unit:",""):"Нет видимых целей",id);
-        }));
-        if (targetIds.includes(previous)) pvpTarget.value=previous;
-    }
-    pvpTargetLabel.hidden=!active||!can.has("FIRE")&&!can.has("REPAIR");
-    pvpTarget.disabled=!allowed||!targetIds.length;
-    const target=targets.find(item=>item.id===pvpTarget.value);
-    const cpu=actor?.cargo?.find(part=>part.type==="PROCESSOR"&&part.condition>0);
-    ffaRepair.hidden=!active||!can.has("REPAIR");
-    ffaRepair.disabled=!allowed||!target?.recoverable||!cpu;
-    const eligibility={FIRE:actor?.rounds>0&&target&&!target.recoverable,REARM:true,FACE_PILE:pile?.canReach,
-        INSPECT:pile?.canInteract,TAKE:pile?.canInteract&&!actor?.heldPart,
-        PUT_CARGO:actor?.heldPart&&!actor.heldPart.towOnly,PUT_GROUND:actor?.heldPart,HITCH:actor?.heldPart,
-        DETACH:actor?.tow?.length,UNLOAD:actor?.cargo?.length||actor?.tow?.length};
-    for (const button of orderButtons) {
-        button.hidden=!active||!can.has(button.dataset.order);
-        button.disabled=!allowed||!eligibility[button.dataset.order];
-    }
+    commandRow.hidden=true;
     const workshop=arena?.workshop;
     ffaWorkshop.hidden=!active||!workshop;
     if (!workshop) return;
@@ -1401,12 +1340,6 @@ ffaBuild.addEventListener("click",()=>{
     if (session?.scenario!==FFA||ffaBuild.disabled) return;
     const parts=selectFfaParts(session.latest?.arena.workshop);
     if (parts&&!parts.missing.length) void sendManual({type:"ASSEMBLE",partIds:parts.ids});
-});
-ffaRepair.addEventListener("click",()=>{
-    if (session?.scenario!==FFA||ffaRepair.disabled) return;
-    const actor=session.latest.arena.units.find(item=>item.id===unit.value);
-    const cpu=actor?.cargo.find(part=>part.type==="PROCESSOR"&&part.condition>0);
-    if (cpu) void sendManual({type:"REPAIR",unitId:actor.id,targetUnitId:pvpTarget.value,partIds:[cpu.id]});
 });
 
 function failMessage(code, reason) {
@@ -1732,6 +1665,7 @@ function beginSession(connection, auto = false) {
     session = { ...connection, controller: new AbortController(), demo: auto && connection.scenario!==PVP ? {moves:new Map()} : null,
         locators:new Set(), mapContacts:new Map(), mapReceipts:new Map(),viewGeneration:0,appliedView:0,matchStats:newMatchStats() };
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
+    showBattleScreen("field");
     feedback("");
     showSnapshot(session, null);
     status("Подключение…", "pending");
@@ -1971,8 +1905,7 @@ async function runDemo(current, demo) {
             progress(message) {
                 if (!active()) return;
                 feedback(message);
-                if (current.scenario === FFA) mapFeedback(message);
-            },
+                },
             scan(unitId) { checkActive(); return scanLocator(current, unitId); }
         };
         if (current.scenario === FFA) await playFfa(game);
@@ -1983,7 +1916,6 @@ async function runDemo(current, demo) {
     } catch (error) {
         if (active()) {
             feedback(error.message, "error");
-            if (current.scenario === FFA) mapFeedback(error.message,"error");
         }
     } finally {
         if (active()) {
@@ -1997,7 +1929,7 @@ async function runDemo(current, demo) {
 
 form.addEventListener("submit", event => {
     event.preventDefault();
-    if (form.elements.roomCode.value.trim()) void joinByCode();
+    void joinByCode();
 });
 
 newMissionButton.addEventListener("click", () => createMission(false));
@@ -2012,7 +1944,6 @@ lobbyModes.addEventListener("change", () => {
     form.elements.mission.value = form.elements.lobbyMode.value === "pvp" ? form.elements.pvpScenario.value : lastCampaignMission;
     updateControls();
 });
-joinRoomButton.addEventListener("click",joinByCode);
 handoffSlot.addEventListener("click", async () => {
     const current = session;
     if (!current || current.observe || current.sending || competitive(current.scenario)) return;
@@ -2032,7 +1963,6 @@ handoffSlot.addEventListener("click", async () => {
     }
 });
 findRoomsButton.addEventListener("click",findCompetitiveRooms);
-pvpTarget.addEventListener("change",updateControls);
 resignMatch.addEventListener("click",async () => {
     const current = session;
     if (!competitive(current?.scenario) || !confirm(current.latest?.phase === "WAITING" ? "Закрыть комнату?" : "Сдаться и завершить матч?")) return;
@@ -2143,13 +2073,6 @@ for (const button of orderButtons) {
     button.addEventListener("click", () => {
         const type = button.dataset.order;
         const order = { type };
-        if (["FACE_PILE", "INSPECT", "TAKE"].includes(type)) {
-            order.pileId = Number(sourcePile.value);
-        }
-        if (competitive(session?.scenario)) {
-            order.unitId = selectedUnitId(session);
-            if (type === "FIRE") order.targetUnitId = pvpTarget.value;
-        }
         if (type === "ASSEMBLE" || type === "ASSEMBLE_COLLECTOR") {
             const partIds = [...stockChoices.querySelectorAll("input:checked")].map(input => input.value);
             if (type === "ASSEMBLE_COLLECTOR" && partIds.length === 0) {
@@ -2163,10 +2086,10 @@ for (const button of orderButtons) {
     });
 }
 
-scanButton.addEventListener("click", async () => {
+async function scanSelection() {
     const current = session;
     const detector = locatorUnit(current);
-    if (!current || current.observe || !detector || scanButton.disabled) return;
+    if (!mapOrdersAvailable() || !detector || !mapSelection.has(detector.id) || current.scanning || current.sending) return;
     current.scanning = true;
     updateControls();
     try {
@@ -2181,10 +2104,7 @@ scanButton.addEventListener("click", async () => {
         current.scanning = false;
         if (session === current) updateControls();
     }
-});
-
-sourcePile.addEventListener("change", updateControls);
-cancelButton.addEventListener("click", () => sendManual());
+}
 function cancelDemoMoves(current,demo) {
     if (current.scenario!==FFA || current.latest?.phase!=="RUNNING") return;
     for (const [id,orderId] of demo.moves) {
@@ -2210,7 +2130,7 @@ closeLink.addEventListener("click", () => {
     feedback("Канал WaveSpeedlink закрыт");
     updateControls();
 });
-bindSteering(speedlinkInputs, () => session?.speedlink);
+bindSteering(speedlinkInputs, () => root.dataset.screen==="room" || leaveDialog.open ? null : session?.speedlink);
 function resetMapInput() {
     mapCamera = null;
     mapGesture = null;
@@ -2225,7 +2145,7 @@ function resetMapInput() {
     mapMode = null;
     mapTouches.clear();
     mapObjectActions.hidden = true;
-    mapFeedback("Выберите юниты.");
+    mapFeedback("");
 }
 
 function mapOrdersAvailable() {
@@ -2318,6 +2238,7 @@ function updateDroneModels() {
     const id = mapSelection.size===1 ? [...mapSelection][0] : null;
     if (!id) {droneModels.update([]);mapInspectModel.hidden=true;return;}
     const marker = scene.markers.find(item => id && item.unitId === id);
+    if (!marker) { droneModels.update([]); mapInspectModel.hidden=true; return; }
     const selectedParts=marker?.parts?.length?marker.parts:marker?.xsHull?["hull-xs",...(marker.battery===false?[]:["cell"])]:
         marker?.kind==="collector"?["hull-m"]:[];
     const modelKinds = new Set(selectedParts);
@@ -2355,7 +2276,7 @@ function setMapSelection(ids, extend, toggle = false) {
     const lead = mapSelection.values().next().value;
     const option = lead && [...unit.options].find(item => selectedUnitId(session, item.value) === lead);
     if (option) unit.value = option.value;
-    mapFeedback(mapSelection.size ? "Выделено юнитов — " + mapSelection.size : "Выберите юниты.");
+    mapFeedback("");
     updateControls();
     drawMap();
 }
@@ -2448,6 +2369,13 @@ function personalAction(actor,type) {
     if (type==="UNLOAD") return !!(cargo?.length || cargo?.parts?.length || actor?.tow?.length || cargo?.wagons?.length);
     return true;
 }
+const primaryFacts=new Set(["Текущий приказ","В захвате","Прочность","Боезапас","В куче","Верхняя деталь","Уровень цеха"]);
+function renderSelectionFacts(container, rows) {
+    const key=JSON.stringify(rows);
+    if (container.dataset.signature===key) return;
+    container.dataset.signature=key;
+    container.replaceChildren(...rows.flatMap(([label,value])=>[text("dt",label),text("dd",value)]));
+}
 function renderSelectionHud() {
     const state=session?.latest;
     if (!state) return;
@@ -2459,7 +2387,7 @@ function renderSelectionHud() {
         (!state.competitive || single.team===state.competitive.team);
     hud["selection-title"].textContent=single ? nameOf(single) : chosen.length ? "Выбрано дронов · "+chosen.length : "Выберите объект";
     hud["selection-side"].textContent=TEAM_NAME[single?.team ?? actor?.team] ?? "";
-    const icons=hud["selection-icons"], iconMarkers=object?[object]:chosen;
+    const icons=hud["selection-icons"], iconMarkers=chosen.length>1 ? chosen : [];
     const signature=JSON.stringify(iconMarkers.map(m=>[markerKey(m),m.kind,m.team,unitSymbol(m),nameOf(m)]));
     if (icons.dataset.signature!==signature) {
         icons.dataset.signature=signature;
@@ -2479,21 +2407,22 @@ function renderSelectionHud() {
     }
     const rows=single ? selectionFacts(single,actor,state,ownBase) : [];
     const detector=single?.unitId && session.wire?.observations.find(v=>v.locator.id===single.unitId)?.locator;
-    if (Number.isFinite(detector?.sightRadiusMeters)) rows.push(["Обзор",detector.sightRadiusMeters+" м"]);
+    if (Number.isFinite(detector?.sightRadiusMeters)) rows.push(["Обзор",detector.sightRadiusMeters.toFixed(1)+" м"]);
     if (actor?.orders && !Array.isArray(actor.orders)) {
         const active=actor.orders.current;
         rows.push(["Текущий приказ",active?(ACTION_LABELS[active.type]??active.type)+" № "+active.id:"Свободен"]);
         if (actor.orders.queue.length) rows.push(["Очередь",actor.orders.queue.map(o=>ACTION_LABELS[o.type]??o.type).join(" → ")]);
     }
-    const facts=hud["selection-facts"], factsKey=JSON.stringify(rows);
-    if (facts.dataset.signature!==factsKey) {
-        facts.dataset.signature=factsKey;
-        facts.replaceChildren(...rows.flatMap(([label,value])=>[text("dt",label),text("dd",value)]));
-    }
+    const factsPanel=document.querySelector("#selection-details");
+    factsPanel.hidden=!single;
+    const identity=single ? markerKey(single) : "";
+    if (factsPanel.dataset.object!==identity) { factsPanel.dataset.object=identity; factsPanel.open=false; }
+    renderSelectionFacts(hud["selection-facts"],rows.filter(([label])=>primaryFacts.has(label)));
+    renderSelectionFacts(document.querySelector("#selection-measurements"),rows.filter(([label])=>!primaryFacts.has(label)));
     renderEquipment(hud["selection-equipment"],hud["part-description"],single && droneId(single)?partLoadout(single,actor):[],single && markerKey(single));
     const can=mapOrdersAvailable(), available=new Set(can?chosen.flatMap(commandsFor):[]);
     const busy=!!session.sending;
-    hud["map-multi"].hidden=!touchMap;
+    hud["map-multi"].hidden=!touchMap || !mapUnits.children.length;
     hud["map-multi"].setAttribute("aria-pressed",String(multiPick));
     hud["map-center"].hidden=!single && !chosen.length;
     hud["map-attack"].hidden=!available.has("FIRE");hud["map-attack"].disabled=busy;
@@ -2635,7 +2564,6 @@ async function sendMapOrders(orders,point) {
         const failure = results.find(result => result.status === "rejected");
         const message = failure ? "Принято " + accepted.length + " из " + results.length + ". " + failure.reason.message
             : results.length === 1 ? "Приказ № " + accepted[0].value.orderId + " принят" : "Приказы приняты — " + accepted.length;
-        feedback(message, failure ? "error" : "");
         mapFeedback(message, failure ? "error" : "");
         if (competitive(current.scenario) && accepted.length) void showCompetitiveResults(current,accepted.map(result => result.value));
     } finally {
@@ -2762,18 +2690,10 @@ canvas.addEventListener("wheel", event => {
     event.preventDefault();
     zoomMap(Math.exp(-Math.sign(event.deltaY) * .17),screenPoint(event));
 }, {passive:false});
-mapZoomIn.addEventListener("click", () => {
-    const id = selectedUnitId(session);
-    const model = scene.markers.find(marker => id && marker.unitId === id);
-    if (!projection || !model || mapGesture) {
-        zoomMap(1.42);
-        return;
-    }
-    mapCamera = { x:model.x, y:model.y, scale:Math.min(64,projection.scale * 1.42) };
-    drawMap();
-});
+mapZoomIn.addEventListener("click", () => zoomMap(1.42));
 mapZoomOut.addEventListener("click", () => zoomMap(1 / 1.42));
 mapInspectModel.addEventListener("click", () => {
+    showBattleScreen("systems");
     droneModels.panel.open = true;
     droneModels.panel.scrollIntoView({block:"nearest"});
     droneModels.panel.querySelector("summary").focus({preventScroll:true});
@@ -2789,18 +2709,21 @@ function centerSelection() {
 }
 hud["map-center"].onclick=centerSelection;
 hud["map-link"].onclick=()=>{
+    showBattleScreen("systems");
     controls.open=true;
     speedlinkControls.scrollIntoView({block:"center"});
     [startControl,startObserve,closeLink].find(b=>!b.hidden && !b.disabled)?.focus({preventScroll:true});
 };
 hud["map-optics"].onclick=()=>{
+    showBattleScreen("systems");
     const panel=document.querySelector("#camera-panel");
     panel.scrollIntoView({block:"center"});panel.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
 };
 hud["map-multi"].onclick=()=>{multiPick=!multiPick;updateMapControls();};
 hud["map-attack"].onclick=()=>performHudAction("FIRE");
-hud["map-scan"].onclick=()=>{if (selectedUnitId(session)===[...mapSelection][0]) scanButton.click();};
+hud["map-scan"].onclick=scanSelection;
 hud["map-workshop"].onclick=()=>{
+    showBattleScreen("systems");
     controls.open=true;
     const panel=ffaWorkshop.hidden?controls:ffaWorkshop;
     panel.scrollIntoView({block:"center"});panel.querySelector("select:not([disabled]),summary")?.focus({preventScroll:true});
@@ -2819,9 +2742,9 @@ hud["map-stop"].onclick=async()=>{
     } finally {current.sending=false;if(session===current)updateControls();}
 };
 document.addEventListener("keydown",event=>{
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.repeat || !session?.latest ||
+    if (root.dataset.screen!=="field" || event.defaultPrevented || event.isComposing || event.altKey || event.repeat || !session?.latest ||
         mapCommandBar.hidden || document.querySelector("dialog[open]") || event.target.closest?.("input,textarea,select,[contenteditable=true],#drone-model-panel,#mcp-connection")) return;
-    if (!event.target.closest?.(".map-card") && event.target!==document.body) return;
+    if (!event.target.closest?.(".map-card,#battle-nav") && event.target!==document.body) return;
     const mod=event.ctrlKey || event.metaKey, code=event.code;
     if (/^Digit[1-9]$/.test(code)) {
         const n=code.slice(-1);
@@ -2860,7 +2783,7 @@ unit.addEventListener("change", () => {
 mapFit.addEventListener("click", () => { mapCamera = null; mapObjectActions.hidden = true; drawMap(); });
 function changeMapMode(mode, message) {
     mapMode = mapMode === mode ? null : mode;
-    mapFeedback(mapMode ? message : "Выделено юнитов — " + mapSelection.size);
+    mapFeedback(mapMode ? message : "");
     updateMapControls();
 }
 
@@ -2900,23 +2823,10 @@ function updateMcpPanel() {
     const ready = !!current?.latest;
     const side = current?.latest?.competitive?.team ?? "PLAYER";
     const team = TEAM_NAME[side];
-    const slots = current?.slots ?? [];
-    const key = JSON.stringify([slots, side]);
-    if (roomSlots.dataset.key !== key) {
-        roomSlots.dataset.key = key;
-        roomSlots.replaceChildren(...slots.map(slot => text("li",
-            (TEAM_NAME[slot.id] ?? "Кампания") + (slot.id === side ? " · моя сторона" : "")
-            + (slot.occupied ? " · занято" : " · свободно"))));
-    }
-    roomSlots.hidden = !slots.length;
+    document.querySelector("#mcp-join-actions").hidden=!!current;
     inviteDetails.hidden = !ready;
     ownAccess.hidden = !ready || current.observe;
-    const joinOpponent = ready && competitive(current.scenario) && current.latest.phase === "WAITING";
-    opponentAccess.hidden = !joinOpponent || !current.roomCode;
-    observerAccess.hidden = !ready || !current.observationCode;
     handoffDetails.hidden = !ready || competitive(current.scenario) || !current.roomCode || current.observe;
-    activeRoomCode.textContent = current?.roomCode ?? "";
-    observationCode.textContent = current?.observationCode ?? "";
     mcpMessage.textContent = ready ? (team ? "Ваша сторона — " + team + ". " : "") + (current.observe ? "Режим наблюдения." : "Доступно управление.")
         : "Войдите по приглашению из чата или подключите нейросеть к своей стороне после создания игры.";
 }
@@ -2959,7 +2869,16 @@ function updateRoomTools() {
     const current = session;
     roomTools.hidden = !current;
     const phase=current?.latest?.phase;
-    root.dataset.waiting=String(phase==="WAITING");
+    const waitingBefore=root.dataset.waiting==="true";
+    const waitingNow=phase==="WAITING";
+    root.dataset.waiting=String(waitingNow);
+    battleNav.hidden=!current;
+    for (const button of battleNav.querySelectorAll("button")) button.disabled=waitingNow && button.dataset.screen!=="room";
+    if (current && waitingBefore!==waitingNow) showBattleScreen(waitingNow?"room":"field");
+    if (current) {
+        const name=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
+        document.querySelector("#map-title").textContent=name+(current.observe?" · Наблюдение":"");
+    }
     if (!current) { invitePicker.hidden=true; return; }
     if (phase && crewPanel.dataset.phase!==phase) {
         crewPanel.open=phase==="WAITING";
@@ -3108,6 +3027,7 @@ roomTeam.addEventListener("change", async () => {
 
 mcpOpen.addEventListener("click", event => {
     event.preventDefault();
+    if (session) showBattleScreen("room");
     mcpPanel.hidden = false;
     mcpOpen.setAttribute("aria-expanded", "true");
     mcpCopyStatus.textContent = "";
