@@ -39,7 +39,7 @@ try {
     await tap("#swatches button:nth-child(2)");
     await wait("#crew-rows tr:nth-child(3) .access:enabled");
     await tap(".access");
-    await tap("#mcp-connection summary");
+    await tap("#mcp-connection > summary");
     await wait("#mcp-copy");
     await tap("#invite-picker [data-cancel]");
     const code=await page.textContent("#public-key");
