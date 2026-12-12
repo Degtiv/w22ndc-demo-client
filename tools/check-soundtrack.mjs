@@ -14,7 +14,7 @@ try {
         if (name && r.ok()) envelopes.push(name);
     });
     page.on("pageerror", error => errors.push(error.message));
-    page.on("request", r => { if (r.url().includes("/soundtrack/v2/")) requests.push(r.url()); });
+    page.on("request", r => { if (r.url().includes("/soundtrack/v3/")) requests.push(r.url()); });
     await page.addInitScript(() => {
         window.Audio = class extends Audio {
             constructor(...args) {
@@ -36,6 +36,8 @@ try {
     await panel.waitFor({state:"visible"});
     assert.equal(requests.length, 0);
     assert.deepEqual(envelopes, []);
+    const seek = page.locator("#music-seek");
+    assert(await seek.isDisabled());
     await toggle.click();
     await playing("dust-01.ogg");
     const view = page.locator(".music-waves");
@@ -49,16 +51,21 @@ try {
     await page.waitForFunction(t => window.testTrack.currentTime > t + .3, start);
     assert.equal(await picture(), still, "reduced motion keeps the waves still");
     await page.emulateMedia({reducedMotion:"no-preference"});
-    await page.evaluate(() => { window.testTrack.currentTime = 27; });
+    await seek.fill("27");
     await page.waitForFunction(() => !window.testTrack.seeking && window.testTrack.currentTime >= 27);
     await toggle.click();
     assert(await page.evaluate(() => window.testTrack.paused && !window.testTrack.hasAttribute("src")));
+    await seek.fill("93");
+    await seek.press("ArrowRight");
+    assert.equal(await seek.inputValue(), "94");
+    assert(await page.evaluate(() => window.testTrack.paused && !window.testTrack.hasAttribute("src")));
     await toggle.click();
     await playing("dust-01.ogg");
-    assert(await page.evaluate(() => window.testTrack.currentTime >= 27));
+    assert(await page.evaluate(() => window.testTrack.currentTime >= 94));
     for (const style of ["pulse","works","orbit"]) {
         await page.locator('[name="music"][value="'+style+'"]').check();
         await playing(style+"-01.ogg");
+        assert(await page.evaluate(() => window.testTrack.currentTime < 15));
     }
     assert.deepEqual(envelopes.sort(), ["dust","orbit","pulse","works"]);
     await page.locator("#music-next").click();

@@ -42,36 +42,70 @@ function level(buffer, band, t) {
     return (a+(b-a)*(pos-i))/mask;
 }
 
-function paint(ctx, colors, heights, phase, mini) {
+// The last pixel of the canvas meets the seek rail. Each ridge has a broad
+// moving crest and a smaller travelling overtone. Heights follow the master.
+function brush(ctx, colors, mini, light) {
     const {width:w, height:h} = ctx.canvas;
-    const count = mini ? 27 : 120;
-    ctx.clearRect(0,0,w,h);
-    ctx.lineJoin = ctx.lineCap = "round";
-    for (let lane=0; lane<colors.length; lane++) {
-        const amplitude = heights[lane];
-        const offset = lane*.57 + .48*Math.sin(phase*.47 + lane*.86);
-        ctx.strokeStyle = colors[lane];
-        ctx.beginPath();
-        for (let i=0; i<=count; i++) {
-            const x = i/count;
-            const envelope = Math.sin(Math.PI*x);
-            const theta = x*Math.PI*(mini ? 3.2 : 5.2) - phase;
-            const ripple = Math.sin(theta+offset+.52*Math.sin(phase*.63+x*6+lane));
-            const swell = .75+.25*Math.cos(phase*.88-9*x+lane*1.12);
-            const y = .5+envelope*((lane-1.5)*.069+
-                (.051+.321*Math.sqrt(amplitude))*ripple*swell+.031*Math.sin(2*theta+lane*.76));
-            if (i===0) ctx.moveTo(0,h*y);
-            else ctx.lineTo(w*x,h*y);
+    const count = mini ? 30 : 110;
+    const layers = colors.map((color, lane) => {
+        const fill = ctx.createLinearGradient(0,h,0,0);
+        const edge = ctx.createLinearGradient(0,0,w,0);
+        const adjacent = colors[(lane+1)%4];
+        fill.addColorStop(0, color+(light ? "31" : "34"));
+        fill.addColorStop(.38, color+"99");
+        fill.addColorStop(1, adjacent+"eb");
+        edge.addColorStop(0, color+"22");
+        edge.addColorStop(.29, color);
+        edge.addColorStop(.62, adjacent);
+        edge.addColorStop(1, adjacent+"33");
+        return {fill,edge,color};
+    });
+    const envelope = Float32Array.from({length:count+1},(_,i)=>Math.sin(Math.PI*i/count)**.68);
+    return (levels,phase) => {
+        ctx.clearRect(0,0,w,h);
+        ctx.lineJoin = ctx.lineCap = "round";
+        for (let lane=3;lane>=0;lane--) {
+            const {fill,edge,color} = layers[lane];
+            const strength = Math.pow(levels[lane],.72);
+            const reach = .22 + (3-lane)*.03 + strength*.62;
+            const glide = phase*(.66+.055*lane) + lane*1.65;
+            const crest = .5+.29*Math.sin(phase*.47+lane*1.8);
+            const ridge = new Path2D();
+            ridge.moveTo(0,h);
+            for (let i=1;i<count;i++) {
+                const x = i/count;
+                const f = x*(mini ? 8.6 : 12.6)-glide;
+                const fold = .5+.5*Math.cos(f+.83*Math.sin(x*5+phase*.28+lane));
+                const bump = Math.exp(-23*(x-crest)**2);
+                const contour = .105+.47*fold*fold+.39*bump+.065*Math.sin(1.63*f+lane);
+                ridge.lineTo(x*w,h*(1-envelope[i]*reach*contour));
+            }
+            ridge.lineTo(w,h);
+            ctx.globalAlpha = mini ? .96 : .81;
+            ctx.fillStyle = fill;
+            ctx.fill(ridge);
+            ctx.strokeStyle = edge;
+            if (!mini) {
+                ctx.globalAlpha = .095+strength*.085;
+                ctx.lineWidth = 9+strength*5;
+                ctx.stroke(ridge);
+            }
+            ctx.globalAlpha = .98;
+            ctx.lineWidth = mini ? 3.2 : 2.1+strength*1.5;
+            ctx.stroke(ridge);
+            if (!mini) {
+                ctx.save();
+                ctx.translate(0,h*.14);
+                ctx.scale(1,.86);
+                ctx.lineWidth = 1.15;
+                ctx.strokeStyle = light ? color : "#ffffff";
+                ctx.globalAlpha = .13+.17*strength;
+                ctx.stroke(ridge);
+                ctx.restore();
+            }
         }
-        if (!mini) {
-            ctx.globalAlpha = .085 + amplitude*.06;
-            ctx.lineWidth = 11+amplitude*7;
-            ctx.stroke();
-        }
-        ctx.lineWidth = mini ? 3.5 : 3.6 + amplitude*2.5;
-        ctx.globalAlpha = .84 + amplitude*.16;
-        ctx.stroke();
-    }
+        ctx.globalAlpha = 1;
+    };
 }
 
 export function radioWaves(audio, panel, button) {
@@ -83,6 +117,7 @@ export function radioWaves(audio, panel, button) {
     const heights = new Float32Array(4);
     let station = "dust", number = -1, bands, frame = 0, last = 0;
     let light = false;
+    let largeBrush, smallBrush, colors;
     const lanes = [0,1,2,0];
 
     function draw(now) {
@@ -95,7 +130,7 @@ export function radioWaves(audio, panel, button) {
         const dt = last ? Math.min(.12,(now-last)/1000) : .04;
         last = now;
         const time = audio.currentTime;
-        const wave = station==="pulse" ? 5.3 : station==="orbit" ? 1.65 : 3.15;
+        const wave = station==="pulse" ? 4.65 : station==="orbit" ? 1.36 : 2.85;
         let settling = false;
         for (let k=0;k<4;k++) {
             const target = moving && bands ? level(bands,lanes[k],time-.046*k) : 0;
@@ -104,8 +139,14 @@ export function radioWaves(audio, panel, button) {
             if (heights[k]>.01) settling = true;
         }
         const phase = reduce.matches ? 0 : time*wave;
-        if (!panel.hidden) paint(full,(light ? daylight : palette)[station],heights,phase,false);
-        if (button.dataset.active==="true") paint(small,palette[station],heights,phase,true);
+        const next = (light ? daylight : palette)[station];
+        if (colors!==next) {
+            colors = next;
+            largeBrush = brush(full,colors,false,light);
+            smallBrush = brush(small,palette[station],true,false);
+        }
+        if (!panel.hidden) largeBrush(heights,phase);
+        if (button.dataset.active==="true") smallBrush(heights,phase);
         if (!moving && settling) frame = requestAnimationFrame(draw);
     }
 

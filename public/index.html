@@ -38,14 +38,14 @@
         </div>
     </header>
     <div id="music-tip" role="tooltip" hidden>
-        <strong>Музыка · Lo-fi радио</strong>
+        <strong>Музыка · Радио W22NDC</strong>
         <span id="music-now"></span>
         <span>Откройте плеер, чтобы включить музыку, выбрать стиль, переключить трек или настроить громкость.</span>
         <span>По 42 трека в каждом стиле. При прослушивании расходуется около 22 МБ в час.</span>
     </div>
     <section id="soundtrack" hidden role="dialog" aria-labelledby="music-heading">
         <div class="music-head">
-            <strong id="music-heading">Lo-fi радио</strong>
+            <strong id="music-heading">Радио W22NDC</strong>
             <span id="music-number"></span>
             <button id="music-close" type="button" aria-label="Свернуть плеер"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg></button>
         </div>
@@ -70,8 +70,11 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5h2v14h-2zM4 5l13 7-13 7z"/></svg>
             </button>
         </div>
-        <canvas class="music-waves" width="660" height="120" aria-hidden="true"></canvas>
-        <div class="music-progress" aria-hidden="true"></div>
+        <div class="music-timeline">
+            <canvas class="music-waves" width="660" height="120" aria-hidden="true"></canvas>
+            <div class="music-progress" aria-hidden="true"></div>
+            <input type="range" min="0" max="1" step="1" value="0" disabled id="music-seek" aria-label="Позиция в треке">
+        </div>
         <div class="music-volume-row">
             <button id="music-mute" type="button" aria-label="Выключить звук">
                 <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/>

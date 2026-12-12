@@ -21,12 +21,12 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.32-01";
+    public static final String VERSION = "0.0.32-02";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
-        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v2/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v3/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final String CAMERA_MISSION = "camera-training";
     private static final String PVP = "artifact-hunt", FFA = "ffa";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
@@ -174,7 +174,7 @@ public class DemoClient {
                 error(exchange, 405, "METHOD_NOT_ALLOWED");
                 return;
             }
-            if (path.matches("/soundtrack/v2/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
+            if (path.matches("/soundtrack/v3/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
                 soundtrack(exchange, path);
                 return;
             }

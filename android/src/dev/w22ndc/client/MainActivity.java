@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
     private static final int BACKGROUND = 0xff11151d;
-    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v2/; frame-src 'none'; object-src 'none'; "
+    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v3/; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
@@ -313,7 +313,7 @@ public final class MainActivity extends Activity {
             var uri = request.getUrl();
             // The WebView media stack handles byte ranges and cancellation for the radio.
             if ("GET".equals(request.getMethod()) && !request.isForMainFrame()
-                    && uri.toString().matches("https://w22ndc[.]sknt[.]ru/soundtrack/v2/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
+                    && uri.toString().matches("https://w22ndc[.]sknt[.]ru/soundtrack/v3/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
                 return null;
             }
             if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1

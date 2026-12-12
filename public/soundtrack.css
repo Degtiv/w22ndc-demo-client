@@ -68,9 +68,34 @@
 #soundtrack:not([data-active=true]) #music-toggle path:last-child,
 #music-mute[data-silent=true] path:nth-child(2),
 #music-mute:not([data-silent=true]) path:last-child {display:none}
-.music-waves {display:block;width:100%;height:56px;min-width:0;margin:-3px 0 -2px}
-.music-progress {height:3px;background:var(--line);border-radius:8px;overflow:hidden}
-.music-progress::before {content:"";display:block;width:var(--played);height:100%;background:var(--tone)}
+.music-timeline {
+    position:relative;min-width:0;height:65px;margin:-4px 0 -3px;
+    --rail:color-mix(in srgb,var(--tone) 23%,var(--panel));
+}
+.music-waves {position:absolute;inset:0 0 12px;width:100%;height:calc(100% - 12px)}
+.music-progress {position:absolute;inset:auto 0 9px;height:5px;border-radius:8px;background:var(--rail)}
+.music-progress::before {
+    content:"";display:block;width:var(--played,0%);height:100%;border-radius:8px;
+    background:var(--tone);box-shadow:0 0 9px color-mix(in srgb,var(--tone) 45%,transparent);
+}
+.music-progress::after {
+    content:"";position:absolute;top:50%;left:clamp(6px,var(--played,0%),100% - 6px);
+    translate:-50% -50%;width:10px;height:10px;border-radius:50%;
+    background:var(--tone);border:2px solid var(--panel);
+    box-shadow:0 0 0 1px var(--tone),0 0 13px var(--tone);
+}
+#soundtrack #music-seek {
+    position:absolute;inset:0;width:100%;height:100%;opacity:0;
+    margin:0;padding:0;cursor:pointer;touch-action:pan-y;
+}
+#soundtrack #music-seek:disabled {cursor:default}
+.music-timeline:has(input:disabled) .music-progress::after {display:none}
+.music-timeline:has(input:focus-visible) {outline:2px solid var(--tone);outline-offset:3px;border-radius:10px}
+.music-timeline:hover .music-progress::after {scale:1.16}
+.music-timeline:active .music-progress::after {scale:1.38}
+@media (prefers-reduced-motion:no-preference) {
+    .music-progress::after {transition:scale var(--spring-fast)}
+}
 .music-volume-row {margin:-5px 0 0 -7px}
 #soundtrack #music-volume {
     appearance:none;min-width:0;flex:1;height:36px;min-height:36px;
@@ -103,7 +128,7 @@
     :is([data-view=lobby],[data-screen=room]) .page-header #net-info {right:-132px}
 }
 @media (max-height:455px) {
-    .music-waves {height:34px}
+    .music-timeline {height:47px}
     .music-head {margin-top:-6px}
     .music-channels span {min-height:32px}
     .music-controls {margin-top:0}

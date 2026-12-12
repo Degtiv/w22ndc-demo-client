@@ -1,7 +1,7 @@
 import {radioWaves} from "./radio-waves.js";
 
 const desktop = location.protocol === "http:" && ["localhost", "127.0.0.1"].includes(location.hostname);
-const base = desktop ? "/soundtrack/v2/" : "https://w22ndc.sknt.ru/soundtrack/v2/";
+const base = desktop ? "/soundtrack/v3/" : "https://w22ndc.sknt.ru/soundtrack/v3/";
 const storageKey = "w22ndc-radio-v1";
 
 const stations = {
@@ -57,10 +57,10 @@ const button = document.querySelector("#music-button");
 const tip = document.querySelector("#music-tip");
 const hint = radio.querySelector("#music-hint");
 const channelInfo = {
-    dust: "Спокойный бит, тёплое электропиано и джазовые аккорды.",
-    pulse: "Трэп с 808-басом, резкими хлопками и дробью хэтов.",
-    orbit: "Тёмные гулкие пространства, далёкий металл и хоровые наплывы.",
-    works: "Ритм механизмов, короткие штрихи струнных и тихие синтезаторы."
+    dust: "Lo-fi с мягким битом, электропиано и джазовыми аккордами.",
+    pulse: "Жёсткий бит для фристайла. Скользящий 808-бас, снейр и быстрые хэты.",
+    orbit: "Тёмный постиндустриальный эмбиент. Гул турбин, скрежет и далёкие голоса.",
+    works: "Оркестровая музыка в ритме машин. Струнные, валторны и лязг цепей."
 };
 const saved = loadSettings();
 let station = Object.hasOwn(stations, saved.station) ? saved.station : "dust";
@@ -113,22 +113,65 @@ function time(seconds) {
     return Math.floor(seconds/60) + ":" + String(Math.floor(seconds%60)).padStart(2,"0");
 }
 
-function updateTime() {
-    if (!active || audio.paused || audio.readyState < 2) return;
-    const elapsed = time(audio.currentTime);
-    if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
-        status.textContent = elapsed;
-        return;
-    }
-    radio.style.setProperty("--played", (audio.currentTime/audio.duration*100) + "%");
-    status.textContent = elapsed + " / " + time(audio.duration);
+const seek = radio.querySelector("#music-seek");
+let dragging = false;
+
+function position(seconds, duration) {
+    trackDuration = duration;
+    const at = Math.max(0, Math.min(duration, seconds));
+    const label = time(at) + " / " + time(duration);
+    seek.disabled = false;
+    seek.max = String(Math.max(1, Math.ceil(duration)-1));
+    seek.value = String(Math.floor(at));
+    seek.setAttribute("aria-valuetext", label);
+    radio.style.setProperty("--played", (at/duration*100) + "%");
+    status.textContent = label;
 }
+
+function resetPosition() {
+    dragging = false;
+    trackDuration = 0;
+    seek.disabled = true;
+    seek.value = "0";
+    seek.removeAttribute("aria-valuetext");
+    radio.style.setProperty("--played","0%");
+}
+
+function updateTime() {
+    if (!active || audio.paused || audio.readyState < 2 || dragging) return;
+    if (Number.isFinite(audio.duration) && audio.duration > 0) position(audio.currentTime, audio.duration);
+    else status.textContent = time(audio.currentTime);
+}
+
+// Preview the time while dragging. Commit one network seek on release.
+let trackDuration = 0;
+seek.oninput = () => {
+    if (seek.disabled) return;
+    dragging = true;
+    position(Number(seek.value), trackDuration);
+};
+seek.onchange = () => {
+    if (seek.disabled) return;
+    dragging = false;
+    const at = Number(seek.value);
+    if (active) audio.currentTime = at;
+    else offset = at;
+    position(at, trackDuration);
+    save();
+};
+seek.onpointercancel = seek.onblur = () => {
+    if (!dragging) return;
+    dragging = false;
+    position(active ? audio.currentTime : offset, trackDuration);
+};
 
 // Release the media request as well as the decoder. A paused <audio> can keep buffering.
 function stop(message, remember = false) {
     generation++;
     active = false;
     offset = remember ? audio.currentTime : 0;
+    dragging = false;
+    if (!remember) resetPosition();
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
@@ -159,6 +202,7 @@ function select(channel, number) {
     station = channel;
     index = (number + stations[channel].length) % stations[channel].length;
     offset = 0;
+    resetPosition();
     if (!radio.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         radio.querySelector(".music-track").animate([
             { opacity:0, transform:"translateY(7px)" }, { opacity:1, transform:"translateY(0)" }
@@ -201,6 +245,7 @@ audio.onended = () => { if (active && audio.ended) select(station, index+1); };
 audio.onerror = () => { if (active && audio.error) fail(); };
 
 const hints = {
+    "music-seek": "Потяните маркер или нажмите на волну, чтобы перейти к нужному моменту.",
     "music-close": "Свернуть плеер. Музыка продолжит играть.",
     "music-prev": "Предыдущий трек в выбранном стиле.",
     "music-next": "Следующий трек в выбранном стиле.",
