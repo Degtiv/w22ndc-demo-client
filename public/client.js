@@ -52,7 +52,7 @@ const mapTouchOrder = document.querySelector("#map-touch-order");
 const touchMap = android || window.matchMedia("(any-pointer: coarse)").matches;
 const mcpPanel = document.querySelector("#mcp-connection");
 const accessFile = document.querySelector("#access-file");
-const mcpCopy = document.querySelector("#mcp-copy");
+
 const mcpCopyStatus = document.querySelector("#mcp-copy-status");
 const legend = document.querySelector("#legend");
 const details = document.querySelector("#state-details");
@@ -1207,7 +1207,7 @@ function renderCompetitiveHud(state) {
 }
 
 function competitiveGoal(state, collector) {
-    if (state.phase === "WAITING") return "Откройте «Подключить MCP» и передайте сопернику его ключ. Матч начнётся с двумя сторонами.";
+    if (state.phase === "WAITING") return "Поделитесь ключом комнаты со вторым игроком.";
     if (state.phase !== "RUNNING") return competitiveStatus(state);
     if (!state.arena) return "Нет свежего обзора. Дождитесь восстановления связи с локатором.";
     if (collector?.heldPart?.type === "ARTIFACT") return "Артефакт в захвате. Погрузите его в кузов.";
@@ -1849,12 +1849,22 @@ async function joinCompetitiveRoom(id,scenario=PVP) {
     }
 }
 
+function parseInvitation(value) {
+    const raw=value.trim();
+    if (/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/i.test(raw)) return {code:raw.toUpperCase()};
+    if (!raw.startsWith(PUBLIC_SERVER + "/")) return null;
+    const match=/^\/(?:join\/#|mcp\/(?:(?:watch|play|room)\/)?)([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8})\/?$/.exec(raw.slice(PUBLIC_SERVER.length));
+    return match && {code:match[1],publicLink:true};
+}
+
 async function joinByCode() {
-    const roomCode = form.elements.roomCode.value.trim().toUpperCase();
-    if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(roomCode)) {
-        status("Введите ключ комнаты из восьми символов.", "error");
+    const parsed=parseInvitation(form.elements.roomCode.value);
+    if (!parsed) {
+        status("Введите ключ из восьми символов или ссылку W22NDC.", "error");
         return;
     }
+    const roomCode=parsed.code;
+    if (parsed.publicLink) form.elements.server.value=PUBLIC_SERVER;
     if (creation || !validServerInput()) return;
     const request = {server:form.elements.server.value.trim(), scenario:form.elements.mission.value, controller:new AbortController()};
     creation = request;
@@ -2961,27 +2971,6 @@ document.querySelector("#export-access").addEventListener("click", () => {
     }
     mcpCopyStatus.textContent = "Файл даёт управление этой стороной. Выберите его в другом клиенте или передайте локальному MCP.";
 });
-mcpCopy.addEventListener("click", async () => {
-    const current = session;
-    if (!current?.controlCode || current.observe) return;
-    const instruction = "Подключись к моей стороне действующей игры W22NDC через MCP. Инструкция https://w22ndc.sknt.ru/mcp/ . Сервер "+current.server+". Вызови join_room с roomCode "+current.controlCode+".";
-    try {
-        if (navigator.clipboard) await navigator.clipboard.writeText(instruction);
-        else {
-            const field = document.createElement("textarea");
-            field.value = instruction;
-            mcpPanel.append(field);
-            field.select();
-            const copied = document.execCommand("copy");
-            field.remove();
-            if (!copied) throw new Error();
-        }
-        mcpCopyStatus.textContent = "Инструкция скопирована.";
-    } catch {
-        mcpCopyStatus.textContent = instruction;
-    }
-});
-
 document.querySelector("#lobby-scan").addEventListener("click",()=>{
     if (android) android.scanRoomCode(); else document.querySelector("#qr-file").click();
 });
@@ -3005,11 +2994,8 @@ document.querySelector("#qr-file").addEventListener("change",async event=>{
         const ctx=surface.getContext("2d",{willReadFrequently:true});ctx.drawImage(bitmap,0,0,surface.width,surface.height);
         const pixels=ctx.getImageData(0,0,surface.width,surface.height);
         const raw=read(pixels.data,pixels.width,pixels.height)?.data ?? "";
-        const publicLink=raw.startsWith(PUBLIC_SERVER+"/join/#");
-        const code=publicLink?raw.slice((PUBLIC_SERVER+"/join/#").length):raw;
-        if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(code)) throw Error("QR");
-        if (publicLink) form.elements.server.value=PUBLIC_SERVER;
-        form.elements.roomCode.value=code;
+        if (!parseInvitation(raw)) throw Error("QR");
+        form.elements.roomCode.value=raw;
         await joinByCode();
     } catch { status("На изображении не найден QR-код комнаты W22NDC.","error"); }
     finally { bitmap?.close(); }

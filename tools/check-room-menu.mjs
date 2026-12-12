@@ -28,7 +28,10 @@ try {
     const campaign=await size();
     await tap('input[value="pvp"]');
     assert.deepEqual(await size(),campaign);
-    await tap('input[name="debug"]');
+    const debug=page.locator('input[name="debug"]');
+    const before=await debug.boundingBox();
+    await debug.tap();
+    assert.deepEqual(await debug.boundingBox(),before);
     assert.ok(await page.isDisabled('input[name="listed"]'));
     assert.deepEqual(await size(),campaign);
     await tap('input[name="debug"]');
@@ -39,8 +42,23 @@ try {
     await tap("#swatches button:nth-child(2)");
     await wait("#crew-rows tr:nth-child(3) .access:enabled");
     await tap(".access");
-    await tap("#mcp-connection > summary");
-    await wait("#mcp-copy");
+    const viewer=await page.textContent("#invite-key");
+    assert.ok(!await page.isChecked("#invite-control"));
+    await tap("#invite-agent");
+    assert.equal(await page.textContent("#invite-key"),viewer);
+    await tap("#invite-control");
+    const shared=await page.textContent("#invite-key");
+    assert.notEqual(shared,viewer);
+    await tap("#invite-player");
+    assert.equal(await page.textContent("#invite-key"),shared);
+    await tap("#invite-picker [data-cancel]");
+    await tap("#show-key");
+    assert.ok(await page.isHidden("#allow-control"));
+    assert.notEqual(await page.textContent("#invite-key"),shared);
+    assert.equal(await page.textContent("#invite-key"),await page.textContent("#public-key"));
+    await tap("#invite-picker [data-cancel]");
+    await tap(".access");
+    assert.equal(await page.textContent("#invite-key"),viewer);
     await tap("#invite-picker [data-cancel]");
     const code=await page.textContent("#public-key");
     for (const [width,height] of [[320,700],[844,390],[390,844],[1280,720]]) {

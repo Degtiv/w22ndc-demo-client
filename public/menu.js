@@ -277,55 +277,87 @@ export function createMenu({session,request,join,changeTeam,teamNames,serverOrig
     const me=c=>c.roster?.find(p=>p.self);
     const host=c=>me(c)?.leader && me(c).side===c.roomOwner;
     const leader=c=>me(c)?.leader && c.scenario && count(c.scenario)!=="1";
-    const shareCode=c=>c.observe?"observationCode":count(c.scenario)==="1"?"controlCode":"roomCode";
-    async function invitation(kind){
-        const current=session(), code=current?.[kind];
-        if(!code)return;
-        const stamp=++codeGeneration;
-        inviteType=kind;key.textContent=code;$("copied").textContent="";
-        $("invite-kind").hidden=kind==="roomCode"||current.observe;
-        for(const b of $("invite-kind").children){
-            b.disabled=!current[b.dataset.code];selected(b,b.dataset.code===kind);
-        }
-        $("invite-title").textContent=kind==="roomCode"?"Ключ комнаты":"Подключение";
-        $("invite-help").textContent={
-            roomCode:"По этому ключу соперник займёт свободное место.",
-            controlCode:"Делитесь только с союзниками. Ключ даёт управление вашей стороной.",
-            observationCode:"Наблюдатель видит карту и камеры вашей стороны."
-        }[kind];
+    const roles={
+        observationCode:{path:"watch",label:"Просмотр",help:"Только карта и камеры вашей стороны."},
+        controlCode:{path:"play",label:"Управление",help:"Можно отдавать приказы вместе с вами."},
+        roomCode:{path:"room",label:"Вход в комнату",help:"Игрок займёт свободное место в комнате."}
+    };
+    const roomOpen=c=>!c.observe && count(c.scenario)!=="1" && c.latest?.phase==="WAITING"
+        && !!c.roomCode && c.slots?.some(slot=>!slot.occupied);
+    const permission=$("invite-control");
+    function openInvitation(room){
+        const c=session();
+        if(!c || (room && !roomOpen(c)))return;
+        picker.dataset.target=room?"room":"side";
+        permission.checked=false;
+        permission.disabled=room || c.observe || !c.controlCode;
+        $("allow-control").hidden=permission.disabled;
+        $("invite-title").textContent=room?"Вход в комнату":"Ваша сторона";
+        void invitation(false);
+    }
+    async function invitation(agent){
+        const current=session(),room=picker.dataset.target==="room";
+        const kind=room?"roomCode":permission.checked?"controlCode":"observationCode";
+        const code=current?.[kind];
+        if(!code || (room && !roomOpen(current)) || (!room && current.observe && permission.checked))return;
+        const stamp=++codeGeneration,role=roles[kind];
+        const link=new URL(current.server).origin===publicServer
+            ? publicServer+(agent?"/mcp/"+role.path+"/":"/join/#")+code : "";
+        inviteType=kind;key.textContent=code;
+        picker.dataset.agent=String(agent);
+        selected($("invite-player"),!agent);
+        selected($("invite-agent"),agent);
+        $("invite-help").textContent=role.help;
+        $("copied").textContent=link?(agent?"Правила игры и подключение через MCP":"Откроется вход в игровой клиент"):"QR содержит ключ для этого сервера";
+        $("link-action").textContent=link?(agent?"Скопировать ссылку для ИИ":"Скопировать ссылку"):(agent?"Скопировать для MCP":"Скопировать приглашение");
+        $("invite-url").textContent=link?link.slice(8):"Свой сервер · адрес и ключ";
+        const text=agent?"Подключись к игре W22NDC через MCP. Роль «"+role.label+"». Сервер "+current.server+
+            ". Вызови join_room "+JSON.stringify({roomCode:code})+", затем get_game и list_slots с полученным gameId. Руководство https://w22ndc.sknt.ru/mcp/agent.md"
+            :"W22NDC · "+role.label+". Сервер "+current.server+". Ключ "+code;
+        $("mcp-copy").onclick=()=>copy(link || text,link?"Ссылка скопирована":"Приглашение скопировано");
         const mcp=$("mcp-connection");
         mcp.hidden=kind!=="controlCode" || current.observe;
+        mcp.querySelector(".action-link").hidden=!agent;
         mcp.open=false;
         $("handoff-details").hidden=count(current.scenario)!=="1" || !current.roomCode;
         $("handoff-details").open=false;
         $("mcp-copy-status").textContent="";
         if(!picker.open)picker.showModal();
-        $("reveal-key").setAttribute("aria-expanded","true");
+        if(!room)$("reveal-key").setAttribute("aria-expanded","true");
         qr.hidden=true;
+        $("copy-qr").disabled=true;
         try{
             const {toCanvas}=await import("./room-qr.js");
             if(stamp!==codeGeneration)return;
-            const url=new URL(current.server).origin===publicServer ? publicServer+"/join/#"+code:code;
-            await toCanvas(qr,url,{width:256,margin:4,errorCorrectionLevel:"M"});
-            if(stamp===codeGeneration)qr.hidden=false;
-        }catch{notice("QR-код недоступен. Используйте ключ.");}
+            await toCanvas(qr,link || code,{width:320,margin:4,errorCorrectionLevel:"M"});
+            if(stamp===codeGeneration){qr.removeAttribute("style");qr.hidden=false;$("copy-qr").disabled=false;}
+        }catch{if(stamp===codeGeneration)notice("QR-код недоступен. Используйте ключ.");}
     }
     function notify(text){if(picker.open)$("copied").textContent=text;else message(text);}
-    async function copy(value){
+    async function copy(value,success="Ключ скопирован"){
         if (!value)return;
+        const stamp=codeGeneration;
         try{await navigator.clipboard.writeText(value);}
         catch{
+            if(stamp!==codeGeneration)return;
             const box=make("textarea");box.value=value;
             (picker.open?picker:document.body).append(box);box.select();
             const ok=document.execCommand("copy");box.remove();
-            if(!ok)return notify("Выделите ключ и скопируйте вручную.");
+            if(!ok)return notify(picker.open?value:"Выделите ключ и скопируйте вручную.");
         }
-        notify("Ключ скопирован");
+        if(stamp===codeGeneration)notify(success);
     }
-    picker.onclose=()=>{codeGeneration++;key.textContent="";$("reveal-key").setAttribute("aria-expanded","false");};
-    $("show-key").onclick=()=>invitation(shareCode(session()));
-    $("reveal-key").onclick=()=>invitation(session().observe || isAndroid?"observationCode":"controlCode");
-    for(const b of $("invite-kind").children)b.onclick=()=>invitation(b.dataset.code);
+    picker.onclose=()=>{
+        codeGeneration++;
+        key.textContent=$("invite-url").textContent=$("copied").textContent="";
+        $("mcp-copy").onclick=null;
+        $("reveal-key").setAttribute("aria-expanded","false");
+    };
+    $("show-key").onclick=$("key-purpose").onclick=()=>openInvitation(true);
+    $("reveal-key").onclick=()=>openInvitation(false);
+    $("invite-player").onclick=()=>invitation(false);
+    $("invite-agent").onclick=()=>invitation(true);
+    permission.onchange=()=>invitation(picker.dataset.agent==="true");
     $("copy-key").onclick=()=>copy($("public-key").textContent);
     $("copy-room-code").onclick=()=>copy(key.textContent);
     $("copy-qr").onclick=async()=>{
@@ -468,18 +500,17 @@ export function createMenu({session,request,join,changeTeam,teamNames,serverOrig
     }
     function stage(c){
         const waiting=c.latest?.phase==="WAITING",mine=me(c),lobby=c.lobby;
-        const keyType=shareCode(c);
+
         $("room-title").textContent=lobby?.title??label(c.scenario);
         $("rename").hidden=!waiting||!lobby||!host(c);
-        $("public-key").textContent=c[keyType]??"";
-        $("public-key").parentElement.hidden=!c[keyType] || !waiting;
-        $("public-key").title=keyType==="controlCode"?"Ключ совместного управления":keyType==="observationCode"?"Ключ наблюдателя":"Ключ соперника";
-        $("reveal-key").disabled=!c.observationCode&&!c.controlCode;
-        if(picker.open && key.textContent!==c[inviteType])picker.close();
+        $("public-key").textContent=roomOpen(c)?c.roomCode:"";
+        $("public-key").parentElement.hidden=!roomOpen(c);
+        $("reveal-key").disabled=!c.observationCode;
+        if(picker.open && (key.textContent!==c[inviteType] || (inviteType==="roomCode" && !roomOpen(c))))picker.close();
         roster(c);map(c);
         $("disconnect").disabled=!!c.changingTeam || !!c.leaving;
         for(const button of $("crew-rows").querySelectorAll("button"))button.disabled=!!c.changingTeam;
-        $("rename").disabled=$("show-key").disabled=$("copy-key").disabled=!!c.changingTeam;
+        $("rename").disabled=$("show-key").disabled=$("key-purpose").disabled=$("copy-key").disabled=!!c.changingTeam;
         $("ready").hidden=!waiting||!lobby||!mine;
         $("ready").disabled=!!c.savingReady || !!c.changingTeam;
         selected($("ready"),!!mine?.ready);
@@ -491,7 +522,7 @@ export function createMenu({session,request,join,changeTeam,teamNames,serverOrig
         const allReady=c.roster.every(p=>p.ready);
         $("ffa-start").hidden=!host(c);
         $("ffa-start").disabled=!enough||!allReady||!!c.sending||!!c.setupQueue||!!c.changingTeam;
-        $("ffa-lobby-status").textContent=!enough?"Ожидаем соперника":!allReady?"Готовы "+c.roster.filter(p=>p.ready).length+" из "+c.roster.length:host(c)?"Все готовы":"Ожидаем запуска владельцем";
+        $("ffa-lobby-status").textContent=!enough?"Ожидаем игрока":!allReady?"Готовы "+c.roster.filter(p=>p.ready).length+" из "+c.roster.length:host(c)?"Все готовы":"Ожидаем запуска владельцем";
     }
     return {mode,load,dismiss,notice,network,stage,host};
 }

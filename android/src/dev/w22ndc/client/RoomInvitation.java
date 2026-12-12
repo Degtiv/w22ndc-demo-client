@@ -8,6 +8,8 @@ record RoomInvitation(String code, boolean publicServer) {
     static final String ORIGIN = "https://w22ndc.sknt.ru";
     private static final Pattern CODE = Pattern.compile("[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}");
 
+    private static final Pattern INVITE = Pattern.compile("/mcp/(?:(?:watch|play|room)/)?(" + CODE.pattern() + ")/?");
+
     static RoomInvitation parse(String input, boolean allowCode) {
         if (input == null || input.length() > 128) return null;
         String value = input.trim();
@@ -16,6 +18,10 @@ record RoomInvitation(String code, boolean publicServer) {
         try {
             URI uri = URI.create(value);
             String fragment = uri.getRawFragment();
+            if (value.startsWith(ORIGIN + "/mcp/") && fragment == null && uri.getRawQuery() == null) {
+                var match = INVITE.matcher(uri.getRawPath());
+                if (match.matches()) return new RoomInvitation(match.group(1), true);
+            }
             if ("https".equals(uri.getScheme()) && "w22ndc.sknt.ru".equals(uri.getRawAuthority())
                     && "/join/".equals(uri.getRawPath()) && uri.getRawQuery() == null
                     && fragment != null && CODE.matcher(fragment).matches()) {

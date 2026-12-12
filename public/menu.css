@@ -113,6 +113,7 @@ button.room-grid:active:enabled {transform:none}
 #create-game #select-scenario {min-height:62px;line-height:1.2}
 .room-option {min-height:56px;display:grid;align-content:center;gap:3px}
 .room-option small,#enter-key small {color:var(--muted);font-size:.82rem}
+.room-option:has(.debug-option:not([hidden])) {align-content:start}
 .room-option small:empty {display:none}
 .sheet .visibility {
     position:relative;display:grid;grid-template-columns:1fr 48px;gap:4px;padding:4px;
@@ -237,15 +238,46 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
 #ready,#disconnect {min-height:46px;padding-inline:18px}
 #ready {color:var(--accent);background:var(--tonal);border-color:var(--accent)}
 #disconnect {color:var(--muted)}
-#invite-picker .sheet-body {justify-items:center;gap:14px}
+#invite-picker .sheet-body {justify-items:center;gap:10px;grid-template-columns:auto minmax(0,1fr)}
+#invite-picker .sheet-body > * {grid-column:1/-1}
+#invite-picker .sheet-body > footer {grid-column:1;grid-row:8;margin:0;align-self:start}
+#invite-picker #mcp-connection:not([open]) {grid-column:2;grid-row:8;align-self:start;height:44px}
+#invite-picker #mcp-connection summary {font-size:.87rem}
+#invite-picker:has(#mcp-connection[open]) .sheet-body > footer {grid-row:auto}
+#key-purpose {color:var(--accent);font-size:.8rem;background:transparent;border:0;padding:0;box-shadow:none}
+#invite-kind {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.sheet #invite-kind.segments::before {width:calc((100% - 9px) / 2);left:3px}
+.sheet #invite-kind.segments:has(#invite-agent[aria-pressed=true])::before {left:calc(50% + 1.5px)}
+#invite-kind button {min-width:0;white-space:nowrap}
+.invite-rights {display:grid;justify-items:center;gap:2px;width:100%}
+#allow-control {display:flex;align-items:center;gap:10px;font-size:.98rem;cursor:pointer;min-height:36px;font-weight:650}
+#invite-picker #invite-help {margin:0;color:var(--muted);font-size:clamp(.77rem,3.8vw,.88rem);line-height:1.35}
+#invite-picker #mcp-copy {width:100%;padding:11px 8px;gap:8px;min-height:60px;border-radius:20px;white-space:normal}
+#mcp-copy span {min-width:0;display:grid;gap:3px}
+#invite-url {font:500 clamp(.68rem,2.7vw,.83rem) var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere;user-select:text}
+#invite-picker #copied {min-height:1.35em;max-width:100%;overflow-wrap:anywhere;user-select:text;text-align:center}
+#invite-picker #room-qr {width:100%;min-height:min(214px,30dvh,calc(100vw - 120px))}
+#invite-picker #room-qr canvas {width:min(214px,30dvh,calc(100vw - 120px));max-width:100%;height:auto}
+#invite-picker #copy-qr {position:absolute;left:calc(50% + min(107px,15dvh,50vw - 60px) + 6px)}
+@media(max-width:380px) {
+    #invite-picker .sheet-body {padding:14px}
+    #invite-picker #invite-kind button {font-size:.84rem;padding:0}
+    #invite-picker #copied {font-size:.76rem}
+    #invite-picker #mcp-copy .glyph {display:none}
+    #invite-picker #mcp-connection {padding:0 6px}
+    #invite-picker #mcp-connection summary {font-size:.77rem}
+    .code-strip {gap:0;padding-left:9px}
+    #key-purpose {font-size:.68rem;max-width:60px;white-space:normal}
+    #public-key {font-size:.97rem;letter-spacing:.07em;margin:0}
+}
 #invite-kind {align-items:center}
 #invite-kind button {flex:1;padding-inline:6px;border:0}
 #invite-help {text-align:center}
 #room-qr {position:relative;justify-content:center;padding:0}
-#room-qr canvas {max-width:min(100%,256px,42vh);border-radius:16px}
-#copy-qr {position:absolute;left:calc(100% + 8px);bottom:0}
-#copied {color:var(--live);font-size:.88rem}
-#copied:empty {display:none}
+#room-qr canvas {border-radius:16px}
+#copy-qr {bottom:0}
+#copied {color:var(--muted);font-size:.84rem}
+
 #invite-picker footer {justify-self:start}
 #room-action-status {margin:0;color:var(--accent)}
 @media(max-width:960px){
@@ -295,8 +327,6 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
     #brief canvas {max-height:160px}
     #scenarios {max-height:22vh}
     .sheet footer button {font-size:.86rem;padding-inline:14px}
-    #copy-qr {position:static}
-    #room-qr canvas {max-width:calc(100% - 50px)}
     #invite-picker .sheet-body {gap:10px}
     #invite-kind button {font-size:.8rem}
     .crew-table th:first-child {width:54px}
@@ -437,7 +467,7 @@ button.room-grid[aria-pressed=true] {background:var(--focus-wash)}
 .sheet .segments:has(:last-child > input:checked,button:last-child[aria-pressed=true])::before {
     left:calc((100% - 9px) * .425 + 6px)
 }
-.sheet #invite-kind button[aria-pressed=true] {flex-grow:1.35}
+
 .sheet .segments input:checked+span,.sheet #invite-kind button[aria-pressed=true] {background:transparent;border-color:transparent;color:var(--on-primary)}
 .sheet .segments input:not(:checked)+span,.sheet #invite-kind button[aria-pressed=false] {color:var(--muted)}
 #invite-kind button {background:none}
