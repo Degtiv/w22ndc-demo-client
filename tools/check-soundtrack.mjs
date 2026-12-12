@@ -14,7 +14,7 @@ try {
         if (name && r.ok()) envelopes.push(name);
     });
     page.on("pageerror", error => errors.push(error.message));
-    page.on("request", r => { if (r.url().includes("/soundtrack/v3/")) requests.push(r.url()); });
+    page.on("request", r => { if (r.url().includes("/soundtrack/v4/")) requests.push(r.url()); });
     await page.addInitScript(() => {
         window.Audio = class extends Audio {
             constructor(...args) {

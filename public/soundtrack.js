@@ -1,7 +1,7 @@
 import {radioWaves} from "./radio-waves.js";
 
 const desktop = location.protocol === "http:" && ["localhost", "127.0.0.1"].includes(location.hostname);
-const base = desktop ? "/soundtrack/v3/" : "https://w22ndc.sknt.ru/soundtrack/v3/";
+const base = desktop ? "/soundtrack/v4/" : "https://w22ndc.sknt.ru/soundtrack/v4/";
 const storageKey = "w22ndc-radio-v1";
 
 const stations = {
@@ -58,9 +58,9 @@ const tip = document.querySelector("#music-tip");
 const hint = radio.querySelector("#music-hint");
 const channelInfo = {
     dust: "Lo-fi с мягким битом, электропиано и джазовыми аккордами.",
-    pulse: "Жёсткий бит для фристайла. Скользящий 808-бас, снейр и быстрые хэты.",
-    orbit: "Тёмный постиндустриальный эмбиент. Гул турбин, скрежет и далёкие голоса.",
-    works: "Оркестровая музыка в ритме машин. Струнные, валторны и лязг цепей."
+    pulse: "Жёсткие биты для фристайла, скользящий 808-бас, ломаные ритмы и вокальные срезы.",
+    orbit: "Тёмный постиндустриальный эмбиент. Стук прессов, обрывки радиосвязи и далёкий хор.",
+    works: "Короткие мелодии с длинным эхом. Среди шума ветра нарастают струнные и валторны."
 };
 const saved = loadSettings();
 let station = Object.hasOwn(stations, saved.station) ? saved.station : "dust";
