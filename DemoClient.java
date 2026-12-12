@@ -93,6 +93,7 @@ public class DemoClient {
             Map.entry("/tactical-symbols.js", asset("tactical-symbols.js", "text/javascript; charset=utf-8")),
             Map.entry("/tactical-scene.js", asset("tactical-scene.js", "text/javascript; charset=utf-8")),
             Map.entry("/world-models.js", asset("world-models.js", "text/javascript; charset=utf-8")),
+            Map.entry("/model-layout.js", asset("model-layout.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-terrain.js", asset("ffa-terrain.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-models.js", asset("drone-models.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-three.js", asset("drone-three.js", "text/javascript; charset=utf-8")),

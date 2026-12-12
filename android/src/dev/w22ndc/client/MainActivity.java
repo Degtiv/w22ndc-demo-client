@@ -331,7 +331,7 @@ public final class MainActivity extends Activity {
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
                 case "client.js", "menu.js", "soundtrack.js", "radio-waves.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
                      "locator-view.js", "map-controls.js", "map-actions.js", "selection-hud.js", "tactical-map.js", "tactical-symbols.js", "tactical-scene.js",
-                     "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
+                     "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "model-layout.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
                 default -> file.matches("models/(game|distant|world)/[a-z0-9-]+[.]glb") ? "model/gltf-binary" : null;
             };
             if (type == null) {
