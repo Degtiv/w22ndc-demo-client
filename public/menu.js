@@ -180,13 +180,11 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
     };
     $("open-create").onclick=()=>{
         fields.roomName.value=fields.playerName.value?"Комната "+fields.playerName.value:"Новая комната";
-        $("demo-mission").checked=false;
         fields.debug.checked=false;
         mode();create.showModal();fields.roomName.select();
     };
     function mode(){
         const id=fields.mission.value,pvp=count(id)!=="1",debug=id==="ffa"&&fields.debug.checked;
-        $("demo-option").hidden=id==="artifact-hunt";
         $("scenario-label").textContent=pvp?"Сценарий PvP":"Миссия кампании";
         $("select-scenario").firstChild.textContent=label(id)+(pvp?"  ·  "+count(id)+" игрока":"");
         fields.listed.disabled=!pvp||debug;

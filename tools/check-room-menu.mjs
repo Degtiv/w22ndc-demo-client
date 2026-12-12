@@ -18,6 +18,7 @@ try {
     const tap=selector=>page.locator(selector).tap();
     const wait=selector=>page.locator(selector).waitFor();
     await page.goto(client);
+    assert.equal(await page.locator("#demo-mission,#ffa-autoplay,#stop-demo").count(),0);
     await tap("#settings");
     await page.fill("#name-draft","Горизонт");
     await tap("#settings-form .primary");

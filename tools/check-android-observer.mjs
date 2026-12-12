@@ -186,21 +186,13 @@ try {
         assert(await page.locator("[data-debug-aim]").first().isHidden());
         assert(await page.locator("#debug-focus").isHidden());
         await nav(page,"room").tap();
-        assert.equal(await page.locator("#ffa-autoplay").isVisible(),!spectator);
+        assert.equal(await page.locator("#demo-mission,#ffa-autoplay,#stop-demo").count(),0);
         await page.locator("#crew-rows .access").tap();
         assert.equal((await page.locator("#invite-key").innerText()).trim(),host.observationCode);
         await page.locator("#room-qr canvas").waitFor();
         await page.locator("#invite-picker [data-cancel]").tap();
         assert.deepEqual(calls.filter(([method,op])=>method!=="GET" && op!=="/join-code" && !op.startsWith("/drone-info/")),[]);
         assert(onlyObservations(sockets));
-        if (!spectator) {
-            await page.locator("#ffa-autoplay").tap();
-            const deadline=Date.now()+15000;
-            while (!calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")) && Date.now()<deadline)
-                await page.waitForTimeout(100);
-            assert(calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")));
-            await page.locator("#stop-demo").tap();
-        }
         assert.deepEqual(errors,[]);
         await page.close();
     }
@@ -230,22 +222,15 @@ try {
     } finally {publisher.close();await watching.page.close();}
     const {page,calls,errors}=await mobile();
     await page.locator("#open-create").tap();
+    assert.equal(await page.locator("#demo-mission,#ffa-autoplay,#stop-demo").count(),0);
+    await page.locator("#select-scenario").tap();
+    await page.locator('[data-id="assembly"]').tap();
+    await page.locator("#accept-scenario").tap();
     await page.locator("#new-mission").tap();
     await page.locator("#ready").tap();
     await page.locator("#ffa-start:enabled").tap();
-    await page.locator("#map-command-bar").waitFor();
-    await nav(page,"room").tap();
-    await page.locator("#ffa-autoplay").tap();
-    await page.locator("#stop-demo").waitFor();
-    await page.locator("#stop-demo").tap();
-    await page.locator("#ffa-autoplay").tap();
-    await page.locator("#next-mission").waitFor({timeout:150000});
-    assert(calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")));
-    await page.locator("#next-mission").tap();
-    await page.waitForFunction(()=>document.querySelector("#map-title").textContent.includes("Сбор запчастей"));
-    await page.locator("#ready").tap();
-    await page.locator("#ffa-start:enabled").tap();
-    await page.locator("#map-command-bar").waitFor();
+    await page.locator("#map").waitFor();
+    assert(!calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")));
     const mini=page.locator("#overview");
     if (await mini.isHidden()) await page.locator("#overview-toggle").tap();
     await mini.waitFor();
@@ -257,7 +242,7 @@ try {
     assert(campaignOverview.circles.every(({x,y,r})=>x-r>=0 && y-r>=0 && x+r<=campaignOverview.width && y+r<=campaignOverview.height),
         "campaign minimap should fit the full observed area: "+JSON.stringify(campaignOverview));
     assert.deepEqual(errors,[]);
-    console.log("Android viewer: both room roles, drone/pile inspection, passive cameras, no manual orders, QR, FFA and campaign autoplay, victory and campaign advance passed.");
+    console.log("Android viewer: both room roles, drone/pile inspection, passive cameras, no manual orders, QR, manual campaign launch and no autoplay controls passed.");
 } finally {
     await browser.close();
     for (const seat of seats.reverse()) await api("/rooms/membership","DELETE",null,seat).catch(()=>{});

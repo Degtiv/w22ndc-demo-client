@@ -6,11 +6,9 @@ import { mapOrders, rememberMapContacts, withObservedObjects,markerKey,inSight,l
 import { partLoadout,selectionFacts,renderEquipment } from "./selection-hud.js";
 import { ffaRules } from "./ffa-rules.js";
 import { objectActions } from "./map-actions.js";
-import { playMission, playRecovery } from "./autoplay.js";
-import { playFfa } from "./ffa-autoplay.js";
 import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink } from "./speedlink.js";
-import { CameraPanel, CAMERA_MISSION, playCameraMission } from "./camera.js";
+import { CameraPanel, CAMERA_MISSION } from "./camera.js";
 import { projectLocatorView } from "./locator-view.js";
 import { DRAG_THRESHOLD, formation, hitMarker, rectangle, toWorld, unitsInRectangle } from "./map-controls.js";
 import { DroneModels, teamColor as modelTeamColor } from "./drone-models.js";
@@ -68,7 +66,6 @@ const details = document.querySelector("#state-details");
 const rawDetails = document.querySelector("#raw-details");
 const rawState = document.querySelector("#raw-state");
 const newMissionButton = document.querySelector("#new-mission");
-const demoMissionButton = document.querySelector("#demo-mission");
 const findRoomsButton = document.querySelector("#find-rooms");
 const joinRoomButton = document.querySelector("#join-room");
 const handoffSlot = document.querySelector("#handoff-slot");
@@ -79,7 +76,6 @@ const pvpSide = document.querySelector("#pvp-side");
 const pvpClock = document.querySelector("#pvp-clock");
 const pvpAmmo = document.querySelector("#pvp-ammo");
 const pvpCargo = document.querySelector("#pvp-cargo");
-const stopDemoButton = document.querySelector("#stop-demo");
 const controls = document.querySelector("#play-controls");
 const campaignStats = document.querySelector("#campaign-stats");
 const resultPanel = document.querySelector("#mission-result");
@@ -132,7 +128,6 @@ const ffaBuild = document.querySelector("#ffa-build");
 const ffaWave = document.querySelector("#ffa-wave-module");
 const ffaCustom = document.querySelector("#ffa-custom");
 const ffaCustomParts = document.querySelector("#ffa-custom-parts");
-const ffaAutoplay = document.querySelector("#ffa-autoplay");
 const unitOptions = [...unit.options].map(option => [option.value,option.textContent]);
 const FFA_UNIT = {SCOUT:"Локатор",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",
     LARGE:"Тяжёлый танк",DEBUG_SCOUT:"DEBUG_SCOUT"};
@@ -197,8 +192,6 @@ if (android) {
     document.querySelector("#battle-nav [data-screen=field]").textContent="Карта";
     document.querySelector("#battle-nav [data-screen=systems]").textContent="Камера";
     mapCommandBar.setAttribute("aria-label","Информация об объекте");
-    document.querySelector("#room-tools .controls-body").append(ffaAutoplay,stopDemoButton);
-    ffaAutoplay.textContent="Запустить автопрохождение";
     mapHint.textContent="Коснитесь объекта, чтобы посмотреть сведения. Перетащите карту или измените масштаб щипком.";
     for (const panel of document.querySelectorAll(".command-console,.roster-line,#play-controls,#map-object-actions")) panel.inert=true;
     serverInput.pattern = "https://.*";
@@ -1084,9 +1077,9 @@ function updateControls() {
     disconnectButton.textContent = session?.observe ? "Выйти из просмотра" : "Покинуть комнату";
     updateRoomTools();
     renderCompetitiveHud(state);
-    ffaLobby.hidden = ffaWorkshop.hidden = ffaAutoplay.hidden = true;
+    ffaLobby.hidden = ffaWorkshop.hidden = true;
     if (state?.phase==="WAITING" && session.lobby) {
-        resignMatch.hidden=stopDemoButton.hidden=true;
+        resignMatch.hidden=true;
         menu.stage(session);
         return;
     }
@@ -1123,7 +1116,7 @@ function updateControls() {
     const assembly = !!session && session.scenario !== "recon" && !pursuit && !camera && !recovery;
     const range = session?.scenario === "training-range";
     const running = state?.phase === "RUNNING" && state.centerOnline;
-    const showCommands = running && !session.demo && !session.observe;
+    const showCommands = running && !session.observe;
     const piloting = (camera || recovery) && session.speedlink?.control;
     const optionEnabled = {
         SCOUT: !recovery && !camera && !pursuit && (assembly ? !!state?.scout : !!state?.droneLinked),
@@ -1141,20 +1134,19 @@ function updateControls() {
     const canSend = showCommands && !session.sending;
     const manual = canSend && optionEnabled[unit.value];
     controls.hidden = !state || !running || session.observe && !pursuit && !camera && !recovery;
-    stopDemoButton.hidden = !session?.demo;
     commandRow.hidden = !showCommands;
     assemblyParts.hidden = !manual || !assembly || !state?.stock?.length;
     if (!assemblyParts.hidden) updatePartChoices(stockChoices, state.stock);
     recoveryControls.hidden = !showCommands || !recovery || !state?.spares?.length || !state.recovered;
     if (!recoveryControls.hidden) updatePartChoices(spareChoices, state.spares, true);
     repairButton.disabled = !canSend || !state?.canRepair || !spareChoices.querySelector("input:checked");
-    newMissionButton.disabled = demoMissionButton.disabled = !!creation;
+    newMissionButton.disabled = !!creation;
     unit.disabled = !canSend;
     updateMapControls();
     speedlinkControls.hidden = !pursuit && !camera && !recovery || !running;
-    speedlinkInputs.hidden = !!session?.demo || !session?.speedlink?.control || !session.speedlink.stream;
+    speedlinkInputs.hidden = !session?.speedlink?.control || !session.speedlink.stream;
     startControl.hidden = !!session?.observe;
-    startControl.disabled = startObserve.disabled = !!(session?.demo || session?.speedlinkOpening
+    startControl.disabled = startObserve.disabled = !!(session?.speedlinkOpening
         || recovery && !state?.relay?.speedlinkLinked || camera && state?.speedlinkLinked === false);
     closeLink.disabled = !session?.speedlink;
     cameraPanel.sync(session, state);
@@ -1184,10 +1176,7 @@ function updateControls() {
 
 function updateObserverControls(state) {
     updateLobbyMode();
-    newMissionButton.disabled = demoMissionButton.disabled = findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
-    const canAutomate=session && !session.observe && state?.phase==="RUNNING" && session.scenario!==PVP;
-    ffaAutoplay.hidden=!canAutomate || !!session.demo;
-    stopDemoButton.hidden=!session?.demo || state?.phase!=="RUNNING";
+    newMissionButton.disabled = findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (session?.scenario===FFA && state?.phase==="WAITING") updateFfaLobby(session,state);
     const cameras=battleNav.querySelector('[data-screen="systems"]');
     cameras.hidden=!(session?.scenario===CAMERA_MISSION && state?.camera) && debugCamera.panel.hidden;
@@ -1252,7 +1241,7 @@ function updateCompetitiveControls(state) {
     }
     if (!competitiveActor(state)) unit.value = usable.find(option => !option.disabled)?.value ?? "SCOUT";
     controls.hidden = !state || session.observe || !running && state.phase !== "WAITING";
-    stopDemoButton.hidden = speedlinkControls.hidden = speedlinkInputs.hidden = true;
+    speedlinkControls.hidden = speedlinkInputs.hidden = true;
     repairButton.disabled = true;
     assemblyParts.hidden = recoveryControls.hidden = true;
     unit.disabled = !control;
@@ -1299,7 +1288,7 @@ function updateFfaControls(state) {
     const current=session;
     const running=state?.phase==="RUNNING";
     const active=running&&!current.observe;
-    const allowed=active&&!current.sending&&!current.demo;
+    const allowed=active&&!current.sending;
     const arena=state?.arena;
     const units=arena?.units??[];
     const values=units.map(actor=>actor.id);
@@ -1318,9 +1307,6 @@ function updateFfaControls(state) {
     const actor=units.find(item=>item.id===unit.value);
     controls.hidden=!active;
     assemblyParts.hidden=recoveryControls.hidden=true;
-    stopDemoButton.hidden=!active||!current.demo;
-    ffaAutoplay.hidden=!active||!!current.demo||!arena?.workshop?.tier;
-    ffaAutoplay.disabled=!!current.sending;
     unit.disabled=!allowed;
     speedlinkControls.hidden=!active||!actor?.wave;
     speedlinkInputs.hidden=speedlinkControls.hidden||!current.speedlink?.control;
@@ -1391,15 +1377,6 @@ ffaStart.addEventListener("click",async()=>{
     }
 });
 
-ffaAutoplay.addEventListener("click",()=>{
-    if (!session || session.observe || session.demo || session.latest?.phase!=="RUNNING" ||
-            (android ? session.scenario===PVP : session.scenario!==FFA) || ffaAutoplay.hidden || ffaAutoplay.disabled) return;
-    const current=session;
-    current.demo={started:!android,moves:new Map()};
-    if (android) current.speedlinkStarted=false;
-    updateControls();
-    if (!android) void runDemo(current,current.demo);
-});
 ffaBlueprint.addEventListener("change",updateControls);
 ffaWave.addEventListener("change",updateControls);
 ffaCustomParts.addEventListener("change",updateControls);
@@ -1470,18 +1447,18 @@ function releaseSpeedlink(current) {
 }
 
 async function openSpeedlink(current, control) {
-    if (!current || control && (current.observe || android && !current.demo) || current.speedlinkOpening || current.speedlink?.control === control) return;
+    if (!current || control && (current.observe || android) || current.speedlinkOpening || current.speedlink?.control === control) return;
     current.speedlinkOpening = true;
     updateControls();
     let channel;
     try {
         await releaseSpeedlink(current);
-        if (session !== current || current.latest?.phase !== "RUNNING" || android && control && !current.demo) return;
+        if (session !== current || current.latest?.phase !== "RUNNING" || android && control) return;
         const id = current.scenario === FFA ? current.latest.arena?.units.find(actor=>actor.id===unit.value&&actor.wave)?.id
             : current.scenario === RECOVERY ? "relay"
             : current.latest.units.find(unit => unit.abilities.includes("WAVESPEEDLINK"))?.id;
         if (!id) throw new Error("У игрока нет дрона с WaveSpeedlink");
-        channel = new Speedlink(current, id, control, !!current.demo, {
+        channel = new Speedlink(current, id, control, false, {
             frame(data) {
                 if (session !== current || current.speedlink !== channel || !current.latest) return;
                 if (current.scenario===FFA) {
@@ -1500,12 +1477,11 @@ async function openSpeedlink(current, control) {
             },
             ready() {
                 if (session !== current || current.speedlink !== channel) return;
-                feedback(current.demo ? "Автопрохождение · преследование" : "WaveSpeedlink подключён");
+                feedback("WaveSpeedlink подключён");
                 updateControls();
             },
             phase(value) {
                 if (session !== current || current.speedlink !== channel) return;
-                current.demo = null;
                 current.latest = { ...current.latest, phase: value };
                 feedback(value === "SUCCEEDED" && current.scenario === "wave-speedlink" ? "Цель догнали" : "Миссия завершена");
                 showSnapshot(current, current.latest);
@@ -1517,7 +1493,6 @@ async function openSpeedlink(current, control) {
                 if (session !== current || current.speedlink !== channel) return;
                 current.speedlink = null;
                 current.live = null;
-                current.demo = null;
                 updateControls();
             }
         });
@@ -1557,12 +1532,9 @@ async function poll(current) {
             current.timer = setTimeout(() => poll(current), 1200);
             return;
         }
-        if (current.scenario === "wave-speedlink" && !current.observe && (!android || current.demo) && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
+        if (current.scenario === "wave-speedlink" && !current.observe && !android && !current.speedlinkStarted && current.latest?.speedlinkLinked) {
             current.speedlinkStarted = true;
             openSpeedlink(current, !current.observe);
-        } else if (current.scenario !== "wave-speedlink" && current.demo && !current.demo.started) {
-            current.demo.started = true;
-            void runDemo(current, current.demo);
         }
     } catch (error) {
         if (session !== current) return;
@@ -1620,7 +1592,6 @@ async function refreshLocatorView(current) {
         current.latest = current.report = null;
         current.matchStats = newMatchStats();
         resultPanel.hidden = true;
-        current.demo = null;
         scanPanel.hidden = true;
     }
     const observations = [];
@@ -1792,7 +1763,7 @@ document.querySelector("#resume").onclick=async()=>{
     }
 };
 
-function beginSession(connection, auto = false) {
+function beginSession(connection) {
     roomActionStatus.hidden = true;
     roomActionStatus.textContent = "";
     menu.dismiss();
@@ -1810,7 +1781,7 @@ function beginSession(connection, auto = false) {
     scanPanel.hidden = true;
     scanPanel.open = false;
     endPolling();
-    session = { ...connection, controller: new AbortController(), demo: auto && connection.scenario!==PVP ? {moves:new Map()} : null,
+    session = { ...connection, controller: new AbortController(),
         locators:new Set(), mapContacts:new Map(), mapReceipts:new Map(),viewGeneration:0,appliedView:0,matchStats:newMatchStats() };
     unit.value = connection.scenario === RECOVERY ? "RELAY" : "SCOUT";
     showBattleScreen("field");
@@ -1820,7 +1791,7 @@ function beginSession(connection, auto = false) {
     void poll(session);
 }
 
-async function createMission(auto) {
+async function createMission() {
     if (creation || !validServerInput()) return;
     endPolling();
     const request = {
@@ -1846,7 +1817,7 @@ async function createMission(auto) {
         }
         form.elements.mission.value = request.scenario;
         beginSession({ server: request.server, scenario: request.scenario, id, token: mission.token, controlCode:mission.controlCode, roomCode:mission.roomCode,
-            observationCode:mission.observationCode, debugRequested:debug }, auto);
+            observationCode:mission.observationCode, debugRequested:debug });
     } catch (error) {
         if (creation === request) {
             status(error.status === 404 ? "На этом сервере выбранная миссия недоступна" : error.message, "error");
@@ -1927,7 +1898,7 @@ function cancelCreation() {
 
 async function sendManual(order) {
     const current = session;
-    if (android || !current?.latest || current.sending || current.demo || current.observe) return;
+    if (android || !current?.latest || current.sending || current.observe) return;
     current.sending = true;
     updateControls();
     try {
@@ -1984,86 +1955,13 @@ async function showCompetitiveResults(current, receipts) {
     mapFeedback(message);
 }
 
-async function runDemo(current, demo) {
-    const active = () => session === current && current.demo === demo;
-    const checkActive = () => {
-        if (!active()) throw new Error("Автопрохождение остановлено");
-    };
-    try {
-        const game = {
-            state() {
-                checkActive();
-                if (!current.latest) throw new Error("Телеметрия недоступна");
-                return current.latest;
-            },
-            async command(order) {
-                checkActive();
-                const { orderId } = await commandRequest(current, order);
-                const ffa=current.scenario===FFA;
-                const move=ffa && order.type==="GO";
-                if (move) {
-                    demo.moves.set(order.unitId,orderId);
-                    if (!active() && session===current) {
-                        await refreshLocatorView(current);
-                        cancelDemoMoves(current,demo);
-                    }
-                }
-                const deadline=Date.now()+(move?360000:ffa?85000:30000);
-                while (Date.now()<deadline) {
-                    checkActive();
-                    if (ffa && current.latest?.phase!=="RUNNING") return {outcome:"MATCH_ENDED"};
-                    try {
-                        const result=await gameRequest("/order-result/"+orderId,current);
-                        if (move) demo.moves.delete(order.unitId);
-                        await refreshLocatorView(current);
-                        return result;
-                    } catch (error) {
-                        if (error.status!==404) throw error;
-                    }
-                    await new Promise(resolve=>setTimeout(resolve,ffa?420:200));
-                }
-                throw new Error("Время ожидания результата приказа истекло");
-            },
-            async pause(milliseconds) {
-                await new Promise(resolve=>setTimeout(resolve,milliseconds));
-                checkActive();
-            },
-            async slots() {
-                checkActive();
-                return (await gameRequest("/slots",current)).slots;
-            },
-            progress(message) {
-                if (!active()) return;
-                feedback(message);
-                },
-            scan(unitId) { checkActive(); return scanLocator(current, unitId); }
-        };
-        if (current.scenario === FFA) await playFfa(game);
-        else if (current.scenario === CAMERA_MISSION) await playCameraMission(game, cameraPanel);
-        else if (current.scenario === RECOVERY) await playRecovery(game);
-        else await playMission(current.scenario, game);
-        if (active()) feedback("Автопрохождение завершено");
-    } catch (error) {
-        if (active()) {
-            feedback(error.message, "error");
-        }
-    } finally {
-        if (active()) {
-            if (current.scenario === CAMERA_MISSION) cameraPanel.stop();
-            current.demo = null;
-            cancelDemoMoves(current,demo);
-            updateControls();
-        }
-    }
-}
-
 form.addEventListener("submit", event => {
     event.preventDefault();
     if(document.querySelector("#create-game").open)newMissionButton.click();
     else void joinByCode();
 });
 
-newMissionButton.addEventListener("click", () => createMission(demoMissionButton.checked));
+newMissionButton.addEventListener("click", () => createMission());
 form.elements.mission.addEventListener("change",updateControls);
 form.elements.pvpScenario.addEventListener("change", () => {
     form.elements.mission.value = form.elements.pvpScenario.value;
@@ -2240,27 +2138,9 @@ async function scanSelection() {
         if (session === current) updateControls();
     }
 }
-function cancelDemoMoves(current,demo) {
-    if (current.scenario!==FFA || current.latest?.phase!=="RUNNING") return;
-    for (const [id,orderId] of demo.moves) {
-        if (current.latest?.arena?.units.some(actor=>actor.id===id&&actor.activeOrderId===orderId))
-            void gameRequest("/orders/"+encodeURIComponent(id),current,"DELETE").catch(()=>{});
-    }
-}
-stopDemoButton.addEventListener("click", () => {
-    if (!session?.demo) return;
-    const demo=session.demo;
-    session.demo = null;
-    cancelDemoMoves(session,demo);
-    releaseSpeedlink(session);
-    cameraPanel.stop();
-    feedback(android ? "Автопрохождение остановлено." : "Автопрохождение остановлено. Можно продолжить вручную.");
-    updateControls();
-});
 startControl.addEventListener("click", () => openSpeedlink(session, true));
 startObserve.addEventListener("click", () => openSpeedlink(session, false));
 closeLink.addEventListener("click", () => {
-    session.demo = null;
     releaseSpeedlink(session);
     feedback("Канал WaveSpeedlink закрыт");
     updateControls();
@@ -2286,7 +2166,7 @@ function resetMapInput() {
 
 function mapOrdersAvailable() {
     const state = session?.latest;
-    return !android && state?.phase === "RUNNING" && !session.observe && !session.demo && (!state.competitive || !!state.arena);
+    return !android && state?.phase === "RUNNING" && !session.observe && (!state.competitive || !!state.arena);
 }
 
 function commandsFor(marker) {
@@ -3016,7 +2896,7 @@ function updateRoomTools() {
         crewPanel.dataset.phase=phase;
     }
     const missionLabel=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
-    document.querySelector("#room-mode").textContent=missionLabel+" · "+(phase==="WAITING"?"ожидание игроков":current.demo && android?"автопрохождение":current.observe || android?"наблюдение":"управление");
+    document.querySelector("#room-mode").textContent=missionLabel+" · "+(phase==="WAITING"?"ожидание игроков":current.observe || android?"наблюдение":"управление");
     menu.stage(current);
     const waiting = current?.latest?.phase === "WAITING";
     const side = current?.latest?.competitive?.team;
@@ -3053,7 +2933,7 @@ roomTeam.addEventListener("change", async () => {
         const access = await gameRequest("/room-team",current,"POST",{team});
         if (session !== current) return;
         beginSession({server:current.server,scenario:access.mission,id:access.gameId,token:access.token,
-            controlCode:access.controlCode, roomCode:access.roomCode,observationCode:access.observationCode,observe:false},!!current.demo);
+            controlCode:access.controlCode, roomCode:access.roomCode,observationCode:access.observationCode,observe:false});
         reportRoomAction("Ваша команда — " + TEAM_NAME[access.team]);
     } catch (error) {
         if (session === current) reportRoomAction(error.status===409 ? "Команда уже занята или матч начался." : error.message);
