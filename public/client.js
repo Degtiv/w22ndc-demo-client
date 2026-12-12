@@ -2133,10 +2133,13 @@ disconnectButton.addEventListener("click", async () => {
     const current = session;
     if (!current || current.observe) { returnToLobby(); return; }
     if (current.leaving || leaveDialog.open) return;
-    if (current.latest?.phase === "RUNNING") {
+    // Re-entry can show the map before the first live snapshot arrives.
+    if (!current.latest || current.latest.phase === "RUNNING") {
         const side=current.latest?.competitive?.team ?? "PLAYER";
         const shared=(current.roster ?? []).filter(p=>p.side===side).length>1;
-        document.querySelector("#leave-description").textContent = shared ? "Другие управляющие вашей стороны останутся в игре." : competitive(current.scenario)
+        document.querySelector("#leave-description").textContent = !current.latest
+            ? "Связь с комнатой восстанавливается. При выходе можно потерять место в начавшейся игре."
+            : shared ? "Другие управляющие вашей стороны останутся в игре." : competitive(current.scenario)
             ? "Ваша сторона выбывает из матча." : "Учебная комната закроется.";
         leaveDialog.returnValue = "";
         const confirmed = await new Promise(resolve => {

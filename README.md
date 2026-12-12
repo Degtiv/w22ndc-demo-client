@@ -1,6 +1,6 @@
 # w22ndc-demo-client
 
-Клиент **0.0.31-02** для сервера **0.0.31**. [Скачать ZIP](https://github.com/Degtiv/w22ndc-demo-client/releases/latest) · [Запуск на компьютере](#запуск-на-компьютере) · [Правила FFA](https://w22ndc.sknt.ru/pvp/ffa/) · [API](https://w22ndc.sknt.ru/contracts.html)
+Клиент **0.0.31-03** для сервера **0.0.31**. [Скачать ZIP](https://github.com/Degtiv/w22ndc-demo-client/releases/latest) · [Запуск на компьютере](#запуск-на-компьютере) · [Правила FFA](https://w22ndc.sknt.ru/pvp/ffa/) · [API](https://w22ndc.sknt.ru/contracts.html)
 
 ## Лобби
 
