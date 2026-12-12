@@ -40,7 +40,10 @@ function matte(material, color) {
     const m=material.clone();
     m.emissive.copy(color);
     m.emissiveIntensity=.50;
-    if (m.name==="TEAM_LIGHT_MASK" && m.emissiveMap) {
+    if (m.userData.enamel) {
+        m.color.copy(color).multiplyScalar(.64);
+        m.emissiveIntensity=.12;
+    } else if (m.name==="TEAM_LIGHT_MASK" && m.emissiveMap) {
         // Only the emissive mask changes the surface finish. Preserve the surrounding metal.
         m.onBeforeCompile=shader=>{
             shader.uniforms.panelTint={value:color};
@@ -89,6 +92,7 @@ async function instance(three,kind,team,tier) {
     }
     const root=new three.Group();
     root.add(variants.get(key).clone(true));root.userData.size=size;
+    root.userData.mounts=scene.children[0]?.userData.collectorMounts;
     return root;
 }
 async function assemble(three,parts,team,tier) {
@@ -96,6 +100,24 @@ async function assemble(three,parts,team,tier) {
     const root=new three.Group(), hullIndex=parts.findIndex(k=>k.startsWith("hull-"));
     if(hullIndex<0) return items[0]??root;
     const hull=items[hullIndex], h=hull.userData.size;
+    // Use the same physical sockets as the C++ assembly, regardless of inventory order.
+    // Custom builds with unmatched parts still use the general layout below.
+    const mounts=hull.userData.mounts;
+    if (mounts && parts.length>1) {
+        const remaining=mounts.slice();
+        const layout=parts.map(key=>{
+            const index=remaining.findIndex(m=>m.key===key);
+            return index<0 ? null : remaining.splice(index,1)[0];
+        });
+        if (layout.every(Boolean)) {
+            items.forEach((item,i)=>{
+                item.position.fromArray(layout[i].at);
+                item.rotation.y=layout[i].yaw;
+                root.add(item);
+            });
+            return root;
+        }
+    }
     const trackLift=items.reduce((height,item,i)=>/^(left|right)-/.test(parts[i])?Math.max(height,item.userData.size.y*.32):height,0);
     hull.position.y=trackLift;root.add(hull);
     const counts=new Map();

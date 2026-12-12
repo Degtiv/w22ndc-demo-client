@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>W22NDC · Сборщик M</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#28231f;background:#f8f6f1;font:15px/1.35 "Segoe UI",sans-serif}main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh}
+header,footer,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,footer{padding:16px 3.2vw;justify-content:space-between}
+header{border-bottom:1px solid #c9c1b6}h1{font-size:22px;letter-spacing:-.7px;margin:0}b{color:#98222a;font:700 14px monospace;letter-spacing:1.3px}
+button,select{cursor:pointer;font:inherit;color:inherit;padding:8px 13px;background:transparent;border:1px solid #c4bcb4;border-radius:6px}
+button:hover,select:hover{background:#e8e1d8}button[aria-pressed=true]{background:#322d28;color:white;border-color:#322d28}
+#viewport{min-height:0;display:grid;grid-template-columns:1fr;background:radial-gradient(ellipse at 42% 38%,#f2e9de,#cfbdb4)}
+#viewport.split{grid-template-columns:1fr 1fr}
+#stage{min-width:0;min-height:0;position:relative}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#info,#hint{position:absolute;left:3.2vw;pointer-events:none}#hint{font-size:13px;bottom:15px;color:#574e48}#info{top:18px;font:14px monospace}#reference{width:100%;height:100%;min-height:0;object-fit:contain;cursor:zoom-in}
+input{accent-color:#98222a;vertical-align:middle}#colours{gap:9px}#colours button{height:22px;width:22px;border-radius:50%;padding:0;border:2px solid #f8f6f1}#colours button[aria-pressed=true]{outline:1px solid #504337}
+[hidden]{display:none!important}dialog{border:none;background:none;max-width:100vw;max-height:100vh;padding:0;cursor:zoom-out}dialog::backdrop{background:#181310eb}dialog img{max-width:98vw;max-height:96vh;display:block}
+@media(max-width:850px){header,footer{padding:9px 14px;gap:8px}.row{gap:7px}b,#hint{display:none}body{font-size:13px}h1{font-size:18px}button,select{padding:6px}#viewport.split{grid-template-columns:1fr;grid-template-rows:1fr 1fr}#info{font-size:12px;top:8px}input{width:96px}}
+</style>
+<main>
+<header><div class="row"><b>W22NDC</b><h1>Сборщик M</h1></div>
+<div class="row"><select id="part" aria-label="Модель"></select><button id="compare" aria-pressed="false">Сравнить с рисунком</button></div>
+<div id="colours" class="row" aria-label="Цвет команды"></div></header>
+<section id="viewport"><div id="stage"><canvas aria-label="Вращаемая трёхмерная модель"></canvas><div id="info">Загрузка модели…</div>
+<div id="hint">Поворачивайте мышью или пальцем. Колесо меняет масштаб.</div></div>
+<img hidden id="reference" alt="Рисунок из артбука" title="Открыть на весь экран"></section>
+<footer><div class="row"><select id="view" aria-label="Ракурс">
+<option>В три четверти</option><option>Спереди</option><option>Сзади</option><option>Сбоку</option><option>Другой борт</option><option>Сверху</option><option>Снизу</option></select>
+<button id="reset">Сбросить вид</button></div>
+<label id="separate">Разнести детали <input type="range" min="0" max="100" value="0" id="explode"></label>
+<label id="bend">Согнуть руки <input type="range" min="0" max="100" value="0" id="pose"></label>
+<label id="scale">Масштаб <input type="range" id="zoom" min="50" max="250" value="100"></label></footer>
+</main><dialog><img alt="Полный размер рисунка"></dialog>
+<script id="three" type="text/plain">/*THREE*/</script>
+<script type="module">
+const $=q=>document.querySelector(q);
+const T=await import(URL.createObjectURL(new Blob([$('#three').textContent],{type:'text/javascript'})));
+const assets=/*ASSETS*/{};
+const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.001,80);
+const renderer=new T.WebGLRenderer({canvas:$('canvas'),antialias:true,alpha:true,preserveDrawingBuffer:true});
+const loader=new T.GLTFLoader(),templates={},root=new T.Group();
+scene.add(root);
+const part=$('#part'),view=$('#view'),zoom=$('#zoom'),compare=$('#compare'),pose=$('#pose'),explode=$('#explode');
+let az=0,el=0,colour=0,compareOn=false,front=1;
+function decode(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer}
+async function environment(){
+    const c=document.createElement('canvas');c.width=1024;c.height=512;
+    const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,512);
+    for(const [a,b] of [[0,'#aea8a5'],[.36,'#484749'],[.495,'#131212'],[.53,'#796462'],[1,'#c7ada2']])gr.addColorStop(a,b);
+    g.fillStyle=gr;g.fillRect(0,0,1024,512);
+    for(let [x,y,w,h] of [[50,77,280,108],[665,88,227,139],[510,154,40,90],[107,234,95,10],[0,20,1024,30]]){
+        g.fillStyle='#fffbf6';g.fillRect(x,y,w,h);
+    }
+    const env=await loader.parseAsync({asset:{version:'2.0'},scenes:[{}],images:[{uri:c.toDataURL()}],textures:[{source:0}]},'');
+    const tex=await env.parser.getDependency('texture',0);
+    tex.mapping=303;tex.colorSpace='srgb';tex.needsUpdate=true;
+    scene.environment=tex;scene.environmentIntensity=1.36;
+    for(const [x,y,z,p] of [[-2,5,3,2],[3,2,-4,1.3],[3,4,0,1.2]]){
+      const l=new T.DirectionalLight('#fff8f2',p);l.position.set(x,y,z);scene.add(l);
+    }
+}
+const colours=[['Красная','#98041a'],['Синяя','#0c5ede'],['Зелёная','#0d9560'],['Янтарная','#db7910']];
+for(const [i,[name,hex]] of colours.entries()){
+    const b=document.createElement('button');b.title=name;b.setAttribute('aria-label',name);b.style.background=hex;
+    b.onclick=()=>{colour=i;tint();draw()};$('#colours').append(b);
+}
+function tint(){
+    [...$('#colours').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===colour)));
+    root.traverse(o=>{if(o.isMesh&&o.material.name==='TEAM_LIGHT'){
+        o.material.color.set(colours[colour][1]);
+        o.material.emissive.copy(o.material.color).multiplyScalar(.074);
+    }});
+}
+const V=(...xyz)=>new T.Vector3(...xyz);
+function draw(){
+    const w=$('#stage').clientWidth,h=$('#stage').clientHeight;
+    if(!w||!h||!root.children.length)return;
+    const a=w/h;
+    const ratio=Math.min(2,window.devicePixelRatio);
+    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
+    if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))renderer.setSize(w,h,false);
+    const eye=V(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el));
+    const right=V(Math.cos(az),0,-Math.sin(az)),up=V().crossVectors(eye,right);
+    const bounds=new T.Box3(),v=V(),p=V();
+    root.updateMatrixWorld(true);
+    root.traverse(o=>{
+        if(!o.isMesh)return;
+        const pos=o.geometry.attributes.position;
+        for(let i=0;i<pos.count;i+=Math.max(1,Math.floor(pos.count/600))){
+            v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+            bounds.expandByPoint(p.set(v.dot(right),v.dot(up),v.dot(eye)));
+        }
+    });
+    const center=bounds.getCenter(V()),d=bounds.getSize(V()),height=Math.max(d.y*1.35,d.x*1.13/a)*100/zoom.value;
+    const target=right.multiplyScalar(center.x).addScaledVector(up,center.y).addScaledVector(eye,center.z);
+    camera.position.copy(target).addScaledVector(eye,22);camera.up.copy(up);camera.lookAt(target);
+    camera.left=-height*a/2;camera.right=-camera.left;camera.top=height/2;camera.bottom=-camera.top;
+    camera.updateProjectionMatrix();renderer.render(scene,camera);
+}
+function adjust(){
+    const k=explode.value/100,t=pose.value/100;
+    for(const o of root.children){
+        const {at,shift}=o.userData;
+        o.position.fromArray(at).addScaledVector(shift,k);
+        o.traverse(n=>{
+            if(n.name==='Link_1')n.rotation.z=t*.32;
+            if(n.name==='Link_2')n.rotation.z=-t*1.09;
+            if(n.name==='Link_3')n.rotation.z=t*1.7;
+            if(n.name==='Wrist')n.rotation.z=-t*.99;
+        });
+    }
+    draw();
+}
+function reset(){
+    [az,el]=[[.87*front,.43],[Math.PI/2*front,0],[-Math.PI/2*front,0],[0,0],[Math.PI,0],[0,Math.PI/2],[0,-Math.PI/2]][view.selectedIndex];
+    zoom.value=100;draw();
+}
+function show(){
+    root.clear();
+    const key=part.value,all=key.startsWith('collector'),locator=key.endsWith('locator');
+    front=all||key==='manipulator'?1:-1;
+    const mounts=templates['hull-m'].children[0].userData.collectorMounts;
+    for(const socket of all?mounts:[{key,at:[0,0,0],yaw:0}]){
+        const {key:id,at,yaw}=socket;
+        if(all&&!locator&&id==='locator')continue;
+        const o=templates[id].clone(true),s=Math.sign(at[2]);
+        o.position.fromArray(at);o.rotation.y=yaw;
+        const shift=!all||id==='hull-m'?V():id.endsWith('medium')?V(0,0,1.28*s):
+          id==='motor-heavy'?V(.55,-.84,.49*s):id==='manipulator'?V(.86,1.13,s*.72):
+          id==='locator'?V(-.12,.91,0):V(.1,.84,s*.19);
+        o.userData={at,shift};root.add(o);
+    }
+    const d=new T.Box3().setFromObject(root,true).getSize(V());
+    $('#info').textContent=[d.x,d.z,d.y].map(n=>n.toFixed(3).replace('.',',')).join(' × ')+' м';
+    $('#separate').hidden=!all;$('#bend').hidden=!(all||key==='manipulator');
+    compare.hidden=all;$('#reference').hidden=all||!compareOn;
+    $('#viewport').classList.toggle('split',!$('#reference').hidden);
+    if(!all)$('#reference').src='data:image/png;base64,'+assets[key].art;
+    explode.value=pose.value=0;view.selectedIndex=0;tint();reset();
+}
+part.onchange=show;view.onchange=reset;$('#reset').onclick=show;
+compare.onclick=()=>{compareOn=!compareOn;compare.setAttribute('aria-pressed',compareOn);
+   $('#reference').hidden=!compareOn;$('#viewport').classList.toggle('split',compareOn);draw()};
+$('#reference').onclick=()=>{$('dialog img').src=$('#reference').src;$('dialog').showModal()};
+$('dialog').onclick=()=>$('dialog').close();
+pose.oninput=explode.oninput=adjust;zoom.oninput=draw;
+const canvas=$('canvas');let last;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);last=e};
+canvas.onpointermove=e=>{if(!last||!canvas.hasPointerCapture(e.pointerId))return;
+    az-=(e.clientX-last.clientX)*.009;el=Math.max(-Math.PI/2,Math.min(Math.PI/2,el+(e.clientY-last.clientY)*.008));last=e;draw()};
+canvas.onwheel=e=>{e.preventDefault();zoom.value=+zoom.value-e.deltaY*.09;draw()};
+await environment();
+part.add(new Option('Стартовая машина','collector'));part.add(new Option('Машина с локатором','collector-locator'));
+for(const [key,a] of Object.entries(assets)){
+    templates[key]=(await loader.parseAsync(decode(a.glb),'')).scene;part.add(new Option(a.title,key));
+}
+new ResizeObserver(draw).observe($('#stage'));show();
+</script></html>
