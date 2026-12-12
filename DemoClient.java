@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.31-07";
+    public static final String VERSION = "0.0.32-00";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -32,14 +32,14 @@ public class DemoClient {
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
         "part-condition", CAMERA_MISSION, "recovery", PVP, FFA);
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
-    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|locator-scan|locator-view|drone-info)/([a-z][a-z0-9-]{0,63})");
+    private static final Pattern UNIT_PATH = Pattern.compile("/(orders|queue|locator-scan|locator-view|drone-info)/([a-z][a-z0-9-]{0,63})");
     private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
 
     private record Asset(String contentType, byte[] data) {}
     private record Route(URI endpoint, String mission, String gameId, boolean debug) {}
 
     private enum Operation {
-        STATE("GET"), SLOTS("GET"), MAPS("GET"), SETUP("POST"), ALL_SENSORS("GET"), RADIO_SENSORS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
+        FIELD("GET"), QUEUE("GET, POST"), STATE("GET"), SLOTS("GET"), MAPS("GET"), SETUP("POST"), ALL_SENSORS("GET"), RADIO_SENSORS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
         ORDERS("POST, DELETE"), SCAN("POST"), INSPECT("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST"), LAST_PHOTO("GET");
 
@@ -50,7 +50,7 @@ public class DemoClient {
         }
 
         boolean accepts(String method) {
-            return this == ORDERS ? method.equals("POST") || method.equals("DELETE") : methods.equals(method);
+            return this == QUEUE ? method.equals("GET") || method.equals("POST") : this == ORDERS ? method.equals("POST") || method.equals("DELETE") : methods.equals(method);
         }
     }
 
@@ -66,6 +66,8 @@ public class DemoClient {
             Map.entry("/menu.js", asset("menu.js", "text/javascript; charset=utf-8")),
             Map.entry("/soundtrack.js", asset("soundtrack.js", "text/javascript; charset=utf-8")),
             Map.entry("/soundtrack.css", asset("soundtrack.css", "text/css; charset=utf-8")),
+            Map.entry("/field.css", asset("field.css", "text/css; charset=utf-8")),
+            Map.entry("/field-panel.js", asset("field-panel.js", "text/javascript; charset=utf-8")),
             Map.entry("/menu.css", asset("menu.css", "text/css; charset=utf-8")),
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
@@ -131,6 +133,7 @@ public class DemoClient {
                 case "/state" -> Operation.STATE;
                 case "/observations" -> Operation.ALL_SENSORS;
                 case "/radio-observations" -> Operation.RADIO_SENSORS;
+                case "/field" -> Operation.FIELD;
                 case "/slots" -> Operation.SLOTS;
                 case "/room-setup" -> Operation.SETUP;
                 case "/public-maps" -> Operation.MAPS;
@@ -150,6 +153,7 @@ public class DemoClient {
                 case "/camera-aim" -> Operation.AIM;
                 case "/camera-photo" -> "GET".equals(exchange.getRequestMethod())?Operation.LAST_PHOTO:Operation.PHOTO;
                 default -> unitAddress ? switch (unitPath.group(1)) {
+                    case "queue" -> Operation.QUEUE;
                     case "orders" -> Operation.ORDERS;
                     case "locator-scan" -> Operation.SCAN;
                     case "drone-info" -> Operation.INSPECT;
@@ -234,7 +238,7 @@ public class DemoClient {
             request.header("Content-Type", JSON);
         } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.SETUP || operation == Operation.ADVANCE || operation == Operation.TEAM
                 || operation == Operation.AIM || operation == Operation.WORKSHOP || operation == Operation.INSPECT
-                || operation == Operation.ORDERS && method.equals("POST")) {
+                || (operation == Operation.ORDERS || operation == Operation.QUEUE) && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
                 error(exchange, 415, "JSON_REQUIRED");
@@ -298,7 +302,7 @@ public class DemoClient {
                 && (query.size() == 2 || query.size() == 3 && debug);
             case JOIN, RESIGN, TEAM -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case SETUP, START -> query.size() == 3 && MISSIONS.contains(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case HANDOFF, ADVANCE, STATE, SLOTS, ALL_SENSORS, RADIO_SENSORS, LOCATORS, LOCATOR_VIEW, INSPECT, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
+            case HANDOFF, ADVANCE, FIELD, QUEUE, STATE, SLOTS, ALL_SENSORS, RADIO_SENSORS, LOCATORS, LOCATOR_VIEW, INSPECT, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO, LAST_PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
@@ -323,6 +327,8 @@ public class DemoClient {
             case RESIGN -> "/center/link";
             case VERSION_INFO -> "/version";
             case STATE -> "/session";
+            case FIELD -> "/field";
+            case QUEUE -> "/units/" + unitId + "/queue";
             case SLOTS -> "/rooms/slots";
             case ALL_SENSORS -> "/locators/observations";
             case RADIO_SENSORS -> "/locators/observations?channel=RADIO";

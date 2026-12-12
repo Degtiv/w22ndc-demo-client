@@ -1,7 +1,7 @@
 /* Lobby and pre-match screens. Keep battlefield contrast and density independent. */
 .sprite {position:absolute;pointer-events:none}
 .glyph {display:inline-block;width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-:is([data-view=lobby],[data-screen=room]) {
+:is([data-view=lobby],[data-screen=room],[data-screen=field]) {
     --base:#0a2454; --ink:#f8fcff; --muted:#c0d8ff; --line:#adcfff38;
     --outline:#b5d9ff5e; --panel:#12346c; --panel-high:#1a4b91; --field:#0a2454;
     --accent:#86ebff; --primary:#72e4ff; --on-primary:#002851; --control-hover:var(--accent);
@@ -14,7 +14,7 @@
         radial-gradient(ellipse 65% 77% at 85% 98%,#2946a4b8,transparent),
         radial-gradient(ellipse 56% 84% at -4% 91%,#123b85,transparent),#0a2454;
 }
-:is([data-view=lobby],[data-screen=room])[data-theme=light] {
+:is([data-view=lobby],[data-screen=room],[data-screen=field])[data-theme=light] {
     --base:#e6f3ff;--ink:#082256;--muted:#305583;--line:#235aab30;--outline:#2361c654;
     --field:#f3f9ff;--panel:#fff;--panel-high:#ddecff;--primary:#1254ea;--on-primary:#fff;
     --tonal:#d6eaff;--on-tonal:#0a3978;--accent:#0647c5;--live:#007355;--error:#bb003e;

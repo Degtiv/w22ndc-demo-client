@@ -1,4 +1,4 @@
-export function projectLocatorView(summary, observations, previous, report) {
+export function projectLocatorView(summary, observations, previous) {
     const scenario = summary.objectives[0].id;
     observations = [...observations].sort((a, b) => a.tick - b.tick || a.locator.id.localeCompare(b.locator.id));
     if (summary.mode === "pvp" || summary.mode === "ffa") {
@@ -26,8 +26,7 @@ export function projectLocatorView(summary, observations, previous, report) {
             opponents:enemies };
     }
     if (summary.phase !== "RUNNING" && previous) {
-        return { ...previous, phase: summary.phase, centerOnline: summary.phase !== "FAILED",
-            reportedParts: report?.objects.find(item => item.kind === "PILE")?.position ?? previous.reportedParts };
+        return { ...previous, phase: summary.phase, centerOnline: summary.phase !== "FAILED" };
     }
     const lead = observations.at(-1);
     const facts = lead?.telemetry;
@@ -80,13 +79,13 @@ export function projectLocatorView(summary, observations, previous, report) {
     }
     return { ...core, workshop: core.center, scout: aircraft.scout?.position, scoutAltitudeMeters: aircraft.scout?.altitudeMeters,
         scoutSystems: aircraft.scout?.systems, collector: collector?.position, collectorHeadingRadians: collector?.headingRadians,
-        assembledDrone, visiblePile: pile?.position, reportedPile: facts?.reportedPile?.position ?? previous?.reportedPile,
-        reportedPileId: facts?.reportedPile?.id ?? previous?.reportedPileId, piles: [...visiblePiles.values()],
+        assembledDrone, visiblePile: pile?.position, reportedPile: facts?.reportedPile?.position,
+        reportedPileId: facts?.reportedPile?.id, piles: [...visiblePiles.values()],
         heldPart: cargo?.heldPart, cargoCapacityM2: cargo?.capacityM2 ?? 0, cargoAreaM2: cargo?.areaM2 ?? 0,
         cargoMassKg: cargo?.massKg ?? 0, cargo: cargo?.parts ?? [], towMassKg: cargo?.towMassKg ?? 0,
         wagons: cargo?.wagons ?? [], collectorMaxSpeedMps: cargo?.maxSpeedMps ?? 0,
         stock: workshop?.stock ?? [], recipe: workshop?.recipe ?? [], missing: workshop?.missing ?? [],
         requiredPartCondition: workshop?.requiredPartCondition,
-        range: scenario === "training-range" ? { visibleWalls, target: facts?.reportedTarget, targetInSight: !!target,
+        range: scenario === "training-range" ? { visibleWalls, target: target&&facts?.reportedTarget, targetInSight: !!target,
             weapon: assembledDrone?.weapon } : null };
 }

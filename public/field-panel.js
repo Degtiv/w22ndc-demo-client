@@ -1,0 +1,263 @@
+import {partNames,partKey} from "./world-models.js";
+import {partFacts,renderEquipment} from "./selection-hud.js";
+
+const el=id=>document.getElementById(id);
+const make=(tag,label)=>{const node=document.createElement(tag);node.textContent=label;return node;};
+const button=(caption,title,run)=>{
+    const b=make("button",caption);
+    b.type="button";b.title=title;b.setAttribute("aria-label",title);b.onclick=run;
+    return b;
+};
+const setText=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text;};
+const name=p=>partNames[partKey(p)]??"Деталь";
+const stockOf=state=>(state.arena?.workshop?.stock??state.stock??[]).map(record=>record.part??record);
+const reservedIds=book=>new Set([book?.current,...(book?.queue??[])].flatMap(o=>o?.partIds??[]));
+const minHealth=state=>state.arena?.workshop?.requiredPartCondition??state.requiredPartCondition??1;
+
+export function createFieldPanel({redraw,refresh,renderFacts,request,send,report,actions,types}) {
+    const equipment=el("selection-equipment"), stock=el("stock-list"), list=el("order-list");
+    const dialog=el("builder"), options=el("build-options"), submit=el("build-submit");
+    let selection,partId,owner,book,job,activeSession;
+    for (const toggle of document.querySelectorAll(".fold")) {
+        const card=toggle.closest(".deck"),body=el(toggle.getAttribute("aria-controls"));
+        const title=toggle.textContent.trim();
+        toggle.onclick=()=>{
+            body.hidden=!body.hidden;
+            toggle.title=(body.hidden?"Развернуть":"Свернуть")+" · "+title;
+            card.classList.toggle("collapsed",body.hidden);
+            toggle.setAttribute("aria-expanded",String(!body.hidden));
+            requestAnimationFrame(redraw);
+        };
+    }
+    function selectPart(id) {
+        partId=partId===id?null:id;
+        if (el("info-body").hidden) el("info-card").querySelector(".fold").click();
+        refresh();
+    }
+    equipment.onclick=event=>{
+        const item=event.target.closest("[data-part]");
+        if(item)selectPart(item.dataset.part);
+    };
+    el("part-back").onclick=()=>selectPart(null);
+
+    function showInfo({id,parts,rows,single,actor,shop,state,group,ownBase}) {
+        if (selection!==id) {
+            el("object-body").scrollTop=0;
+            partId=null;selection=id;
+            el("info-body").scrollTop=el("orders-body").scrollTop=0;
+        }
+        renderEquipment(equipment,parts,id);
+        const reserved=reservedIds(book);
+        const available=shop?stockOf(state):[];
+        const signature=JSON.stringify(available.map(p=>[p.id,p.condition,reserved.has(p.id)]));
+        if (stock.dataset.signature!==signature) {
+            stock.dataset.signature=signature;
+            stock.replaceChildren(...available.map(p=>{
+                const b=button(name(p)+" · "+p.condition+"%",name(p)+" · состояние "+p.condition+"%",()=>selectPart(p.id));
+                b.dataset.part=p.id;
+                if(reserved.has(p.id))b.append(" · в сборке");
+                b.dataset.worn=String(p.condition<minHealth(state));
+                return b;
+            }));
+        }
+        const item=available.find(p=>p.id===partId);
+        const selected=item?{key:partKey(item)??"other",part:item,condition:item.condition}
+            :parts.find((record,i)=>(record.part?.id??String(i))===partId);
+        if (!selected) partId=null;
+        for (const node of [equipment,stock]) for(const b of node.children)
+            b.setAttribute("aria-pressed",String(b.dataset.part===partId));
+        const detail=selected&&partFacts(selected,actor?.systems);
+        setText("info-title",detail?.name??(shop?"Склад цеха":single?"Характеристики":group?"Группа":"Как играть"));
+        el("part-back").hidden=!detail;
+        setText("part-back",shop?"К складу":"К дрону");
+        let hint="";
+        if (!single) hint=group?"Выберите одного дрона в группе, чтобы посмотреть его детали и очередь."
+            :"Выберите дрон, здание или кучу на карте. Сиреневые стопки обозначают кучи деталей. Туман скрывает всё, что не видят локаторы.";
+        else if (shop) hint=available.length?"Выберите деталь для осмотра. Для сборки нужны детали от "+minHealth(state)+"%.":"Склад пуст. Привезите детали сборщиком и разгрузите его у главного центра.";
+        else if (ownBase) hint=state.arena?.workshop||state.workshop?"Для сборки выберите соседнее здание с зубчатой крышей.":"Центр поддерживает связь с дронами.";
+        else if (single.kind==="pile") hint=state.competitive?.mode==="pvp"?"Сборщик может забрать из кучи артефакт.":rows.some(([k])=>k==="Верхняя деталь")?"":"Подведите сборщика, разверните к куче и осмотрите верхнюю деталь.";
+        else if (parts.length) hint="Выберите деталь в панели дрона для осмотра.";
+        setText("part-description",detail?.description??hint);
+        el("selection-details").hidden=!single;
+        const data=detail?.rows??rows;
+        el("info-body").classList.toggle("many",data.length>5);
+        renderFacts(el("selection-facts"),data.slice(0,2));
+        renderFacts(el("selection-measurements"),data.slice(2));
+    }
+
+    function showQueue(orders,canEdit) {
+        const all=[orders?.current,...(orders?.queue??[])].filter(Boolean);
+        const key=JSON.stringify([owner,all,canEdit]);
+        if (list.dataset.key===key) return;
+        list.dataset.key=key;
+        el("queue-clear").hidden=!canEdit||!all.length;
+        setText("queue-title","Очередь"+(all.length?" · "+all.length:""));
+        list.replaceChildren(...all.map((o,i)=>{
+            const li=document.createElement("li"), current=orders.current?.id===o.id;
+            li.dataset.order=o.id;
+            li.classList.toggle("executing",current);
+            const title=actions[o.type]??({ASSEMBLE:"Сборка",ASSEMBLE_COLLECTOR:"Сборка",DEPLOY_COLLECTOR:"Вызов сборщика"})[o.type]??o.type;
+            const target=o.target?" · "+[o.target.x,o.target.y].map(Math.round).join(", ")+(o.target.z!=null?" · "+Number(o.target.z.toFixed(1))+" м":""):o.pileId!=null?" · куча "+o.pileId:
+                o.partIds?.length?" · деталей "+o.partIds.length:o.headingRadians!=null?" · "+Math.round(o.headingRadians*180/Math.PI)+"°":"";
+            const label=make("span",title+target);
+            label.title=(current?"Выполняется":"В очереди")+" · № "+o.id;
+            li.append(make("small",current?"Сейчас":String(i+1)),label);
+            if (canEdit) {
+                for (const offset of [-1,1]) {
+                    const next=all[i+offset], b=button(offset<0?"↑":"↓",(offset<0?"Выше":"Ниже")+" · "+title,()=>
+                        edit({action:"SWAP",orderId:o.id,otherId:next.id}));
+                    b.disabled=!next;li.append(b);
+                }
+                li.append(button(owner==="workshop"?"Отменить":"×",(owner==="workshop"?"Отменить":"Удалить")+" · "+title,()=>edit({action:"REMOVE",orderId:o.id})));
+            }
+            return li;
+        }));
+        if (!all.length) list.append(make("li",owner?orders?canEdit&&owner!=="workshop"?"Выберите приказ и цель. Следующий приказ добавится в очередь.":"Нет приказов":"Запрашиваем приказы…":"Выберите дрон или цех"));
+    }
+    function pending(busy) {
+        const card=el("orders-body");
+        card.setAttribute("aria-busy",String(!!busy));
+        el("queue-clear").disabled=!!busy;
+        for(const b of list.querySelectorAll("button")) {
+            if(busy && !b.disabled){b.disabled=true;b.dataset.wait="";}
+            if(!busy && b.hasAttribute("data-wait")){b.disabled=false;delete b.dataset.wait;}
+        }
+    }
+    async function edit(change) {
+        const key=owner,session=activeSession;
+        if (!key||session.sending) return;
+        session.sending=true;
+        pending(true);
+        report("Обновляем очередь…");
+        try {
+            await request("/queue/"+encodeURIComponent(key),session,"POST",change);
+            if (session!==activeSession) return;
+            for (const [id,r] of session.mapReceipts) if(r.unitId===key && (change.action==="CLEAR"||change.action==="REMOVE"&&id===change.orderId))
+                session.mapReceipts.delete(id);
+            if(key===owner)report(change.action==="SWAP"?"Порядок изменён":change.action==="CLEAR"?"Очередь очищена":"Приказ отменён");
+        } catch(e) {
+            if (session===activeSession)report(e.status===409||e.code==="INVALID_ORDER"?"Очередь изменилась. Выберите приказ ещё раз.":e.message,"error");
+        } finally {
+            session.sending=false;
+            if(session===activeSession) {job=null;book=null;refresh();}
+        }
+    }
+    el("queue-clear").onclick=()=>edit({action:"CLEAR"});
+    function update(args) {
+        const {session,single,actor,shop,can,group,mode,observer}=args;
+        const key=shop?"workshop":single?.unitId;
+        if (activeSession!==session || key!==owner) {
+            owner=key;book=job=null;
+            if (dialog.open)dialog.close();
+            if (activeSession!==session)selection=null;
+            activeSession=session;
+        }
+        showInfo(args);
+        const enabled=can && !!key;
+        el("deploy").hidden=!(can&&shop&&!args.state.arena&&!args.state.collector);
+        el("order-tip").hidden=!!mode || !!key&&!shop;
+        setText("order-tip",observer?"Доступен только просмотр":group?"Приказ получат все подходящие дроны":shop?"Выберите корпус и модули. Сборку можно отменить в очереди.":key?
+            "Выберите приказ и укажите цель. Следующий приказ добавится в очередь.":"Выберите своего дрона на карте или в списке слева.");
+        if (actor?.orders && !Array.isArray(actor.orders)) book=actor.orders;
+        else if (key && session.latest.phase==="RUNNING" && (!job||job.next<Date.now())) {
+            const turn=job={next:Infinity};
+            request("/queue/"+encodeURIComponent(key),session).then(data=>{
+                if (turn===job){book=data;showQueue(data,enabled);pending(session.sending);}
+            }).catch(()=>{
+                if(turn===job){book=null;list.dataset.key="";showQueue(null,false);list.textContent="Очередь недоступна";}
+            }).finally(()=>{turn.next=Date.now()+550;});
+        }
+        showQueue(book,enabled);
+        pending(session.sending);
+    }
+
+    el("deploy").onclick=()=>send({type:"DEPLOY_COLLECTOR"}).catch(()=>{});
+    el("build-close").onclick=()=>dialog.close();
+    el("map-workshop").onclick=()=>{
+        const state=activeSession.latest, all=stockOf(state).filter(p=>!reservedIds(book).has(p.id));
+        const minimum=minHealth(state);
+        const blocked=["ARTIFACT","BRIDGE_CRANE","CONVEYOR_COMPONENTS","SCRAP"];
+        setText("build-help","Выберите корпус и модули в состоянии от "+minimum+"%."+(state.arena?"":" Сборка займёт 5 секунд. Её можно отменить в очереди."));
+        options.replaceChildren();
+        for(const hull of [true,false]){
+            const group=make("fieldset","");
+            group.append(make("legend",hull?"1 · Корпус":"2 · Модули"));
+            for(const p of all.filter(p=>(p.type==="HULL")===hull)) {
+                const label=make("label",""),box=document.createElement("input");
+                box.type=hull?"radio":"checkbox";box.name=hull?"hull":"module";box.value=p.id;
+                box.disabled=p.condition<minimum||blocked.includes(p.type);
+                label.append(box,make("span",name(p)),make("small",p.condition+"% · "+Number(p.mountAreaM2.toFixed(3))+" м²"));
+                group.append(label);
+            }
+            if(group.childElementCount===1)group.append(make("p",hull?"На складе нет корпусов":"На складе нет модулей"));
+            options.append(group);
+        }
+        function check() {
+            const chosen=Array.from(options.querySelectorAll(":checked"),b=>all.find(p=>p.id===b.value));
+            const hull=chosen.find(p=>p.type==="HULL");
+            options.lastElementChild.disabled=!hull;
+            const result=checkAssembly(state,chosen,types);
+            setText("build-summary",result.message);
+            submit.disabled=!result.ok;
+            return result;
+        }
+        options.onchange=check;
+        el("build-form").onsubmit=async e=>{
+            e.preventDefault();
+            const kit=check();
+            if(!kit.ok||activeSession.sending)return;
+            const remain=new Set(stockOf(activeSession.latest).map(p=>p.id));
+            if(!kit.order.partIds.every(id=>remain.has(id))) {
+                setText("build-summary","Склад изменился. Откройте сборку заново.");submit.disabled=true;return;
+            }
+            submit.disabled=true;
+            const session=activeSession;
+            try {
+                await send(kit.order);
+                if(session===activeSession){dialog.close();book=job=null;refresh();}
+            } catch (error) {
+                if(session===activeSession){setText("build-summary",error.message);submit.disabled=false;}
+            }
+        };
+        check();dialog.showModal();options.scrollTop=0;
+    };
+    return update;
+}
+
+export function checkAssembly(state,chosen,types) {
+    const hull=chosen.find(p=>p.type==="HULL"),ffa=state.arena?.workshop;
+    const error=message=>({ok:false,message});
+    if(!hull)return error("Выберите корпус на складе.");
+    const used=chosen.reduce((sum,p)=>sum+(p===hull?0:p.mountAreaM2),0);
+    const space=Number(used.toFixed(3))+" / "+Number(hull.mountAreaM2.toFixed(3))+" м² · ";
+    if(chosen.length>32||used>hull.mountAreaM2+1e-9)return error(space+"Снимите лишние модули.");
+    const count=t=>chosen.filter(p=>p.type===t).length;
+    const ground=!ffa && (count("GROUND_ENGINE")||count("LEFT_TRACK")||count("RIGHT_TRACK")||count("MANIPULATOR")||
+        !count("FLIGHT_ENGINE") && stockOf(state).some(p=>p.type==="GROUND_ENGINE") && !stockOf(state).some(p=>p.type==="FLIGHT_ENGINE"));
+    if(ffa && (hull.hullClass==="L"&&ffa.tier!=="LARGE"||hull.hullClass==="M"&&ffa.tier==="SMALL"))
+        return error("Улучшите цех или выберите корпус меньше.");
+    const required=ffa?["PROCESSOR","POWER_CELL"]:ground?["GROUND_ENGINE","POWER_CELL","PROCESSOR","BASIC_RADIO","LEFT_TRACK","RIGHT_TRACK","MANIPULATOR"]:state.recipe;
+    const missing=required.flatMap(t=>{
+        const need=(t==="MANIPULATOR"||hull.hullClass==="L"&&t.endsWith("_TRACK")?2:1)-count(t);
+        return need>0?[(types[t]??name({type:t}))+(need>1?" × "+need:"")]:[];
+    });
+    if(missing.length)return error(space+"Добавьте "+missing.join(", ").toLowerCase()+".");
+    if (ground && !state.collector)return error("Сначала вызовите сборщика к центру.");
+    if (ground) {
+        const needed=({XS:180,S:180,M:6400,L:25600})[hull.hullClass];
+        const drive=chosen.reduce((n,p)=>n+(p.groundEngine?.shaftPowerWatts??0)*p.condition/80,0);
+        const power=chosen.reduce((n,p)=>n+(p.batteryCapacityWh>10000?32000:p.batteryCapacityWh>0?18000:0)*p.condition/100,0);
+        if(drive<needed)return error(space+"Добавьте двигатель. Для этого корпуса не хватает тяги.");
+        if(power<needed)return error(space+"Добавьте аккумулятор. Недостаточно мощности.");
+    }
+    if (!ffa && !ground && chosen.some(p=>!required.includes(p.type)&&p.type!=="WAVESPEEDLINK_MODULE"))
+        return error("Оставьте модули, необходимые для этой миссии.");
+    if(chosen.some(p=>count(p.type)>1 && (["PROCESSOR","FLIGHT_ENGINE","HULL"].includes(p.type)||!ffa&&!ground&&p.type!=="POWER_CELL")))
+        return error("Снимите дублирующий модуль.");
+    const engine=chosen.find(p=>p.engine)?.engine;
+    const mass=chosen.reduce((sum,p)=>sum+p.massKg,0);
+    if(engine && mass*9.81>=Math.min(engine.maxThrustNewtons,engine.maxPowerWatts*engine.thrustNewtonsPerKilowatt/1000))
+        return error(space+"Тяги двигателя не хватит для взлёта.");
+    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ground?"Сборщик должен быть разгружен и находиться у центра.":ffa&&!count("BASIC_RADIO")&&!count("WAVESPEEDLINK_MODULE")?"Без модуля связи дрон не получит приказы.":"Можно собирать."),
+        order:{type:ground?"ASSEMBLE_COLLECTOR":"ASSEMBLE",partIds:chosen.map(p=>p.id)}};
+}

@@ -52,43 +52,16 @@ export function withObservedObjects(scene, state) {
         if (kind === "artifact" && markers.some(marker => marker.artifact &&
                 (((marker.unitId || marker.targetUnitId) && contact.id === "artifact:unit:"+(marker.unitId ?? marker.targetUnitId)) ||
                  (marker.pileId != null && contact.id === "artifact:pile:"+marker.pileId)))) continue;
-        const team = /^(?:base:|unit:)(blue|red|green|amber)(?:-|$)/i.exec(contact.id)?.[1]?.toUpperCase();
+        const team = /^(?:base:|workshop:|unit:)(blue|red|green|amber)(?:-|$)/i.exec(contact.id)?.[1]?.toUpperCase();
         const pileId = kind === "pile" && /^pile:\d+$/.test(contact.id) ? Number(contact.id.slice(5)) : undefined;
         const isDrone = kind === "drone";
         const seen = state.contacts?.find(entry=>entry.id===contact.id);
         const shape = seen?.recoverable ? "wreck" : kind;
         markers.push({...contact.position,...contactGeometry(contact),kind:shape,team,objectId:contact.id,pileId,
-            isDrone, heading:seen?.headingRadians, label:kind === "center" ? "Главный центр" :
+            isDrone, heading:seen?.headingRadians, label:kind==="workshop"?"Цех сборки":kind === "center" ? "Главный центр" :
                 kind === "artifact" ? "Артефакт" : undefined});
     }
     return {...scene,markers};
-}
-
-export function rememberMapContacts(markers, memory, now) {
-    const live = new Set();
-    const current = markers.map(marker => {
-        const key = marker.objectId ?? (marker.unitId ? "unit:"+marker.unitId : null);
-        if (!key) return marker;
-        live.add(key);
-        if (marker.unitId || marker.targetUnitId || marker.isDrone || marker.kind === "center") {
-            const previous = memory.get(key)?.marker;
-            if (previous && marker.kind !== "center") {
-                const dx = marker.x-previous.x, dy = marker.y-previous.y;
-                if (Math.hypot(dx,dy) > .035) marker = {...marker,course:Math.atan2(dy,dx)};
-                else if (marker.heading === previous.heading) marker = {...marker,course:previous.course};
-            }
-            memory.set(key,{marker,lastSeen:now});
-        }
-        return marker;
-    });
-    const stale = [];
-    for (const [key,{marker,lastSeen}] of memory) {
-        const age = now-lastSeen;
-        if (age >= 30_000) { memory.delete(key); continue; }
-        if (!live.has(key)) stale.push({...marker,unitId:undefined,targetUnitId:undefined,
-            isDrone:marker.kind !== "center",stale:true,staleUntil:lastSeen+30_000,label:`Был здесь · ${Math.floor(age/1000)} с`});
-    }
-    return [...current,...stale];
 }
 
 /** Targets are available only for orders issued by this client and matched to a server receipt. */

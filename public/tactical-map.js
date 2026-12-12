@@ -28,17 +28,17 @@ export function drawOverview(canvas, scene, bounds, viewport, selected, inspecte
     ctx.clip();
     ctx.fillStyle=FILL;
     ctx.fillRect(area.left,area.top,areaWidth,areaHeight);
-    clipCoverage(ctx,scene,{width,height,scale,xAt,yAt});
     ctx.fillStyle=WORLD_STROKE;
     for (const w of scene.walls) {
         ctx.fillRect(xAt(w.x-w.width/2),yAt(w.y-w.height/2),Math.max(1,w.width*scale),Math.max(1,w.height*scale));
     }
+    drawFog(ctx,scene,{width,height,scale,xAt,yAt},true);
     for (const m of scene.markers) {
         if (m.stale) continue;
         const x=xAt(m.x), y=yAt(m.y);
         const base=m.kind==="center" || m.kind==="workshop";
         const size=base?5:3;
-        ctx.fillStyle=TEAM_COLORS[m.team] ?? (m.unitId?"#a5cbff":m.kind==="pile"?"#dcb27c":INK);
+        ctx.fillStyle=TEAM_COLORS[m.team] ?? (m.unitId?"#a5cbff":m.kind==="pile"?MAP_SYMBOLS.pile[1]:INK);
         ctx.fillRect(x-size/2,y-size/2,size,size);
         if (selected.has(m.unitId) || markerKey(m)===inspected) {
             ctx.strokeStyle=INK;
@@ -152,7 +152,7 @@ function drawFootprint(ctx, marker, view) {
     ctx.save();
     ctx.translate(xAt(marker.x),yAt(marker.y));
     ctx.globalAlpha = .74;
-    ctx.fillStyle = marker.kind === "pile" ? "#352e2a" : "#202e43";
+    ctx.fillStyle = marker.kind === "pile" ? "#392355" : "#202e43";
     if (shape.radius) circle(ctx,0,0,shape.radius*scale,true);
     else {
         ctx.rotate(shape.heading);
@@ -211,18 +211,22 @@ function drawUnit(ctx, marker, size, selected) {
 
 function drawObject(ctx, kind) {
     switch (kind) {
-        case "center": case "workshop":
+        case "workshop":
+            stroke(ctx,[[-11,9],[-11,-2],[-4,-7],[-4,-2],[3,-7],[3,-2],[7,-2],[7,-10],[11,-10],[11,9]],true,true);
+            ctx.strokeRect(-5,3,9,6);
+            break;
+        case "center":
             stroke(ctx,[[-11,-10],[-5,-10],[-5,-7],[5,-7],[5,-10],[11,-10],[11,10],
                 [5,10],[5,7],[-5,7],[-5,10],[-11,10]],true,true);
-            if (kind === "workshop") ctx.strokeRect(-5,-3,10,6);
-            else ctx.strokeRect(-2.5,-2.5,5,5);
+            ctx.strokeRect(-2.5,-2.5,5,5);
             break;
         case "artifact":
             stroke(ctx,[[0,-8],[8,0],[0,8],[-8,0]],true,true);
             stroke(ctx,[[-2,0],[2,0]]);
             break;
         case "pile": case "reported":
-            stroke(ctx,[[-8,4],[-6,-2],[-3,0],[0,-6],[5,-3],[9,4],[5,6],[-5,6]],true,true);
+            stroke(ctx,[[0,-8],[9,-4],[0,0],[-9,-4]],true,true);
+            stroke(ctx,[[-9,0],[0,4],[9,0]]); stroke(ctx,[[-9,4],[0,8],[9,4]]);
             break;
         case "wall":
             ctx.strokeRect(-11,-5,22,10);
@@ -281,13 +285,16 @@ function drawOrders(ctx, markers, view, orders) {
     const targets = new Map(markers.filter(m => (m.targetUnitId || m.unitId) && !m.stale)
         .map(m => [m.targetUnitId ?? m.unitId,m]));
     const piles = new Map(markers.filter(m => m.pileId != null).map(m => [m.pileId,m]));
+    const waypoints=new Map();
     for (const order of orders) {
         const unit = units.get(order.unitId);
         if (!unit) continue;
         const target = order.target ?? targets.get(order.targetUnitId) ?? piles.get(order.pileId)
             ?? (order.type === "FIRE" && !order.targetUnitId ? markers.find(m => m.kind === "target") : undefined);
         if (!target && order.type === "GO") continue;
-        const x = view.xAt(unit.x), y = view.yAt(unit.y);
+        const start=waypoints.get(order.unitId)??unit;
+        const x=view.xAt(start.x),y=view.yAt(start.y);
+        if(target&&order.type==="GO")waypoints.set(order.unitId,target);
         const reach = target ? 0 : symbolSize(unit,view.scale).width/2+14;
         const heading = order.headingRadians ?? unit.heading ?? 0;
         const ex = target ? view.xAt(target.x) : x+reach*Math.cos(heading);
@@ -340,7 +347,7 @@ function labels(ctx, markers, view, selection) {
         const chosen = selection.has(marker.unitId);
         const label = chosen ? (marker.airborne && Number.isFinite(marker.altitude) ? marker.altitude.toFixed(1)+" м" : null)
             : marker.stale ? (view.scale >= 4 ? marker.label : null)
-            : (view.scale >= 3 || ["center","artifact"].includes(marker.kind) ? marker.label : null);
+            : (view.scale >= 3 || ["center","workshop","artifact"].includes(marker.kind) ? marker.label : null);
         if (!label) continue;
         const x = view.xAt(marker.x), y = view.yAt(marker.y);
         const half = symbolScreenBounds(marker,view.scale);
@@ -366,19 +373,46 @@ export function portrait(canvas,marker) {
     drawMarker(ctx,{...marker,course:0,heading:0},{xAt:()=>22,yAt:()=>18,scale:0},false);
 }
 
-export function clipCoverage(ctx,scene,view) {
-    if (scene.coverage) {
-        ctx.fillStyle="#101620";
-        ctx.fillRect(0,0,view.width,view.height);
-        ctx.beginPath();
-        for (const circle of scene.coverage) {
-            const x=view.xAt(circle.x),y=view.yAt(circle.y),r=circle.radius*view.scale;
-            ctx.moveTo(x+r,y); ctx.arc(x,y,r,0,2*Math.PI);
+// Paint a new alpha mask from this frame's locator ranges. The buffer contains no world data.
+const masks = new WeakMap();
+function drawFog(ctx,scene,view,mini=false) {
+    if (!scene.coverage) return;
+    const {xAt,yAt,width,height,scale}=view;
+    ctx.save();
+    ctx.strokeStyle="#ffcbff"; ctx.lineWidth=1.5; ctx.fillStyle="#462d63";
+    for (const site of scene.sites??[]) {
+        const x=xAt(site.x),y=yAt(site.y);
+        if (mini) {ctx.fillStyle="#ecaaff";ctx.fillRect(x-1,y-1,2,2);}
+        else if (x>=-12 && x<width+12 && y>=-12 && y<height+12) {
+            ctx.save();ctx.translate(x,y);drawObject(ctx,"pile");ctx.restore();
         }
-        ctx.clip();
-        ctx.fillStyle="#1c2b40";
-        ctx.fillRect(0,0,view.width,view.height);
     }
+    let mask=masks.get(ctx);
+    if (!mask) { mask=document.createElement("canvas");masks.set(ctx,mask); }
+    if (mask.width!==width || mask.height!==height) {mask.width=width;mask.height=height;}
+    const brush=mask.getContext("2d");
+    brush.globalCompositeOperation="copy";
+    brush.fillStyle=mini?"rgba(3,10,31,.64)":"rgba(5,14,39,.64)";
+    brush.fillRect(0,0,width,height);
+    brush.globalCompositeOperation="destination-out";
+    for (const circle of scene.coverage) {
+        const x=xAt(circle.x), y=yAt(circle.y), r=circle.radius*scale;
+        const edge=Math.min(r*.32,mini?6:54);
+        if (x+r+edge<0 || y+r+edge<0 || x-r-edge>width || y-r-edge>height) continue;
+        const shade=brush.createRadialGradient(x,y,r-edge,x,y,r+edge*.35);
+        shade.addColorStop(0,"#000");shade.addColorStop(.54,"rgba(0,0,0,.62)");shade.addColorStop(1,"rgba(0,0,0,0)");
+        brush.fillStyle=shade;
+        brush.fillRect(x-r-edge,y-r-edge,2*(r+edge),2*(r+edge));
+    }
+    ctx.drawImage(mask,0,0);
+    if (!mini) {
+        ctx.strokeStyle="#75dcff44";ctx.lineWidth=1;ctx.setLineDash([2,5]);
+        for (const c of scene.coverage) {
+            if(c.radius*scale<28)continue;
+            circle(ctx,xAt(c.x),yAt(c.y),c.radius*scale);
+        }
+    }
+    ctx.restore();
 }
 export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) {
     if (scene.hills) drawRelief(ctx,view);
@@ -394,7 +428,8 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
             ctx.fillText(wall.heightMeters+" м",x+3,y+12);
         }
     }
-    const visible = scene.markers.filter(marker => !marker.stale || marker.staleUntil > Date.now());
+    drawFog(ctx,scene,view);
+    const visible = scene.markers;
     for (const marker of visible) drawFootprint(ctx,marker,view);
     const tail = visible.filter(m=>m.kind === "wagon" && m.coupledTo === "collector");
     const collector = visible.find(m=>m.unitId === "collector" && !m.stale);

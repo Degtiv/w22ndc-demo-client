@@ -3,14 +3,14 @@ const HULL_SIZE = { xs:18, s:22, m:29, l:37 };
 export const TEAM_COLORS = { BLUE:"#85c1ff", RED:"#ff8f91", GREEN:"#84daa2", AMBER:"#f9c477" };
 
 export const MAP_SYMBOLS = {
-    center:["Главный центр","#afc6e2","▣"], workshop:["Мастерская","#afc6e2","▤"],
+    center:["Главный центр","#afc6e2","▣"], workshop:["Цех сборки","#7bffdd","⚙"],
     pad:["Площадка","#9bb2cb","⌑"], air:["Летающий дрон","#85c1ff","○"],
     ground:["Наземный дрон","#85c1ff","▭"], grip:["Манипуляторы","#85c1ff","⊏"],
     drone:["Дрон","#b8cadb","◇"], scout:["Разведдрон","#85c1ff","○"], collector:["Сборщик","#85c1ff","⊏"],
     built:["Собранный дрон","#85c1ff","◇"], pursuer:["Преследователь","#85c1ff","○"],
     relay:["Связной","#85c1ff","○"], evader:["Замеченный дрон","#b8cadb","◇"],
     recovered:["Восстанавливаемый дрон","#aab8ca","⊠"], wreck:["Отключённый дрон","#aab8ca","⊠"],
-    wagon:["Прицеп","#9daec2","▬"], pile:["Куча","#d0ad7b","⛰"], reported:["Последняя позиция","#aab8ca","◌"],
+    wagon:["Прицеп","#9daec2","▬"], pile:["Куча деталей","#ec9aff","◈"], reported:["Последняя позиция","#aab8ca","◌"],
     artifact:["Артефакт","#ffd089","◆"], target:["Мишень","#ff9c91","◎"],
     wall:["Препятствие","#8c9fb8","▰"], slope:["Склон","#85a8ad","≈"],
     locator:["Локатор","#d2e8ff","+"], wave:["WaveSpeedlink","#d2e8ff","◔"], weapon:["Вооружение","#d2e8ff","▷"],

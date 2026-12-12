@@ -30,19 +30,21 @@ function family(key) {
 export function partLoadout(marker, actor) {
     const records = actor?.installedParts ?? actor?.systems?.parts ?? actor?.build?.parts;
     if (Array.isArray(records) && records.length) {
-        return records.map(p => ({key:p.kind ?? partKey(p.part ?? p) ?? "other",
-            condition:Number.isFinite((p.part ?? p).condition) ? (p.part ?? p).condition : null}));
+        return records.map(record => {
+            const part=record.part ?? record;
+            const status=actor?.systems?.parts?.find(item=>item.id && item.id===part.id);
+            return {key:record.kind ?? partKey(part) ?? "other",part,condition:status?.condition ?? part.condition ?? null};
+        });
     }
     return (marker.parts ?? []).map(key=>({key,condition:null}));
 }
 
-export function renderEquipment(container, description, parts, identity) {
+export function renderEquipment(container, parts, identity) {
     const signature = JSON.stringify([identity,parts]);
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
     container.replaceChildren();
-    description.textContent = "";
-    for (const {key,condition} of parts) {
+    for (const [index,{key,condition,part}] of parts.entries()) {
         const [pathData,ability] = equipment[family(key)] ?? equipment.other;
         const name = partNames[key] ?? "Деталь";
         const value = condition == null ? "—" : Math.round(condition)+"%";
@@ -50,7 +52,8 @@ export function renderEquipment(container, description, parts, identity) {
         const button = document.createElement("button");
         button.type = "button";
         button.setAttribute("aria-label",hint);
-        button.setAttribute("aria-describedby",description.id);
+        button.dataset.part=part?.id ?? String(index);
+        button.setAttribute("aria-controls","info-body");
         button.title = hint;
         button.dataset.condition = condition == null ? "unknown" : condition >= 75 ? "good" : condition >= 50 ? "worn" : "damaged";
         const ns = "http://www.w3.org/2000/svg";
@@ -63,7 +66,6 @@ export function renderEquipment(container, description, parts, identity) {
         const label = document.createElement("small");
         label.textContent = value;
         button.append(svg,label);
-        for (const event of ["pointerenter","focus","click"]) button.addEventListener(event,()=>{description.textContent=hint;});
         container.append(button);
     }
 }
@@ -80,8 +82,8 @@ export function selectionFacts(marker,actor,state,ownBase) {
         add("Габариты",[marker.width,marker.depth].map(v=>Number(v.toFixed(2))).join(" × ")+" м");
     metric("Высота препятствия",marker.heightMeters,"м");
     metric("Радиус",marker.radius,"м");
-    const hp = ownBase ? state.arena?.baseHealth : actor?.health;
-    const max = ownBase ? state.arena?.baseMaxHealth : actor?.maxHealth;
+    const hp = ownBase && marker.kind==="center" ? state.arena?.baseHealth : actor?.health;
+    const max = ownBase && marker.kind==="center" ? state.arena?.baseMaxHealth : actor?.maxHealth;
     if (hp != null) add("Прочность",max == null ? hp : hp+" / "+max);
     add("Боезапас",actor?.rounds ?? actor?.weapon?.rounds);
     metric("Масса",actor?.massKg ?? actor?.systems?.massKg,"кг");
@@ -90,7 +92,14 @@ export function selectionFacts(marker,actor,state,ownBase) {
     const capacity=systems?.capacityWh ?? cells?.reduce((sum,c)=>sum+c.capacityWh,0);
     if (Number.isFinite(charge) && Number.isFinite(capacity)) add("Энергия",Math.round(charge)+" / "+Math.round(capacity)+" Вт·ч");
     if (actor?.radioLinked != null) add("Радио",actor.radioLinked ? "На связи" : "Вне связи");
-    if (actor?.activeOrderId != null) add("Приказ","№ "+actor.activeOrderId);
+    metric("Скорость до",systems?.maxSpeedMps,"м/с");
+    metric("Потребление",systems?.powerWatts,"Вт");
+    metric("Запас полёта",systems?.estimatedHoverMinutes,"мин");
+    metric("До обслуживания",systems?.remainingServiceHours*60,"мин");
+    if (systems?.charging) add("Зарядка","Идёт");
+    if (systems?.mobile===false) add("Состояние","Обездвижен");
+    if (actor?.massKg==null && systems?.massKg==null && actor?.installedParts?.length)
+        metric("Масса",actor.installedParts.reduce((sum,p)=>sum+p.massKg,0),"кг");
     const cargo = actor?.cargo;
     if (Array.isArray(cargo)) add("В кузове",cargo.length+" шт.");
     else if (cargo?.capacityM2 != null) add("Кузов",Number(cargo.areaM2.toFixed(2))+" / "+cargo.capacityM2+" м²");
@@ -99,10 +108,29 @@ export function selectionFacts(marker,actor,state,ownBase) {
     const pile = marker.pileId == null ? null : state.piles?.find(p=>p.id === marker.pileId);
     if (pile?.count != null) add("В куче",pile.count+" шт.");
     if (pile?.inspectedTop) add("Верхняя деталь",partNames[partKey(pile.inspectedTop)] ?? "Деталь");
-    if (ownBase) {
+    if (ownBase && marker.kind==="workshop") {
         const stock = state.arena?.workshop?.stock ?? state.stock;
         if (stock) add("На складе",stock.length+" шт.");
         add("Уровень цеха",state.arena?.workshop?.tier);
     }
     return rows;
+}
+
+export function partFacts({key,part:p,condition},systems) {
+    const rows=[["Состояние",condition==null?"Нет данных":condition+"%"]];
+    const value=(label,n,unit)=>{if(Number.isFinite(n))rows.push([label,Number(n.toFixed(3))+" "+unit]);};
+    const battery=systems?.batteries?.find(b=>b.partId===p?.id);
+    if (systems?.interruptedPartIds?.includes(p?.id)) rows.push(["Питание","Прервано"]);
+    if (p?.dimensions) {
+        const d=p.dimensions;
+        rows.push(["Габариты",[d.lengthMeters,d.widthMeters,d.heightMeters].map(v=>Number(v.toFixed(3))).join(" × ")+" м"]);
+    }
+    value("Масса",p?.massKg,"кг");
+    value(p?.type==="HULL"?"Под модули":"Занимает",p?.mountAreaM2,"м²");
+    value("Заряд",battery?.chargeWh,"Вт·ч");
+    if (p?.batteryCapacityWh>0) value("Ёмкость",battery?.capacityWh??p.batteryCapacityWh,"Вт·ч");
+    value("Тяга до",p?.engine?.maxThrustNewtons??p?.groundEngine?.maxForceNewtons??p?.track?.maxForceNewtons,"Н");
+    value("Мощность",p?.engine?.maxPowerWatts??p?.groundEngine?.shaftPowerWatts,"Вт");
+    value("Скорость до",p?.track?.maxSpeedMps,"м/с");
+    return {name:partNames[key]??"Деталь",description:(equipment[family(key)]??equipment.other)[1],rows};
 }

@@ -860,10 +860,5 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 @media (orientation:landscape) and (max-height:540px) {
     .android-client[data-screen=field] .map-card { display:flex; }
     .android-client[data-screen=field] #map-command-bar { max-height:34%; margin:0 6px 3px; }
-    .android-client[data-screen=field] .map-card:has(#selection-details:not([hidden])) {
-        display:grid; grid-template-columns:minmax(0,1fr) clamp(184px,25vw,245px);
-    }
-    .android-client[data-screen=field] .map-card:has(#selection-details:not([hidden])) #map-command-bar {
-        max-height:100%; margin:4px 5px 5px 0;
-    }
+
 }

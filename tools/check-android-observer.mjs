@@ -64,22 +64,26 @@ async function mobile() {
             }};
         // Record rendered symbol centres to tap the real map independently of scale and device orientation.
         const canvas=CanvasRenderingContext2D.prototype, translate=canvas.translate, clear=canvas.fillRect;
-        const strokeRect=canvas.strokeRect, arc=canvas.arc;
+        const strokeRect=canvas.strokeRect, drawImage=canvas.drawImage;
         canvas.fillRect=function(x,y,w,h){
             if (this.canvas.id==="map" && !x && !y && w===this.canvas.clientWidth) window.symbols=[];
             if (this.canvas.id==="overview" && this.fillStyle==="#101620" && !x && !y && w===this.canvas.clientWidth) {
-                window.overviewCircles=[];
+                window.overviewTerrain=window.overviewFog=null;
                 window.overviewViewport=null;
             }
             return clear.call(this,x,y,w,h);
         };
         canvas.strokeRect=function(x,y,w,h){
+            if(this.canvas.id==="overview" && this.strokeStyle==="#536a83")window.overviewTerrain={x,y,w,h};
             if (this.canvas.id==="overview" && this.strokeStyle==="#b9eedc") window.overviewViewport=[x,y,w,h];
             return strokeRect.call(this,x,y,w,h);
         };
-        canvas.arc=function(x,y,r,...angles){
-            if (this.canvas.id==="overview") window.overviewCircles?.push({x,y,r});
-            return arc.call(this,x,y,r,...angles);
+        canvas.drawImage=function(layer,...args){
+            if (this.canvas.id==="overview" && layer instanceof HTMLCanvasElement) {
+                const data=layer.getContext("2d").getImageData(0,0,layer.width,layer.height).data;
+                window.overviewFog={clear:data.some((n,i)=>i%4===3&&n<20),fog:data.some((n,i)=>i%4===3&&n>120)};
+            }
+            return drawImage.call(this,layer,...args);
         };
         canvas.translate=function(x,y){
             if (this.canvas.id==="map" && this.getTransform().e===0 && this.getTransform().f===0 && x>0 && y>0)
@@ -133,7 +137,7 @@ async function checkGestures(page) {
     await cdp.detach();
 }
 async function checkOverview(page) {
-    await page.locator("#overview-toggle").tap();
+    if (await page.locator("#overview").isHidden()) await page.locator("#overview-toggle").tap();
     const mini=page.locator("#overview"), box=await mini.boundingBox();
     const viewport=()=>page.evaluate(()=>window.overviewViewport);
     await mini.tap({position:{x:box.width*.67,y:box.height*.52}});
@@ -165,8 +169,8 @@ try {
         await part.tap();
         assert((await page.locator("#part-description").innerText()).length>12);
         await pick(page,async()=>/Куча/.test(await page.locator("#selection-title").textContent()));
-        assert.match(await page.locator("#selection-facts").innerText(),/В куче/);
-        assert.match(await page.locator("#selection-measurements").innerText(),/Позиция/);
+        assert.match(await page.locator("#info-body").innerText(),/В куче/);
+        assert.match(await page.locator("#info-body").innerText(),/Позиция/);
         if (process.env.SHOTS && spectator) await page.screenshot({path:path.join(process.env.SHOTS,"ffa-pile.png")});
         await checkGestures(page);
         await checkOverview(page);
@@ -234,13 +238,14 @@ try {
     const mini=page.locator("#overview");
     if (await mini.isHidden()) await page.locator("#overview-toggle").tap();
     await mini.waitFor();
-    await page.waitForFunction(()=>window.overviewCircles?.length>0);
+    await page.waitForFunction(()=>window.overviewTerrain && window.overviewFog?.clear);
     if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"assembly-overview.png")});
     const campaignOverview=await mini.evaluate(canvas=>({
-        width:canvas.clientWidth,height:canvas.clientHeight,circles:window.overviewCircles
+        width:canvas.clientWidth,height:canvas.clientHeight,...window.overviewTerrain
     }));
-    assert(campaignOverview.circles.every(({x,y,r})=>x-r>=0 && y-r>=0 && x+r<=campaignOverview.width && y+r<=campaignOverview.height),
-        "campaign minimap should fit the full observed area: "+JSON.stringify(campaignOverview));
+    const {x,y,w,h,width,height}=campaignOverview;
+    assert(x>=0 && y>=0 && x+w<=width && y+h<=height && w>0 && h>0,
+        "campaign minimap should fit the full terrain: "+JSON.stringify(campaignOverview));
     assert.deepEqual(errors,[]);
     console.log("Android viewer: both room roles, drone/pile inspection, passive cameras, no manual orders, QR, manual campaign launch and no autoplay controls passed.");
 } finally {

@@ -46,7 +46,15 @@ async function checkBattle(viewport,touch,observe) {
             assert(box && box.y>=0 && box.y+box.height<=viewport.height,"movement below fold");
             if(touch) assert(box.height>=44);
         }
-        await page.locator("#overview-toggle").click();
+        const part=page.locator("#selection-equipment button").first();
+        await part.click();
+        assert.match(await page.locator("#info-body").innerText(),/Состояние/);
+        await page.locator("#part-back").click();
+        for (const toggle of await page.locator(".fold").all()) {
+            await toggle.click();
+            assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+            await toggle.click();
+        }
         const mini=page.locator("#overview");
         const minimap=await mini.boundingBox();
         assert(minimap);
@@ -55,6 +63,7 @@ async function checkBattle(viewport,touch,observe) {
         assert.equal(await scout.getAttribute("aria-pressed"),"true");
         assert.equal(orders.length,0);
         await page.locator("#overview-toggle").click();
+        assert(await mini.isHidden());
         await page.locator("#map-fit").click();
         await nav(page,"room").click();
         await page.locator("#crew-rows .access").click();
@@ -96,11 +105,12 @@ async function checkFfa() {
     try {
         await enter(page,room);
         await page.locator("#ffa-start").waitFor();
+        await page.waitForFunction(()=>document.querySelector("#public-key").textContent.trim().length===8);
         const code = await page.locator("#public-key").textContent();
         await page.reload();
         await page.locator("#resume").click();
         await page.locator("#ffa-start").waitFor();
-        assert.equal(await page.locator("#public-key").textContent(), code);
+        await page.waitForFunction(value=>document.querySelector("#public-key").textContent===value,code);
         assert(!page.url().includes(room.token));
         assert(await nav(page,"field").isDisabled());
         assert(await page.locator("#crew-rows").isVisible());

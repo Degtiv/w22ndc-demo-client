@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/menu.css">
     <link rel="stylesheet" href="/soundtrack.css">
     <script src="/soundtrack.js" type="module"></script>
+    <link rel="stylesheet" href="/field.css">
     <script src="/client.js" type="module"></script>
 </head>
 <body>
@@ -257,14 +258,6 @@
                 <div class="battle-objective"><h2 id="map-title">Карта наблюдений</h2>
                     <p id="mission-goal" class="notice"></p>
                 </div>
-                <div id="map-actions" class="map-actions" hidden>
-                    <span id="map-scale"></span>
-                    <div class="button-group" role="group" aria-label="Масштаб карты">
-                        <button id="map-zoom-out" class="tonal" type="button" aria-label="Отдалить">−</button>
-                        <button id="map-zoom-in" class="tonal" type="button" aria-label="Приблизить">+</button>
-                    </div>
-                    <button id="map-fit" class="text-button" type="button">Вписать</button>
-                </div>
             </header>
             <div class="pvp-hud" id="pvp-hud" aria-label="Данные матча" hidden>
                 <span id="pvp-side"></span><span id="pvp-clock"></span><span id="pvp-ammo"></span>
@@ -272,32 +265,61 @@
             </div>
             <div class="map-field">
                 <div class="map-overview">
-                    <button id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Мини-карта</button>
-                    <canvas id="overview" tabindex="0" aria-label="Мини-карта. Нажмите или перетащите для перемещения камеры. Можно использовать клавиши со стрелками." hidden></canvas>
+                    <button id="overview-toggle" type="button" title="Мини-карта" aria-label="Мини-карта" aria-controls="overview" aria-expanded="true"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg></button>
+                    <canvas id="overview" tabindex="0" aria-label="Мини-карта. Нажмите или перетащите для перемещения камеры. Можно использовать клавиши со стрелками."></canvas>
+                <div id="map-actions" class="map-actions" hidden>
+                    <span id="map-scale"></span>
+                    <div class="button-group" role="group" aria-label="Масштаб карты">
+                        <button title="Отдалить" id="map-zoom-out" class="tonal" type="button" aria-label="Отдалить">−</button>
+                        <button title="Приблизить" id="map-zoom-in" class="tonal" type="button" aria-label="Приблизить">+</button>
+                    </div>
+                    <button id="map-fit" class="text-button" type="button">Вписать</button>
+                </div>
+
                 </div>
                 <canvas id="map" tabindex="0" aria-label="Тактическая карта" aria-describedby="map-hint"></canvas>
                 <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
                 <section id="map-object-actions" class="map-object-actions" aria-label="Действия с объектом" hidden></section>
             </div>
             <section id="map-command-bar" class="map-command-bar" aria-label="Тактическое управление" hidden>
+                <section class="deck glass" id="object-card">
+                <button type="button" class="fold" aria-expanded="true" aria-controls="object-body" title="Свернуть · Выбор"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg><span>Выбор</span></button>
+                <div class="deck-body" id="object-body">
                 <div class="selection-readout">
                     <div class="selection-heading"><h3 id="selection-title">Выберите объект</h3><span id="selection-side"></span></div>
                     <div id="selection-icons" class="selection-icons" role="group" aria-label="Выбранные юниты"></div>
-                    <dl id="selection-facts"></dl>
-                    <details id="selection-details" hidden><summary>Характеристики</summary><dl id="selection-measurements"></dl>
-                    <button id="map-inspect-model" class="text-button" type="button" aria-controls="drone-model-panel" hidden>Осмотреть 3D</button></details>
-                    <div id="selection-equipment" class="equipment-strip" role="group" aria-label="Установленные детали"></div>
-                    <p id="part-description" class="notice"></p>
+                    <button id="map-inspect-model" class="tonal" type="button" aria-controls="drone-model-panel" hidden>Осмотреть 3D</button>
                 </div>
+                <div id="selection-equipment" class="equipment-strip" role="group" aria-label="Установленные детали"></div>
+                <div id="stock-list"></div>
+                <div class="roster-line"><span>Дроны</span><div id="map-units" class="command-row map-units" role="group" aria-label="Свои юниты"></div>
+                    <button id="map-multi" class="text-button" type="button" aria-pressed="false">Группа</button></div>
+                </div>
+                </section>
+                <section class="deck glass" id="info-card">
+                <button type="button" class="fold" aria-expanded="true" aria-controls="info-body" title="Свернуть · Сведения"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg><span>Сведения</span></button>
+                <div class="deck-body" id="info-body">
+                    <div class="selection-heading"><h3 id="info-title">Сведения</h3><button type="button" id="part-back" hidden>К объекту</button></div>
+                    <p id="part-description"></p>
+                    <dl id="selection-facts"></dl>
+                    <div id="selection-details" hidden><dl id="selection-measurements"></dl></div>
+                </div>
+                </section>
+                <section class="deck glass" id="orders-card">
+                <button type="button" class="fold" aria-expanded="true" aria-controls="orders-body" title="Свернуть · Приказы"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg><span>Приказы</span></button>
+                <div class="deck-body" id="orders-body">
+                <div class="selection-heading"><h3>Приказы</h3><p id="map-command-status" role="status"></p></div>
+                <p id="order-tip"></p>
                 <div class="command-console" aria-label="Приказы выбранных дронов">
                 <div id="tactical-actions" class="command-row">
                     <button type="button" id="map-touch-order" class="tonal" aria-pressed="false">Движение <kbd>M</kbd></button>
                     <button type="button" id="map-turn" class="tonal" aria-pressed="false" hidden>Разворот <kbd>T</kbd></button>
-                    <button id="map-center" type="button" title="Центрировать на выборе (Пробел)">К выбору</button>
+                    <button id="map-center" type="button" title="Центрировать на выборе (Пробел)">В центр</button>
                     <button id="map-attack" type="button" aria-pressed="false">Атака <kbd>A</kbd></button>
                     <button id="map-scan" type="button">Обзор <kbd>R</kbd></button>
                     <button id="map-stop" type="button" title="Отменить приказы выбранных дронов">Стоп <kbd>X</kbd></button>
-                    <button id="map-workshop" type="button">Открыть мастерскую</button>
+                    <button class="primary" id="map-workshop" type="button">Собрать дрон</button>
+                    <button id="deploy" type="button" hidden>Вызвать сборщика</button>
                     <button id="map-link" type="button" hidden>WaveSpeedlink</button>
                     <button id="map-optics" type="button" hidden>Управление камерой</button>
                 </div>
@@ -310,9 +332,9 @@
                     </div>
                 </div>
                 </div>
-                <div class="roster-line"><span>Свои дроны</span><div id="map-units" class="command-row map-units" role="group" aria-label="Свои юниты"></div>
-                    <button id="map-multi" class="text-button" type="button" aria-pressed="false">Группа</button></div>
-                <p id="map-command-status" role="status"></p>
+                <div class="queue-heading"><strong id="queue-title">Очередь</strong><button id="queue-clear" type="button" hidden>Очистить</button></div>
+                <ol id="order-list" aria-labelledby="queue-title"></ol>
+                </div></section>
             </section>
         </section>
         <div class="workbench">
@@ -378,26 +400,7 @@
 
                         <button type="button" data-order="DEPLOY_COLLECTOR" data-assembly>Вызвать сборщика</button>
 
-                        <button type="button" data-order="ASSEMBLE" data-assembly>Собрать дрон</button>
-                        <button type="button" data-order="ASSEMBLE_COLLECTOR" data-assembly>Собрать сборщик</button>
-
                     </div>
-
-                    <section id="ffa-workshop" hidden>
-                        <h3>Мастерская</h3>
-                        <p id="ffa-build-status" class="notice"></p>
-                        <label>Чертёж<select id="ffa-blueprint"></select></label>
-                        <label class="ffa-link-option"><input id="ffa-wave-module" type="checkbox">Установить WaveSpeedlink</label>
-                        <fieldset id="ffa-custom" hidden>
-                            <legend>Детали со склада</legend>
-                            <div id="ffa-custom-parts"></div>
-                        </fieldset>
-                        <div class="command-row"><button id="ffa-build" type="button" class="tonal">Собрать</button></div>
-                    </section>
-                    <details id="assembly-parts" hidden>
-                        <summary>Выбрать детали для сборки</summary>
-                        <div id="stock-choices"></div>
-                    </details>
                     <section id="recovery-controls" hidden aria-labelledby="recovery-parts-title">
                         <h3 id="recovery-parts-title">Запчасти в кузове</h3>
                         <div id="spare-choices"></div>
@@ -466,6 +469,15 @@
     <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
     <footer id="mobile-privacy" hidden><a href="https://w22ndc.sknt.ru/privacy/" rel="noreferrer">Конфиденциальность</a></footer>
 </main>
+<dialog id="builder" class="glass" aria-labelledby="build-title">
+    <form id="build-form">
+        <div class="selection-heading"><h2 id="build-title">Сборка дрона</h2><button type="button" id="build-close" aria-label="Закрыть">×</button></div>
+        <p id="build-help"></p>
+        <div id="build-options"></div>
+        <p id="build-summary" role="status"></p>
+        <div class="command-row"><button type="submit" class="primary" id="build-submit">Поставить в очередь</button></div>
+    </form>
+</dialog>
 <dialog id="forget-dialog" class="sheet" aria-labelledby="forget-title">
     <form method="dialog" class="sheet-body">
         <h2 id="forget-title">Забыть подключение?</h2>

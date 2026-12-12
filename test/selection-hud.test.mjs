@@ -17,6 +17,6 @@ test("equipment prioritizes inspected instances and keeps identical parts and un
     assert.deepEqual(partLoadout(marker,null).map(p=>p.condition),[null,null,null]);
     const actor={systems:{parts:[{type:"HULL",condition:100}]},installedParts:[
         {type:"HULL",hullClass:"M",condition:83},{type:"MANIPULATOR",condition:0},{type:"MANIPULATOR",condition:62}]};
-    assert.deepEqual(partLoadout(marker,actor),[
+    assert.deepEqual(partLoadout(marker,actor).map(({key,condition})=>({key,condition})),[
         {key:"hull-m",condition:83},{key:"manipulator",condition:0},{key:"manipulator",condition:62}]);
 });

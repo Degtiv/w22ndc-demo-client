@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hitMarker } from "../public/map-controls.js";
 import { worldFootprint,footprintScreenBounds,symbolScreenBounds,symbolSize,unitSymbol } from "../public/tactical-symbols.js";
-import { withObservedObjects,rememberMapContacts,mapOrders } from "../public/tactical-scene.js";
+import { withObservedObjects,mapOrders } from "../public/tactical-scene.js";
 import { objectActions } from "../public/map-actions.js";
 
 test("unit contours use measured metres when zoomed and stay legible in overview", () => {
@@ -44,11 +44,7 @@ test("matches the latest measurement by object id and draws newly spotted object
     const {markers}=withObservedObjects(scene,state);
     assert.deepEqual(markers.map(marker=>marker.width),[.7,7,8]);
     assert.equal(markers[2].team,"RED");
-    const memory=new Map();
-    rememberMapContacts(markers,memory,1000);
-    const lost=rememberMapContacts([],memory,3300);
-    assert.ok(lost.every(marker=>marker.stale && !marker.unitId && !marker.targetUnitId));
-    assert.deepEqual(rememberMapContacts([],memory,32000),[]);
+    assert.deepEqual(withObservedObjects({markers:[]},{objects:[]}).markers,[]);
 });
 
 test("orders show current destinations only when known, and drop completed receipts", () => {
@@ -61,14 +57,12 @@ test("orders show current destinations only when known, and drop completed recei
     assert.equal(receipts.size,0);
 });
 
-test("unit symbols turn from observed movement and hold their direction while stopped", () => {
-    const memory=new Map();
-    const unit={x:1,y:2,unitId:"scout",kind:"scout"};
-    rememberMapContacts([unit],memory,100);
-    const [south]=rememberMapContacts([{...unit,y:3}],memory,200);
-    const [stationary]=rememberMapContacts([{...unit,y:3}],memory,300);
-    assert.equal(south.course,Math.PI/2);
-    assert.equal(stationary.course,south.course);
+test("workshop remains distinct from the main center and inherits its own team",()=>{
+    const {markers}=withObservedObjects({markers:[{kind:"center",x:12,y:6}]},{objects:[
+        {kind:"CENTER",id:"base:BLUE",position:{x:12,y:6}},
+        {kind:"WORKSHOP",id:"workshop:BLUE",position:{x:1,y:6}}]});
+    assert.deepEqual(markers.map(m=>m.kind),["center","workshop"]);
+    assert.equal(markers[1].team,"BLUE");
 });
 
 test("pile target offers intentional actions based on reach, facing and held cargo", () => {

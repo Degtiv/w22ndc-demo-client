@@ -1,0 +1,219 @@
+/* Match the lobby surfaces while keeping the map dark in either theme. */
+[data-view=game][data-screen=field] {background:var(--scene);color:var(--ink)}
+[data-view=game][data-screen=field] main {padding:8px 12px 10px;gap:8px}
+[data-screen=field] .dashboard {min-width:0}
+[data-view=game][data-screen=field] .project {margin-right:6px}
+[data-view=game][data-screen=field] .page-actions {margin-left:auto}
+[data-view=game][data-screen=field] #theme-toggle {display:inline-flex}
+[data-screen=field] #battle-nav {padding:3px;border-radius:22px;background:var(--glass);box-shadow:var(--glint)}
+[data-screen=field] #battle-nav button {border-radius:20px;min-height:32px;background:transparent;border-color:transparent;color:var(--muted)}
+[data-screen=field] #battle-nav button[aria-current] {background:var(--primary);color:var(--on-primary);padding-inline:22px}
+[data-view=game][data-screen=field] .dashboard .map-card {display:flex;flex-direction:column;min-width:0;gap:6px;overflow:visible;border:none;background:none;box-shadow:none;padding:0}
+[data-screen=field] .map-card>.section-header {border:none;padding:0 6px;min-height:0}
+[data-screen=field] .battle-objective {display:flex;align-items:center;gap:12px}
+[data-screen=field] .battle-objective h2 {margin:0;color:var(--accent);white-space:nowrap;font-size:.86rem}
+[data-screen=field] .battle-objective #mission-goal:not(:empty) {margin:0;color:var(--ink);font-size:.84rem}
+[data-screen=field] .map-field {margin:0;min-height:90px;border:1px solid var(--outline);border-radius:19px;box-shadow:var(--glint);isolation:isolate}
+[data-screen=field] .map-overview {inset:10px 10px auto auto;gap:5px;flex-direction:column;align-items:flex-end}
+[data-screen=field] #overview {width:clamp(124px,16vw,238px);height:clamp(80px,16vh,158px);border:1px solid #91dfff88;border-radius:14px;box-shadow:0 5px 24px #020b2d70}
+[data-screen=field] #overview-toggle {position:absolute;right:calc(100% + 4px);top:0;padding:0;width:30px;border-radius:15px}
+#overview-toggle .glyph {transform:rotate(-90deg);transition:transform .28s}
+#overview-toggle[aria-expanded=false] .glyph {transform:rotate(90deg)}
+[data-screen=field] #map-actions {pointer-events:auto;background:#102954da;color:#ecf6ff;gap:1px;padding:3px;border:1px solid #96cfff66;border-radius:24px;backdrop-filter:blur(16px)}
+[data-screen=field] #map-scale {font:11px var(--mono);padding-inline:6px;color:#c1e6ff}
+[data-screen=field] #map-actions button {color:#ebf9ff;border:none;background:#558bed40;min-height:30px;padding:3px 8px;font-size:12px;border-radius:18px}
+[data-screen=field] #map-actions .button-group button {width:30px;font-size:18px;padding:0}
+[data-screen=field] #map-actions button:hover {background:#398aff88}
+[data-screen=field] #map-command-bar:not([hidden]) {
+    display:grid;grid-template-columns:minmax(0,25fr) minmax(0,35fr) minmax(0,40fr);align-items:end;
+    margin:0;padding:0;gap:8px;overflow:visible;max-height:none;background:none;border:none;
+    --deck-height:clamp(184px,29vh,315px);--deck-pad:12px;
+}
+[data-screen=field] .deck {
+    position:relative;min-width:0;height:var(--deck-height);border:1px solid var(--line);border-radius:20px;
+    background:var(--glass);box-shadow:var(--glint);color:var(--ink);padding:0;
+    transition:height .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s,border-color .25s;
+}
+[data-screen=field] .deck:focus-within {border-color:var(--primary);box-shadow:0 0 0 2px var(--halo),var(--glint)}
+[data-screen=field] .deck.collapsed {height:35px}
+.deck-body {height:100%;padding:14px var(--deck-pad) 10px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--outline) transparent;overscroll-behavior:contain}
+[data-screen=field] .deck button,#builder button {border-radius:14px;min-height:31px;padding:4px 10px;font-size:.8rem;white-space:normal;line-height:1.2;transition:background .22s,transform .28s cubic-bezier(.2,1.5,.4,1),border-radius .25s}
+[data-screen=field] .deck button:hover:enabled {transform:translateY(-1px);border-color:var(--accent)}
+[data-screen=field] .deck button:active:enabled {transform:scale(.94)}
+[data-screen=field] .deck button[aria-pressed=true] {border-radius:10px;background:var(--primary);color:var(--on-primary);box-shadow:0 3px 12px var(--halo);font-weight:730}
+[data-screen=field] .deck .fold {position:absolute;top:-6px;left:50%;translate:-50% 0;min-height:20px;height:20px;width:50px;padding:0;z-index:1;display:flex;align-items:center;justify-content:center;gap:4px;background:var(--tonal);color:var(--accent);border:1px solid var(--outline)}
+.fold .glyph {width:16px;height:16px}
+.fold[aria-expanded=true] span {display:none}
+[data-screen=field] .deck.collapsed .fold {width:100%;height:100%;top:0;background:none;border:none}
+.collapsed .glyph {transform:rotate(180deg)}
+.selection-heading h3,.queue-heading strong {font-weight:700;letter-spacing:-.02em;color:var(--ink)}
+.selection-heading {justify-content:start;flex-wrap:nowrap;gap:8px}
+.selection-heading h3 {font-size:1rem}
+#object-body {display:flex;flex-direction:column;gap:7px}
+#object-body[hidden] {display:none}
+.selection-readout {align-items:center;gap:6px}
+.selection-readout .selection-icons:not(:empty) {order:-1}
+#object-card .unit-portrait {background:#102a51;border-radius:12px;min-height:34px;padding:0;border-color:var(--outline)}
+#selection-equipment:not(:empty) {display:flex;gap:4px;flex-wrap:wrap;margin:0}
+#selection-equipment button {min-width:42px;padding:3px 5px;gap:2px;min-height:44px;background:var(--tonal);color:var(--on-tonal);border-radius:12px}
+#selection-equipment button[aria-pressed=true] {background:var(--accent);color:var(--on-primary);transform:scale(1.05)}
+#selection-equipment button[aria-pressed=true] small {color:inherit}
+#object-card .roster-line {margin-top:auto;gap:5px;padding-top:6px}
+#object-card .map-units {flex-wrap:wrap}
+#object-card .map-units button {padding:3px 8px}
+#part-description,#order-tip,#map-command-status {margin:5px 0;color:var(--muted);font-size:.81rem;line-height:1.3}
+#map-command-status {margin:0 0 0 auto;color:var(--live);text-align:right}
+#map-command-status[data-tone=error],#stock-list [data-worn=true] {color:var(--error)}
+#map-command-status:empty,#part-description:empty,#stock-list:empty {display:none}
+#info-card dl {display:grid;grid-template-columns:minmax(110px,auto) minmax(0,1fr);gap:3px 12px;font-size:.83rem;margin:3px 0;line-height:1.3}
+#info-card dl:empty {display:none}
+#info-card dt {color:var(--muted)}
+#info-card dd {margin:0;font:inherit;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#stock-list:not(:empty) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:4px;margin-top:8px}
+#stock-list button {text-align:left}
+#orders-card .command-console {display:flex;gap:4px;margin-top:5px}
+#orders-card .command-row {gap:4px;flex-wrap:wrap}
+#orders-card .command-row:not(:has(> :not([hidden]))) {display:none}
+#orders-card button[disabled] {opacity:.55}
+.queue-heading {display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);margin-top:8px;padding-top:5px;min-height:30px}
+#queue-clear {margin-left:auto;color:var(--error);background:none;border:none;min-height:24px;padding:3px 6px}
+#order-list {display:grid;gap:4px;margin:3px 0 0;padding:0;list-style:none;color:var(--muted)}
+#order-list li {display:flex;gap:4px;align-items:center;min-width:0}
+#order-list li[data-order] {border-radius:13px;padding:2px 3px 2px 9px;background:var(--focus-wash);color:var(--ink)}
+#order-list li.executing {background:var(--tonal)}
+#order-list small {min-width:42px;color:var(--accent);font-weight:650}
+#order-list span {flex:1}
+#order-list button {width:31px;padding:0;font-size:18px;line-height:1}
+#order-list button:disabled {opacity:.28}
+#order-list button:last-child {color:var(--error)}
+#builder {width:min(720px,94vw);padding:18px;color:var(--ink);border:1px solid var(--outline);background:var(--surface);border-radius:26px;box-shadow:var(--glint)}
+#builder::backdrop {background:#000e3580;backdrop-filter:blur(8px)}
+#builder h2 {margin:0;font-size:1.3rem}
+#builder p {margin:8px 0;font-size:.9rem}
+#build-close {margin-left:auto;width:36px;font-size:1.4rem}
+#build-options {max-height:52dvh;overflow:auto;overscroll-behavior:contain}
+#build-options fieldset {margin:8px 0;padding:8px;min-width:0;border:1px solid var(--line);border-radius:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:6px}
+#build-options legend {padding:0 6px;color:var(--accent);font-weight:700}
+#build-options label {display:grid;grid-template-columns:auto 1fr;gap:2px 8px;padding:8px;border-radius:15px;background:var(--focus-wash);align-items:center;font-size:.88rem;cursor:pointer}
+#build-options input {grid-row:1/3;min-height:0;width:20px;height:20px;accent-color:var(--primary)}
+#build-options label:has(:checked) {background:var(--tonal);outline:1px solid var(--primary)}
+#build-options label:has(:disabled) {opacity:.53;cursor:default}
+#build-submit {margin-left:auto;min-height:42px}
+@media (max-width:1020px) {
+    [data-screen=field] #map-command-bar:not([hidden]) {--deck-pad:8px;gap:5px;grid-template-columns:minmax(0,25fr) minmax(0,33fr) minmax(0,42fr)}
+    #orders-body kbd,.roster-line>span {display:none}
+    #info-card dl {grid-template-columns:auto 1fr;gap:2px 6px}
+    [data-screen=field] .deck button {font-size:.77rem;padding-inline:7px}
+}
+@media (max-width:740px) {
+    [data-view=game][data-screen=field] main {padding:4px;gap:4px}
+    [data-view=game][data-screen=field] .page-header {gap:3px}
+    [data-view=game][data-screen=field] .project {font-size:0;gap:0;margin:0}
+    [data-screen=field] #battle-nav button,[data-screen=field] #battle-nav button[aria-current] {padding-inline:7px;font-size:.78rem}
+    [data-screen=field] #map-command-bar:not([hidden]) {--deck-height:clamp(165px,27vh,245px);grid-template-columns:1fr 1fr}
+    #orders-card {grid-column:1/-1;height:clamp(140px,20vh,230px)}
+    #orders-card.collapsed {height:35px}
+    [data-screen=field] .battle-objective h2 {display:none}
+    [data-screen=field] .map-overview {top:5px;right:5px}
+    [data-screen=field] #overview {width:110px;height:75px}
+    #info-card dl {display:block}
+    #info-card dd {text-align:left}
+    #object-card .selection-readout {align-items:start}
+    #object-card .selection-heading {flex-wrap:wrap;gap:2px}
+    #object-card .unit-portrait {display:none}
+}
+@media (max-height:560px) and (orientation:landscape) {
+    [data-view=game][data-screen=field] main {padding:3px;gap:3px}
+    [data-screen=field] #map-command-bar:not([hidden]) {--deck-height:34dvh;grid-template-columns:minmax(0,25fr) minmax(0,33fr) minmax(0,42fr)}
+    #orders-card {grid-column:auto;height:var(--deck-height)}
+    [data-screen=field] #overview {width:108px;height:68px}
+}
+.android-client[data-screen=field] #map-command-bar:not([hidden]) {grid-template-columns:minmax(0,40fr) minmax(0,60fr);margin:0;max-height:none}
+.android-client #orders-card {display:none}
+@media (prefers-reduced-motion:reduce) {
+    [data-screen=field] .deck,[data-screen=field] .deck button {transition:none}
+}
+
+@media (min-width:741px) {
+    [data-view=game][data-screen=field] :is(#settings,.network) {display:inline-flex}
+    [data-view=game][data-screen=field] :is(#net,.icon-button) {min-height:36px;height:36px;border-radius:20px;align-items:center;justify-content:center}
+    [data-view=game][data-screen=field] .icon-button {padding:0;width:36px}
+    [data-screen=field] #net-info {z-index:10}
+}
+@media (min-width:1160px) {
+    #info-card .many dl {grid-template-columns:repeat(2,minmax(0,1fr) minmax(0,1.15fr));gap:4px 6px;align-items:center}
+    #info-card .many dt {font-size:.77rem}
+    #info-card .many dd {font-size:.78rem}
+    #info-card .many dd:nth-child(4n+2) {border-right:1px solid var(--line);padding-right:7px}
+}
+#object-card #stock-list:not(:empty) {margin:0;gap:3px;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}
+#object-card #stock-list button {font-size:.74rem;border-radius:11px;padding:4px 7px;overflow-wrap:anywhere}
+#orders-card .command-console:has(button[aria-pressed=true]) button:not([aria-pressed=true]) {opacity:.68}
+#orders-card .command-console button[aria-pressed=true] {transform:scale(1.055)}
+#orders-card .queue-heading:not(:has(+ ol li[data-order])) {color:var(--muted)}
+#orders-card #map-stop {color:var(--error)}
+#order-list li.executing small {margin-right:4px}
+#object-card .selection-heading {flex-wrap:wrap;column-gap:7px}
+@media (max-width:740px) {
+    #object-card .selection-heading {flex-wrap:wrap;column-gap:7px}
+    #order-tip {font-size:.76rem}
+    #orders-body:has(.command-console button:not([hidden])) #order-tip {display:none}
+    #orders-body {padding-top:12px}
+}
+@media (max-height:560px) and (orientation:landscape) {
+    [data-screen=field] #order-tip {display:none}
+}
+
+@media (any-pointer:coarse) {
+    #orders-body .command-row button,#map-units button,#order-list button {min-height:44px}
+    #order-list button {min-width:40px}
+}
+#orders-body {display:flex;flex-direction:column}
+#orders-body[hidden] {display:none}
+#orders-body>* {flex:none}
+#orders-body #order-list {flex:1 1 auto;min-height:42px;overflow:auto;align-content:start;scrollbar-width:thin}
+#orders-body #order-list:not(:has(li[data-order])) {min-height:22px}
+@media (max-width:740px) {
+    #orders-body #order-list {overflow:visible}
+    #orders-body .command-console {flex-flow:row nowrap;overflow:auto;scrollbar-width:thin}
+    #orders-body .command-row {flex-wrap:nowrap}
+    #orders-body .command-row button {white-space:nowrap}
+}
+
+@media (max-height:560px) and (orientation:landscape) {
+    .android-client[data-view=game][data-screen=field] .dashboard .map-card {
+        display:grid;grid-template-columns:minmax(0,1fr) clamp(220px,32vw,326px);
+        grid-template-rows:auto auto minmax(0,1fr);gap:4px;
+    }
+    .android-client[data-screen=field] #map-command-bar:not([hidden]) {
+        display:flex;flex-direction:column;grid-area:1/2/4/3;align-items:stretch;justify-content:end;min-height:0;
+    }
+    .android-client #object-card:not(.collapsed) {height:auto;max-height:46%;flex-shrink:0}
+    .android-client #info-card:not(.collapsed) {flex:1;min-height:0}
+    .android-client #object-card .deck-body {max-height:calc(44dvh - 26px)}
+    .android-client #object-card .unit-portrait {display:none}
+    .android-client #object-card .selection-heading h3,.android-client #info-card .selection-heading h3 {font-size:.9rem}
+    .android-client #info-card dl {display:grid;grid-template-columns:auto minmax(0,1fr)}
+    .android-client #info-card dd {text-align:right}
+    .android-client #info-card .deck-body {font-size:.8rem}
+}
+@media (max-width:740px) and (orientation:portrait) {
+    .android-client[data-screen=field] #map-command-bar:not([hidden]) {grid-template-columns:minmax(0,42fr) minmax(0,58fr)}
+    #object-body .selection-icons:not(:empty) .unit-portrait:only-child {display:inline-grid}
+    #info-card .selection-heading {flex-wrap:wrap}
+}
+
+#orders-body[aria-busy=true] #order-list {opacity:.7;cursor:progress}
+#order-list {transition:opacity .2s}
+#orders-card .queue-heading {position:relative}
+#orders-card .queue-heading:has(+ #order-list li[data-order]) {border-top-color:var(--outline)}
+#orders-card #map-command-status {overflow-wrap:anywhere;max-width:76%}
+#orders-card #order-tip[hidden] {display:none}
+#orders-card #order-list li:not([data-order]) {font-size:.8rem}
+#orders-card #order-list span {overflow-wrap:anywhere}
+#orders-card .command-row:empty {display:none}
+#orders-card #tactical-actions button[aria-pressed=true] {border-radius:11px}
+[data-screen=field][data-theme=light] #battle-nav button:not([aria-current]) {color:var(--muted)}
+@media (max-width:740px) { #orders-card .deck-body {padding-top:13px} }
+
+#order-list button[aria-label^="Отменить"] {width:auto;padding-inline:9px;font-size:.8rem}
