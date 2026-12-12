@@ -9,7 +9,9 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
 const errors=[];
 context.on("page",page=>page.on("pageerror",error=>errors.push(error.message)));
-await context.addInitScript(server=>localStorage.setItem("w22ndc-server",server),backend);
+await context.addInitScript(({server,origin})=>{
+    if(location.origin===origin)localStorage.setItem("w22ndc-server",server);
+},{server:backend,origin:new URL(client).origin});
 
 try {
     let page=await context.newPage();
