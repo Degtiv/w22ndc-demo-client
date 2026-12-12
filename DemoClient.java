@@ -26,7 +26,7 @@ public class DemoClient {
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
-        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v1/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final String CAMERA_MISSION = "camera-training";
     private static final String PVP = "artifact-hunt", FFA = "ffa";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
@@ -64,6 +64,8 @@ public class DemoClient {
         assets = Map.ofEntries(
             Map.entry("/", asset("index.html", "text/html; charset=utf-8")),
             Map.entry("/menu.js", asset("menu.js", "text/javascript; charset=utf-8")),
+            Map.entry("/soundtrack.js", asset("soundtrack.js", "text/javascript; charset=utf-8")),
+            Map.entry("/soundtrack.css", asset("soundtrack.css", "text/css; charset=utf-8")),
             Map.entry("/menu.css", asset("menu.css", "text/css; charset=utf-8")),
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
@@ -161,6 +163,10 @@ public class DemoClient {
             if (!exchange.getRequestMethod().equals("GET")) {
                 exchange.getResponseHeaders().set("Allow", "GET");
                 error(exchange, 405, "METHOD_NOT_ALLOWED");
+                return;
+            }
+            if (path.matches("/soundtrack/v1/(dust|pulse|orbit)-[0-9]{2}[.]ogg")) {
+                soundtrack(exchange, path);
                 return;
             }
             if (path.matches("/models/(game|distant|world)/[a-z0-9-]+[.]glb")) {
@@ -333,6 +339,45 @@ public class DemoClient {
             case PHOTO, LAST_PHOTO -> "/camera/photo";
         };
         return new Route(origin.resolve("/api/v2" + suffix), scenario, id, debug);
+    }
+
+    // Optional on-host mirror for networks without NAT loopback. Only the exact
+    // radio filenames above are reachable. Remote clients stream directly from Caddy.
+    private static void soundtrack(HttpExchange exchange, String path) throws IOException {
+        var headers = exchange.getResponseHeaders();
+        Path file = Path.of("target", path.substring(1));
+        if (!Files.isRegularFile(file)) {
+            headers.set("Location", "https://w22ndc.sknt.ru" + path);
+            exchange.sendResponseHeaders(307, -1);
+            return;
+        }
+        long size = Files.size(file);
+        String range = exchange.getRequestHeaders().getFirst("Range");
+        var match = Pattern.compile("bytes=([0-9]{1,18})-([0-9]{0,18})").matcher(range == null ? "" : range);
+        boolean partial = match.matches();
+        long first = partial ? Long.parseLong(match.group(1)) : 0;
+        long last = partial && !match.group(2).isEmpty() ? Math.min(size - 1, Long.parseLong(match.group(2))) : size - 1;
+        if (first > last) {
+            headers.set("Content-Range", "bytes */" + size);
+            exchange.sendResponseHeaders(416, -1);
+            return;
+        }
+        headers.set("Content-Type", "audio/ogg");
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Accept-Ranges", "bytes");
+        if (partial) headers.set("Content-Range", "bytes " + first + "-" + last + "/" + size);
+        try (var in = Files.newInputStream(file)) {
+            in.skipNBytes(first);
+            long remaining = last - first + 1;
+            exchange.sendResponseHeaders(partial ? 206 : 200, remaining);
+            byte[] buffer = new byte[16384];
+            while (remaining > 0) {
+                int n = in.read(buffer, 0, (int)Math.min(buffer.length, remaining));
+                if (n < 0) break;
+                exchange.getResponseBody().write(buffer, 0, n);
+                remaining -= n;
+            }
+        }
     }
 
     private static Asset asset(String name, String contentType) throws IOException {
