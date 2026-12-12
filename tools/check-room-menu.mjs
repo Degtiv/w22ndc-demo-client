@@ -29,9 +29,11 @@ try {
     await tap('input[value="pvp"]');
     assert.deepEqual(await size(),campaign);
     const debug=page.locator('input[name="debug"]');
-    const before=await debug.boundingBox();
+    // The checkbox scales around its centre on tap. The label must stay anchored.
+    const label=page.locator("#debug-match-option");
+    const before=await label.boundingBox();
     await debug.tap();
-    assert.deepEqual(await debug.boundingBox(),before);
+    assert.deepEqual(await label.boundingBox(),before);
     assert.ok(await page.isDisabled('input[name="listed"]'));
     assert.deepEqual(await size(),campaign);
     await tap('input[name="debug"]');
