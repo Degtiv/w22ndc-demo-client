@@ -80,8 +80,15 @@
 
             </div>
             <div class="field-label"><span id="scenario-label">Миссия</span><button type="button" id="select-scenario"><span></span><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg></button></div>
-            <label class="visibility"><svg class="glyph" aria-hidden="true"><use href="#ic-globe"/></svg><svg class="glyph" aria-hidden="true"><use href="#ic-lock"/></svg><span id="visibility-text"></span><input name="listed" type="checkbox" role="switch" checked></label>
+            <label class="visibility">
+                <input name="listed" type="checkbox" role="switch" aria-label="Открытая комната" checked>
+                <span class="private"><svg class="glyph" aria-hidden="true"><use href="#ic-lock"/></svg><span>Закрытая игра</span></span>
+                <span class="public"><span>Открытая комната</span><svg class="glyph" aria-hidden="true"><use href="#ic-globe"/></svg></span>
+            </label>
+            <div class="room-option">
             <label id="debug-match-option" class="debug-option" hidden><input name="debug" type="checkbox">Отладочная 3D-камера</label>
+              <small id="room-hint"></small>
+            </div>
             <footer><button type="button" data-cancel>Отмена</button><button id="new-mission" type="button" class="primary">Создать комнату</button></footer>
           </div>
         </dialog>
@@ -100,6 +107,7 @@
             <label class="field-label">Ключ комнаты<input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters"></label>
             <div class="command-row"><button id="lobby-scan" type="button"><svg class="glyph" aria-hidden="true"><use href="#ic-qr"/></svg>Считать QR</button><input id="qr-file" type="file" accept="image/*" hidden>
             <button id="import-access" type="button">Открыть файл доступа</button><input type="file" id="access-file" accept=".json,application/json" hidden></div>
+            <small>Файл доступа — сохранённый вход на своё место с другого устройства.</small>
             <footer><button type="button" data-cancel>Отмена</button><button id="join-room" type="submit" class="primary">Войти</button></footer>
           </div>
         </dialog>
@@ -115,31 +123,6 @@
             <footer><button type="button" data-cancel>Отмена</button><button type="submit" class="primary">Сохранить</button></footer>
         </form>
     </dialog>
-    <section class="card mcp-card" id="mcp-connection" aria-labelledby="mcp-title" hidden>
-        <header class="section-header"><h2 id="mcp-title">Подключение MCP</h2><button id="mcp-close" class="text-button" type="button">Закрыть</button></header>
-        <div class="controls-body">
-            <div class="command-row" id="mcp-join-actions">
-                <button type="button" id="mcp-enter-code">Ввести код</button>
-                <button type="button" id="mcp-scan-code" hidden>Сканировать QR</button>
-            </div>
-            <p id="mcp-message" class="notice"></p>
-            <section id="invite-details" class="invite-details" hidden aria-label="Доступы к комнате">
-                <div id="own-access" hidden>
-                    <h3>Моя сторона · управление</h3>
-                    <p class="notice">Для нейросети или второго клиента. Оба смогут отдавать приказы за вашу сторону.</p>
-                    <button id="export-access" type="button">Сохранить файл доступа</button>
-                    <button type="button" id="mcp-copy">Скопировать инструкцию для нейросети</button>
-                    <details id="handoff-details" hidden>
-                        <summary>Передать управление целиком</summary>
-                        <button type="button" id="handoff-slot">Освободить своё место</button>
-                    </details>
-                </div>
-            </section>
-            <a class="action-link" href="https://w22ndc.sknt.ru/mcp/" rel="noreferrer">Настройка MCP</a>
-            <p id="mcp-copy-status" class="notice" role="status"></p>
-        </div>
-    </section>
-
     <section id="room-tools" class="room-staging" aria-labelledby="room-heading" hidden>
         <header class="room-title"><h2 id="room-heading">Игровая комната</h2><span id="room-mode"></span></header>
         <div class="controls-body">
@@ -152,10 +135,8 @@
                     <div class="glass crew-card">
                         <table class="crew-table"><thead><tr><th>№</th><th>Игрок</th><th>Статус</th><th></th></tr></thead><tbody id="crew-rows"></tbody></table>
                         <div class="command-row">
-                            <button id="change-room-team" type="button" aria-expanded="false" hidden>Сменить команду</button>
-                            <select id="room-team" aria-label="Свободные команды" hidden></select>
                             <button type="button" id="reveal-key" aria-controls="invite-picker" aria-expanded="false">Подключение</button>
-                            <a href="#mcp-connection" id="mcp-open" class="text-action tonal" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
+
                         </div>
                     </div>
                     <figure id="room-preview" class="room-preview glass" hidden><figcaption>Превью карты</figcaption>
@@ -184,6 +165,17 @@
             <div class="invite-line"><output id="invite-key" class="invite-key"></output><button type="button" class="glass icon-button" id="copy-room-code" aria-label="Скопировать ключ" title="Скопировать ключ"><svg class="glyph" aria-hidden="true"><use href="#ic-copy"/></svg></button></div>
             <div id="room-qr" class="room-qr"><canvas aria-label="QR-код приглашения"></canvas><button type="button" class="glass icon-button" id="copy-qr" aria-label="Скопировать QR-код" title="Скопировать QR-код"><svg class="glyph" aria-hidden="true"><use href="#ic-copy"/></svg></button></div>
             <p id="invite-help" class="notice"></p><span role="status" id="copied"></span>
+            <details id="mcp-connection" hidden>
+                <summary>MCP и файл доступа</summary>
+                <button id="mcp-copy" type="button">Скопировать инструкцию для MCP</button>
+                <a class="action-link" href="https://w22ndc.sknt.ru/mcp/" target="_blank" rel="noreferrer">Настройка MCP</a>
+                <button id="export-access" type="button">Сохранить файл доступа</button>
+                <p>Файл содержит личный токен. Открыв его в другом клиенте, вы займёте то же место. Храните его в секрете.</p>
+                <details id="handoff-details" hidden><summary>Передать управление целиком</summary>
+                    <button id="handoff-slot" type="button">Освободить своё место</button>
+                </details>
+                <p id="mcp-copy-status" role="status"></p>
+            </details>
             <footer><button type="button" data-cancel>Закрыть</button></footer>
         </div>
     </dialog>

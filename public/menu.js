@@ -86,7 +86,7 @@ function terrain(canvas,map,markers=false){
         c.strokeStyle="white";c.strokeRect(x-13,y-13,26,26);
     }
 }
-export function createMenu({session,request,join,serverOrigin,probe,refreshSlots,message,isAndroid}){
+export function createMenu({session,request,join,changeTeam,teamNames,serverOrigin,probe,refreshSlots,message,isAndroid}){
     contours();
     const create=$("create-game"),choose=$("choose"),enter=$("enter-key"),settings=$("lobby-settings");
     const directory=$("room-options"), connect=$("connect"), refresh=$("find-rooms");
@@ -183,17 +183,21 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
         fields.debug.checked=false;
         mode();create.showModal();fields.roomName.select();
     };
+    let preferOpen=fields.listed.checked;
     function mode(){
         const id=fields.mission.value,pvp=count(id)!=="1",debug=id==="ffa"&&fields.debug.checked;
         $("scenario-label").textContent=pvp?"Сценарий PvP":"Миссия кампании";
         $("select-scenario").firstChild.textContent=label(id)+(pvp?"  ·  "+count(id)+" игрока":"");
         fields.listed.disabled=!pvp||debug;
-        const visible=!fields.listed.disabled && fields.listed.checked;
+        const visible=!fields.listed.disabled && preferOpen;
+        fields.listed.checked=visible;
         fields.listed.closest("label").dataset.open=String(visible);
-        $("visibility-text").textContent=visible?"Открытая комната":"Закрытая комната";
+        $("room-hint").textContent=!pvp?"Кампания доступна по приглашению.":debug?"С камерой вход только по ключу.":id!=="ffa"?"Две стороны · один артефакт":"";
+        fields.listed.setAttribute("aria-checked",String(visible));
         fields.listed.closest("label").title=!pvp?"Кампания доступна только по приглашению":debug?"Отладочная комната доступна только по приглашению":"";
     }
-    fields.listed.onchange=fields.debug.onchange=mode;
+    fields.listed.onchange=()=>{preferOpen=fields.listed.checked;mode();};
+    fields.debug.onchange=mode;
     function preview(id){
         draft=id;
         for(const b of $("scenarios").children) selected(b,b.dataset.id===id);
@@ -289,6 +293,12 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
             controlCode:"Делитесь только с союзниками. Ключ даёт управление вашей стороной.",
             observationCode:"Наблюдатель видит карту и камеры вашей стороны."
         }[kind];
+        const mcp=$("mcp-connection");
+        mcp.hidden=kind!=="controlCode" || current.observe;
+        mcp.open=false;
+        $("handoff-details").hidden=count(current.scenario)!=="1" || !current.roomCode;
+        $("handoff-details").open=false;
+        $("mcp-copy-status").textContent="";
         if(!picker.open)picker.showModal();
         $("reveal-key").setAttribute("aria-expanded","true");
         qr.hidden=true;
@@ -373,13 +383,13 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
     $("ready").onclick=()=>setup({ready:!me(session())?.ready});
     $("random-position").onclick=()=>setup({position:0});
     function colors(){
-        const options=[...$("room-team").options].slice(1);
-        $("swatches").replaceChildren(...options.map(option=>{
-            const b=make("button",option.text);
-            const dot=make("i",null,"team-dot");dot.style.backgroundColor=teamColor(option.value);
+        const options=session().slots.filter(slot=>!slot.occupied);
+        $("swatches").replaceChildren(...options.map(({id})=>{
+            const b=make("button",teamNames[id]);
+            const dot=make("i",null,"team-dot");dot.style.backgroundColor=teamColor(id);
             b.prepend(dot);b.onclick=()=>{
-                $("colors").close();$("room-team").value=option.value;
-                $("room-team").dispatchEvent(new Event("change"));
+                $("colors").close();
+                void changeTeam(id);
             };return b;
         }));
         if(options.length)$("colors").showModal();
@@ -467,6 +477,9 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
         $("reveal-key").disabled=!c.observationCode&&!c.controlCode;
         if(picker.open && key.textContent!==c[inviteType])picker.close();
         roster(c);map(c);
+        $("disconnect").disabled=!!c.changingTeam || !!c.leaving;
+        for(const button of $("crew-rows").querySelectorAll("button"))button.disabled=!!c.changingTeam;
+        $("rename").disabled=$("show-key").disabled=$("copy-key").disabled=!!c.changingTeam;
         $("ready").hidden=!waiting||!lobby||!mine;
         $("ready").disabled=!!c.savingReady || !!c.changingTeam;
         selected($("ready"),!!mine?.ready);
@@ -477,7 +490,7 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
         const enough=count(c.scenario)==="1"||c.slots.filter(s=>s.occupied).length>=2;
         const allReady=c.roster.every(p=>p.ready);
         $("ffa-start").hidden=!host(c);
-        $("ffa-start").disabled=!enough||!allReady||!!c.sending||!!c.setupQueue;
+        $("ffa-start").disabled=!enough||!allReady||!!c.sending||!!c.setupQueue||!!c.changingTeam;
         $("ffa-lobby-status").textContent=!enough?"Ожидаем соперника":!allReady?"Готовы "+c.roster.filter(p=>p.ready).length+" из "+c.roster.length:host(c)?"Все готовы":"Ожидаем запуска владельцем";
     }
     return {mode,load,dismiss,notice,network,stage,host};

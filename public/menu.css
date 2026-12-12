@@ -109,16 +109,61 @@ button.room-grid:active:enabled {transform:none}
 .sheet :is(input:not([type=checkbox],[type=radio]),#select-scenario) {width:100%;border:1px solid var(--outline);border-radius:15px;padding:10px 14px;background:var(--field);min-height:48px;color:var(--ink);font-size:.98rem;font-weight:510;text-align:left;justify-content:space-between}
 .sheet .segments {width:100%;border-radius:28px;background:var(--field);border-color:var(--line)}
 .sheet .segments input:checked+span,#invite-kind button[aria-pressed=true],#ready[aria-pressed=true] {border-radius:24px}
-.visibility {font-size:.95rem;cursor:pointer;gap:9px}
-.visibility[data-open=true] svg:nth-child(2),.visibility[data-open=false] svg:first-child {display:none}
-.visibility svg {color:var(--accent)}
-.visibility input {appearance:none;position:relative;width:50px;height:30px;min-height:30px;margin:0 0 0 auto;border-radius:22px;background:var(--field);border:1px solid var(--outline);cursor:pointer}
-.visibility input:before {content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform var(--spring-fast)}
-.visibility[data-open=true] input {background:var(--primary)}
-.visibility[data-open=true] input:before {transform:translateX(20px);background:var(--on-primary)}
-.visibility input:disabled {opacity:.6;cursor:default}
+
+#create-game #select-scenario {min-height:62px;line-height:1.2}
+.room-option {min-height:56px;display:grid;align-content:center;gap:3px}
+.room-option small,#enter-key small {color:var(--muted);font-size:.82rem}
+.room-option small:empty {display:none}
+.sheet .visibility {
+    position:relative;display:grid;grid-template-columns:1fr 48px;gap:4px;padding:4px;
+    background:var(--field);border-radius:28px;border:1px solid var(--outline);isolation:isolate;
+    transition:grid-template-columns var(--spring-layout)
+}
+.sheet .visibility[data-open=true] {grid-template-columns:48px 1fr}
+.visibility input {position:absolute;inset:0;z-index:2;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.visibility input:disabled {cursor:default}
+.visibility:has(input:focus-visible) {outline:2px solid var(--accent);outline-offset:3px}
+.visibility:before {
+    content:"";position:absolute;inset:4px auto 4px 4px;width:calc(100% - 60px);border-radius:24px;
+    background:var(--primary);box-shadow:inset 0 1px 1px #fffa,0 2px 12px var(--halo);
+    transition:transform var(--spring-layout),background-color var(--effects),border-radius var(--spring-fast)
+}
+.visibility[data-open=true]:before {transform:translateX(52px)}
+.visibility:has(input:disabled):before {background:var(--tonal);box-shadow:none}
+.visibility:has(input:active:enabled):before {border-radius:14px}
+.visibility>span {
+    position:relative;display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;
+    height:40px;font-size:.92rem;font-weight:650;color:var(--on-primary);transition:color var(--effects)
+}
+.visibility:has(input:disabled)>span {color:var(--on-tonal)}
+.visibility>span span {white-space:nowrap;overflow:hidden}
+.visibility[data-open=true] .private,.visibility[data-open=false] .public {gap:0;color:var(--muted)}
+.visibility[data-open=true] .private span,.visibility[data-open=false] .public span {display:none}
 .sheet .debug-option {color:var(--ink);font-size:.94rem;cursor:pointer}
-.sheet .debug-option input {width:19px;height:19px}
+input[type=checkbox]:not([role=switch]) {
+    appearance:none;display:inline-grid;place-items:center;flex:none;width:22px;height:22px;min-height:0;
+    margin:0;padding:0;aspect-ratio:1;border:2px solid var(--muted);border-radius:8px;
+    background:var(--field);cursor:pointer;transition:scale var(--spring-fast),border-radius var(--spring-layout),
+        background-color var(--effects),border-color var(--effects)
+}
+input[type=checkbox]:not([role=switch]):checked {background:var(--primary);border-color:var(--primary);border-radius:50%}
+input[type=checkbox]:not([role=switch])::after {
+    content:"";width:10px;height:5px;border:solid var(--on-primary);border-width:0 0 2px 2px;
+    transform:translateY(-1px) rotate(25deg) scale(0);transition:transform var(--spring-layout)
+}
+input[type=checkbox]:not([role=switch]):checked::after {transform:translateY(-1px) rotate(-45deg) scale(1)}
+input[type=checkbox]:not([role=switch]):active {scale:.82}
+#mcp-connection {width:100%;border-radius:18px;background:var(--field);padding:0 14px;min-width:0}
+#mcp-connection summary {cursor:pointer;padding:12px 0;color:var(--accent);font-weight:620}
+#mcp-connection button {width:100%;margin:4px 0}
+#mcp-connection p {font-size:.82rem;color:var(--muted);overflow-wrap:anywhere}
+#mcp-connection .action-link {margin:auto;display:flex;width:fit-content}
+.crew-card .command-row:has(#reveal-key[hidden]) {display:none}
+@media(max-width:380px){
+    .visibility>span {font-size:.8rem}
+    #create-game #select-scenario {font-size:.9rem;min-height:58px}
+    .room-option {min-height:66px}
+}
 #settings-hint:empty,.warning:empty {display:none}
 .warning {color:var(--error);font-size:.92rem;margin:0}
 #choose {width:min(600px,calc(100% - 26px))}
@@ -320,9 +365,6 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
     #room-preview .terrain canvas {border-radius:13px}
 }
 [data-view=lobby] h1,#room-heading {letter-spacing:-.035em;font-weight:695}
-.sheet .debug-option input {appearance:none;display:grid;place-items:center;background:var(--field);border:1px solid var(--outline);border-radius:6px;cursor:pointer;margin:0 2px}
-.sheet .debug-option input:checked {background:var(--primary)}
-.sheet .debug-option input:checked:after {content:"";width:10px;height:5px;transform:translateY(-1px) rotate(-45deg);border:solid var(--on-primary);border-width:0 0 2px 2px}
 @media(max-height:730px) and (min-width:761px){
     [data-view=game][data-screen=room] main {padding-block:10px}
     .room-title {padding:10px 0}
@@ -429,7 +471,7 @@ button.room-grid[aria-pressed=true] {background:var(--focus-wash)}
     }
     .sheet .segments input:checked+span,.sheet #invite-kind button[aria-pressed=true] {scale:1.045}
     .sheet .segments input:not(:checked)+span,.sheet #invite-kind button[aria-pressed=false] {scale:.96}
-    .visibility[data-open=true] input::before {animation:confirm-choice .38s ease-out}
+    input[type=checkbox]:not([role=switch]):checked {animation:confirm-choice var(--spring-layout)}
     #scenarios button[aria-pressed=true] .glyph,#ready[aria-pressed=true] .glyph,
     #theme-toggle svg,.visibility svg,#copied:not(:empty),#room-action-status:not(:empty) {animation:confirm-choice var(--spring-layout)}
     #spawns .spot[aria-pressed=true]::before {

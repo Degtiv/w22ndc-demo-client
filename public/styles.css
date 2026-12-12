@@ -334,7 +334,7 @@ button:disabled { opacity: .52; cursor: default; }
     background: currentColor;
     clip-path: polygon(16% 2%, 100% 50%, 16% 98%);
 }
-.tonal, #mcp-open[aria-expanded="true"] {
+.tonal {
     --button-fill: var(--tonal);
     --button-color: var(--on-tonal);
     --button-line: transparent;
@@ -673,7 +673,6 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
     .page-header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 5px; }
     .page-actions { display: contents; }
     .project { grid-column: 1; grid-row: 1; }
-    #mcp-open { grid-column: 2; grid-row: 1; padding-inline: 10px; }
     #theme-toggle { grid-column: 3; grid-row: 1; }
     #connection-status { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
     [data-view="game"] #connection-status { grid-column: 1; }
@@ -689,7 +688,6 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 @media (max-width: 350px) {
     .project { font-size: 1rem; }
     .project img { width: 29px; height: 29px; }
-    #mcp-open { padding-inline: 8px; }
     .versions { gap: 5px 9px; }
 }
 
@@ -743,7 +741,7 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 [data-view=game] .page-header { display:flex; flex-wrap:wrap; gap:4px 12px; }
 [data-view=game] .page-actions { display:flex; gap:5px; }
 [data-view=game] .project { margin-right:auto; }
-[data-view=game]:not([data-screen=room]) :is(.intro,#room-tools,#mcp-connection,#disconnect,#mcp-open,#theme-toggle,#mobile-privacy),
+[data-view=game]:not([data-screen=room]) :is(.intro,#room-tools,#mcp-connection,#disconnect,#theme-toggle,#mobile-privacy),
 [data-view=game]:not([data-screen=field]) :is(.map-card,#mission-result),
 [data-view=game]:not([data-screen=systems]) .workbench,
 [data-view=game][data-screen=room] .dashboard { display:none; }
@@ -847,7 +845,7 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
     [data-view=game] .project { font-size:0; gap:0; }
 }
 
-.android-client :is(#mcp-open,#mcp-connection,#resign-match,#pvp-cargo,#pvp-ammo,
+.android-client :is(#resign-match,#pvp-cargo,#pvp-ammo,
     #mission-goal,.command-console,.roster-line,#map-object-actions,#map-inspect-model,
     #play-controls,.map-key,#telemetry-panel,.campaign-card,#drone-model-panel,
     #debug-focus,#debug-camera .button-group,#camera-panel .camera-actions) { display:none; }

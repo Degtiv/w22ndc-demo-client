@@ -31,8 +31,6 @@ const crewRows = document.querySelector("#crew-rows");
 const pilotName = form.elements.playerName;
 try { pilotName.value=localStorage.getItem("w22-pilot") ?? ""; } catch {}
 pilotName.addEventListener("change",()=>{try { localStorage.setItem("w22-pilot",pilotName.value.trim()); } catch {}});
-const changeRoomTeam = document.querySelector("#change-room-team");
-const roomTeam = document.querySelector("#room-team");
 const roomActionStatus = document.querySelector("#room-action-status");
 const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
@@ -52,12 +50,7 @@ const mapHint = document.querySelector("#map-hint");
 const mapStatus = document.querySelector("#map-command-status");
 const mapTouchOrder = document.querySelector("#map-touch-order");
 const touchMap = android || window.matchMedia("(any-pointer: coarse)").matches;
-const mcpOpen = document.querySelector("#mcp-open");
 const mcpPanel = document.querySelector("#mcp-connection");
-const mcpMessage = document.querySelector("#mcp-message");
-const inviteDetails = document.querySelector("#invite-details");
-const ownAccess = document.querySelector("#own-access");
-const handoffDetails = document.querySelector("#handoff-details");
 const accessFile = document.querySelector("#access-file");
 const mcpCopy = document.querySelector("#mcp-copy");
 const mcpCopyStatus = document.querySelector("#mcp-copy-status");
@@ -196,9 +189,7 @@ if (android) {
     for (const panel of document.querySelectorAll(".command-console,.roster-line,#play-controls,#map-object-actions")) panel.inert=true;
     serverInput.pattern = "https://.*";
     document.querySelector("#mobile-privacy").hidden = false;
-    const qr = document.querySelector("#mcp-scan-code");
-    qr.hidden = false;
-    qr.addEventListener("click", () => android.scanRoomCode());
+
 }
 
 const PART_NAME = {
@@ -1073,7 +1064,7 @@ function updateControls() {
     dashboard.hidden = !session;
     telemetryPanel.hidden = !state;
     disconnectButton.hidden = !session;
-    disconnectButton.disabled = !!session?.leaving;
+    disconnectButton.disabled = !!session?.leaving || !!session?.changingTeam;
     disconnectButton.textContent = session?.observe ? "Выйти из просмотра" : "Покинуть комнату";
     updateRoomTools();
     renderCompetitiveHud(state);
@@ -1099,10 +1090,6 @@ function updateControls() {
     }
     updateLobbyMode();
     handoffSlot.disabled = !!session?.sending;
-    if (!mcpPanel.hidden) {
-        updateMcpPanel();
-        if (state && session.slotsPhase !== state.phase) void refreshRoomSlots(session);
-    }
     findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (session?.scenario === PVP) {
         updateCompetitiveControls(state);
@@ -1513,7 +1500,7 @@ async function poll(current) {
         if (session !== current) return;
         if (!state) return;
         status(state.phase === "RUNNING" ? "Подключено" : state.phase==="WAITING"?"Ожидание игроков":state.competitive ? competitiveStatus(state) : "Миссия завершена", "live");
-        if (state.phase !== "WAITING" && (!current.slotsPhase || crewPanel.open || !mcpPanel.hidden) && Date.now() >= (current.nextRoster ?? 0)) {
+        if (state.phase !== "WAITING" && (!current.slotsPhase || crewPanel.open || mcpPanel.open && !mcpPanel.hidden && mcpPanel.closest("dialog").open) && Date.now() >= (current.nextRoster ?? 0)) {
             current.nextRoster=Date.now()+2500;
             void refreshRoomSlots(current);
         }
@@ -1538,6 +1525,7 @@ async function poll(current) {
         }
     } catch (error) {
         if (session !== current) return;
+        if(current.changingTeam){current.timer=setTimeout(()=>poll(current),500);return;}
         const retry = !error.status || error.status >= 500 || error.status === 429;
         if (!retry) {
             if ([401,403,404].includes(error.status)) forget(current);
@@ -1770,8 +1758,6 @@ function beginSession(connection) {
     crewPanel.open=true;
     delete crewPanel.dataset.phase;
     delete crewRows.dataset.signature;
-    roomTeam.hidden=true;
-    changeRoomTeam.setAttribute("aria-expanded","false");
     resetMapInput();
     void showServerVersion();
     stockChoices.replaceChildren();
@@ -1881,8 +1867,6 @@ async function joinByCode() {
         beginSession({server:request.server, scenario:game.mission, id:game.gameId, token:game.token,
             controlCode:game.controlCode, roomCode:game.roomCode, observationCode:game.observationCode,
             observe:game.role === "OBSERVER"});
-        mcpPanel.hidden = true;
-        mcpOpen.setAttribute("aria-expanded", "false");
     } catch (error) {
         if (creation === request) status(error.message, "error");
     } finally {
@@ -2849,26 +2833,12 @@ async function refreshRoomSlots(current, afterChange = false) {
     } finally {
         if (current.loadingSlots===load) {
             current.loadingSlots = null;
-            if (session === current && !mcpPanel.hidden) updateMcpPanel();
         }
         if (session === current && !current.loadingSlots) {
             updateRoomTools();
             if (current.latest?.phase==="WAITING" && (current.lobby || current.scenario===FFA)) updateFfaLobby(current,current.latest);
         }
     }
-}
-
-function updateMcpPanel() {
-    const current = session;
-    const ready = !!current?.latest;
-    const side = current?.latest?.competitive?.team ?? "PLAYER";
-    const team = TEAM_NAME[side];
-    document.querySelector("#mcp-join-actions").hidden=!!current;
-    inviteDetails.hidden = !ready;
-    ownAccess.hidden = !ready || current.observe;
-    handoffDetails.hidden = !ready || competitive(current.scenario) || !current.roomCode || current.observe;
-    mcpMessage.textContent = ready ? (team ? "Ваша сторона — " + team + ". " : "") + (current.observe ? "Режим наблюдения." : "Доступно управление.")
-        : "Войдите по приглашению из чата или подключите нейросеть к своей стороне после создания игры.";
 }
 
 function reportRoomAction(message) {
@@ -2890,7 +2860,7 @@ function updateRoomTools() {
         const name=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
         document.querySelector("#map-title").textContent=name+(current.observe?" · Наблюдение":"");
     }
-    if (!current) { mcpPanel.hidden=true; return; }
+    if (!current) return;
     if (phase && crewPanel.dataset.phase!==phase) {
         crewPanel.open=true;
         crewPanel.dataset.phase=phase;
@@ -2898,74 +2868,41 @@ function updateRoomTools() {
     const missionLabel=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
     document.querySelector("#room-mode").textContent=missionLabel+" · "+(phase==="WAITING"?"ожидание игроков":current.observe || android?"наблюдение":"управление");
     menu.stage(current);
-    const waiting = current?.latest?.phase === "WAITING";
-    const side = current?.latest?.competitive?.team;
-    const free = waiting && !current.observe ? (current.slots ?? []).filter(slot => !slot.occupied && slot.id !== side) : [];
-    changeRoomTeam.hidden = !free.length;
-    changeRoomTeam.disabled = !!current?.changingTeam;
-    if (!free.length) {
-        roomTeam.hidden = true;
-        changeRoomTeam.setAttribute("aria-expanded","false");
-    }
-    const signature = free.map(slot => slot.id).join(",");
-    if (roomTeam.dataset.teams !== signature) {
-        roomTeam.dataset.teams = signature;
-        roomTeam.replaceChildren(new Option("Выбрать команду…",""), ...free.map(slot => new Option(TEAM_NAME[slot.id],slot.id)));
-    }
 }
 crewPanel.addEventListener("toggle",()=>{ if (crewPanel.open && session) void refreshRoomSlots(session); });
-changeRoomTeam.addEventListener("click", () => {
-    roomTeam.hidden = !roomTeam.hidden;
-    changeRoomTeam.setAttribute("aria-expanded",String(!roomTeam.hidden));
-    if (!roomTeam.hidden) roomTeam.focus();
-});
 
-roomTeam.addEventListener("change", async () => {
-    const current = session;
-    const team = roomTeam.value;
-    roomTeam.value = "";
-    if (!current || !team || current.changingTeam || current.leaving) return;
-    roomTeam.hidden = true;
-    changeRoomTeam.setAttribute("aria-expanded","false");
-    current.changingTeam = true;
-    changeRoomTeam.disabled = true;
+async function changeTeam(team) {
+    const current=session;
+    if (!current || current.changingTeam || current.leaving || current.latest?.phase!=="WAITING") return;
+    current.changingTeam=true;
+    updateRoomTools();
     try {
-        const access = await gameRequest("/room-team",current,"POST",{team});
-        if (session !== current) return;
-        beginSession({server:current.server,scenario:access.mission,id:access.gameId,token:access.token,
-            controlCode:access.controlCode, roomCode:access.roomCode,observationCode:access.observationCode,observe:false});
-        reportRoomAction("Ваша команда — " + TEAM_NAME[access.team]);
+        await current.setupQueue;
+        if(session!==current || current.leaving)return;
+        const access=await gameRequest("/room-team",current,"POST",{team});
+        if(session!==current)return;
+        // Retire requests using the previous seat, keeping the waiting room visible.
+        clearTimeout(current.timer);
+        const next={...current, token:access.token, controlCode:access.controlCode,
+            roomCode:access.roomCode, observationCode:access.observationCode,
+            controller:new AbortController(), loadingSlots:null, timer:null};
+        session=next;
+        current.controller.abort();
+        remember(next);
+        reportRoomAction("");
+        await refreshRoomSlots(next,true);
+        next.changingTeam=false;
+        if(session===next){
+            updateRoomTools();
+            void poll(next);
+        }
     } catch (error) {
-        if (session === current) reportRoomAction(error.status===409 ? "Команда уже занята или матч начался." : error.message);
+        if(session===current)reportRoomAction(error.status===409 ? "Команда уже занята или матч начался." : error.message);
     } finally {
-        current.changingTeam = false;
-        if (session === current) updateRoomTools();
+        current.changingTeam=false;
+        if(session===current)updateRoomTools();
     }
-});
-
-mcpOpen.addEventListener("click", event => {
-    event.preventDefault();
-    if (session) showBattleScreen("room");
-    mcpPanel.hidden = false;
-    mcpOpen.setAttribute("aria-expanded", "true");
-    mcpCopyStatus.textContent = "";
-    updateMcpPanel();
-    void refreshRoomSlots(session);
-    mcpPanel.scrollIntoView({block:"start"});
-});
-document.querySelector("#mcp-close").addEventListener("click", () => {
-    mcpPanel.hidden = true;
-    mcpOpen.setAttribute("aria-expanded", "false");
-    mcpOpen.focus();
-});
-document.querySelector("#mcp-enter-code").addEventListener("click", () => {
-    if (session) returnToLobby();
-    mcpPanel.hidden = true;
-    mcpOpen.setAttribute("aria-expanded", "false");
-    document.querySelector("#open-join").click();
-    form.elements.roomCode.focus();
-    form.elements.roomCode.scrollIntoView({block:"center"});
-});
+}
 
 function gameServerOrigin(address) {
     try {
@@ -2989,8 +2926,6 @@ function restoreAccessFile(json) {
         beginSession({server:origin, id:data.gameId, token:data.token, scenario:missionOptions.some(opt => opt.value === data.mission)
             ? data.mission : form.elements.mission.value, observe:data.role === "OBSERVER",
             controlCode:data.controlCode, roomCode:data.roomCode, observationCode:data.observationCode});
-        mcpPanel.hidden = true;
-        mcpOpen.setAttribute("aria-expanded", "false");
     } catch {
         status("Не удалось открыть файл доступа к комнате.", "error");
     }
@@ -3080,7 +3015,7 @@ document.querySelector("#qr-file").addEventListener("change",async event=>{
     finally { bitmap?.close(); }
 });
 const menu=createMenu({session:()=>session,request:gameRequest,join:joinCompetitiveRoom,
-    serverOrigin:gameServerOrigin,probe:showServerVersion,refreshSlots:refreshRoomSlots,message:reportRoomAction,isAndroid:!!android});
+    changeTeam,teamNames:TEAM_NAME,serverOrigin:gameServerOrigin,probe:showServerVersion,refreshSlots:refreshRoomSlots,message:reportRoomAction,isAndroid:!!android});
 offerResume();
 void menu.load();
 const mapResizer = new ResizeObserver(drawMap);
