@@ -110,7 +110,7 @@
     <dialog class="sheet" id="lobby-settings" aria-labelledby="settings-title">
         <form class="sheet-body" id="settings-form">
             <h2 id="settings-title">Настройки</h2>
-            <label class="field-label">Сервер<input id="server-draft" type="text" spellcheck="false" placeholder="https://w22ndc.sknt.ru"></label>
+            <label class="field-label">Сервер<span class="server-address"><input id="server-draft" type="text" spellcheck="false" placeholder="https://w22ndc.sknt.ru"><span id="server-check" hidden></span></span></label>
             <label class="field-label">Имя игрока<input id="name-draft" maxlength="32" autocomplete="nickname" placeholder="Назначить автоматически"></label>
             <span id="settings-hint" class="notice"></span>
             <footer><button type="button" data-cancel>Отмена</button><button type="submit" class="primary">Сохранить</button></footer>

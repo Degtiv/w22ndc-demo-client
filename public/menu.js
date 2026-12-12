@@ -109,39 +109,67 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
         warning.textContent=msg;
         dialog.querySelector("footer")?.before(warning);
     }
+    const address=$("server-draft");
+    const draftOrigin=()=>{
+        const raw=address.value.trim()||publicServer;
+        return serverOrigin(raw.includes("://")?raw:"https://"+raw);
+    };
+    function showAddressState(){
+        const online=$("net").dataset.live;
+        const known=draftOrigin()===endpoint() && online!=null;
+        $("server-check").hidden=!known;
+        $("server-check").dataset.online=online;
+        $("server-check").textContent=online==="true"?"✓":"!";
+        $("server-check").title=online==="true"?"Подключено":"Сервер недоступен";
+    }
+    address.addEventListener("input",showAddressState);
     $("settings").onclick=()=>{
         $("server-draft").value=endpoint();
         $("server-draft").disabled=!!session();
         $("name-draft").value=fields.playerName.value;
         $("settings-hint").textContent=session()?"Новое имя применится при следующем входе. Сервер можно сменить в лобби.":"";
+        showAddressState();
         settings.showModal();
     };
     $("settings-form").onsubmit=e=>{
         e.preventDefault();
-        const raw=$("server-draft").value.trim()||publicServer;
-        const url=serverOrigin(raw.includes("://")?raw:"https://"+raw);
+        const url=draftOrigin();
         if(!url) return notice(isAndroid?"Нужен адрес HTTPS без пути.":"Укажите адрес сервера без пути и параметров.");
         const name=$("name-draft").value.trim();
         if(/[\p{Cc}\p{Cf}]/u.test(name)) return notice("Уберите служебные символы из имени.");
         fields.playerName.value=name;
         fields.playerName.dispatchEvent(new Event("change"));
         if(!session()){
-            if(fields.server.value!==url){pick=null;maps=null;rooms=[];directory.replaceChildren();connect.disabled=true;}
+            if(fields.server.value!==url){
+                pick=null;maps=null;rooms=[];directory.replaceChildren();connect.disabled=true;
+                delete $("net").dataset.live;
+                $("net-text").textContent="Подключение…";
+                $("host").textContent=new URL(url).host;
+                $("health").textContent=$("ping").textContent="";
+            }
             fields.server.value=url;
             fields.server.dispatchEvent(new Event("change"));
             void load();
         }
         settings.close();
     };
+    const networkBox=$("net").parentElement;
+    function closeNetwork(){
+        $("net").setAttribute("aria-expanded","false");
+        networkBox.classList.add("dismissed");
+    }
+    networkBox.onpointerleave=()=>networkBox.classList.remove("dismissed");
     $("net").onclick=()=>{
         const open=$("net").getAttribute("aria-expanded")!=="true";
-        $("net").setAttribute("aria-expanded",String(open));
-        if(open) void probe();
+        if(!open)return closeNetwork();
+        $("net").setAttribute("aria-expanded","true");
+        void probe();
     };
     document.addEventListener("click",e=>{if(!e.target.closest(".network")) $("net").setAttribute("aria-expanded","false");});
-    document.addEventListener("keydown",e=>{if(e.key==="Escape") $("net").setAttribute("aria-expanded","false");});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape" && networkBox.matches(":hover, :focus-within")) closeNetwork();});
     function network(ok,ms){
         $("net").dataset.live=String(ok);
+        if(settings.open)showAddressState();
         $("net-text").textContent=ok?"Подключено":"Нет связи";
         $("host").textContent=new URL(endpoint()).host;
         $("health").textContent=ok?"Подключено":"Сервер недоступен";
@@ -304,18 +332,36 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
             await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);notify("QR-код скопирован");
         }catch{notice("Копирование изображения недоступно. Скопируйте ключ.");}
     };
-    async function setup(action){
-        const c=session();if(!c||c.configuring)return;
-        c.configuring=true;
+    function setup(action){
+        const c=session();
+        if(!c || c.leaving || c.changingTeam)return;
+        // A position change may clear readiness. Always apply the next click in order.
+        const pending=(c.setupQueue??Promise.resolve()).then(()=>applySetup(c,action));
+        c.setupQueue=pending;
+        if("ready" in action){
+            c.savingReady=true;
+            $("ready").disabled=true;
+        }
+        $("ffa-start").disabled=true;
+        return pending.finally(()=>{
+            if(c.setupQueue===pending)c.setupQueue=null;
+            if(session()!==c)return;
+            if("ready" in action)c.savingReady=false;
+            if(c.latest?.phase==="WAITING")stage(c);
+        });
+    }
+    async function applySetup(c,action){
+        if(session()!==c || c.leaving || c.latest?.phase!=="WAITING")return;
         try{
             await request("/room-setup",c,"POST",action);
             if(session()!==c)return;
-            message("");await refreshSlots(c);
+            message("");await refreshSlots(c,true);
             return true;
         }catch(error){
+            if(session()!==c)return;
             const msg=error.status===409?"Комната изменилась. Проверьте доступные места.":error.message;
             if($("rename-dialog").open)notice(msg);else message(msg);
-        }finally{c.configuring=false;}
+        }
     }
     $("rename").onclick=()=>{
         $("rename-input").value=session().lobby.title;
@@ -424,6 +470,7 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
         if(picker.open && key.textContent!==c[inviteType])picker.close();
         roster(c);map(c);
         $("ready").hidden=!waiting||!lobby||!mine;
+        $("ready").disabled=!!c.savingReady || !!c.changingTeam;
         selected($("ready"),!!mine?.ready);
         $("ready").querySelector("span").textContent=mine?.ready?"Отменить готовность":"Готов";
         if(!waiting || !lobby)return;
@@ -432,7 +479,7 @@ export function createMenu({session,request,join,serverOrigin,probe,refreshSlots
         const enough=count(c.scenario)==="1"||c.slots.filter(s=>s.occupied).length>=2;
         const allReady=c.roster.every(p=>p.ready);
         $("ffa-start").hidden=!host(c);
-        $("ffa-start").disabled=!enough||!allReady||!!c.sending;
+        $("ffa-start").disabled=!enough||!allReady||!!c.sending||!!c.setupQueue;
         $("ffa-lobby-status").textContent=!enough?"Ожидаем соперника":!allReady?"Готовы "+c.roster.filter(p=>p.ready).length+" из "+c.roster.length:host(c)?"Все готовы":"Ожидаем запуска владельцем";
     }
     return {mode,load,dismiss,notice,network,stage,host};

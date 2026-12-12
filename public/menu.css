@@ -2,26 +2,31 @@
 .sprite {position:absolute;pointer-events:none}
 .glyph {display:inline-block;width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 :is([data-view=lobby],[data-screen=room]) {
-    --base:#040b24; --ink:#f6faff; --muted:#afc9f5; --line:#9bc7ff32;
-    --outline:#a6caff54; --panel:#101e46; --panel-high:#19366a; --field:#051338;
-    --accent:#67dcff; --primary:#62deff; --on-primary:#002342; --control-hover:var(--accent);
-    --tonal:#153869; --on-tonal:#dcefff; --error:#ff899f; --live:#62f6c8;
-    --glass:linear-gradient(133deg,#26478e63,#06163a9e 62%,#18388069);
-    --surface:linear-gradient(155deg,#17367bee,#07163cf7 80%);
-    --glint:inset 0 1px 0 #e3f6ff33,inset 0 -1px 0 #628dff21,0 12px 40px #00062324;
-    --scene:radial-gradient(ellipse 45% 80% at 96% 77%,#2949ff91,transparent),
-        radial-gradient(ellipse 56% 87% at 84% 15%,#007dff91,transparent),
-        radial-gradient(ellipse 65% 68% at -12% 110%,#093aff7a,transparent),linear-gradient(133deg,#071c45,#040c28 57%,#111353);
+    --base:#0a2454; --ink:#f8fcff; --muted:#c0d8ff; --line:#adcfff38;
+    --outline:#b5d9ff5e; --panel:#12346c; --panel-high:#1a4b91; --field:#0a2454;
+    --accent:#86ebff; --primary:#72e4ff; --on-primary:#002851; --control-hover:var(--accent);
+    --tonal:#194882; --on-tonal:#e2f5ff; --error:#ff9daf; --live:#73ffcf;
+    --halo:#44d9ff42; --focus-wash:#41caff26;
+    --glass:radial-gradient(ellipse 92% 150% at 12% 0%,#3571c532,transparent 85%),#0c2b61a8;
+    --surface:radial-gradient(ellipse 95% 85% at 18% 0%,#23529a9c,transparent),#102f68f7;
+    --glint:inset 0 1px 0 #e3f6ff38,inset 0 -1px 0 #85c9ff26,0 12px 40px #00154529;
+    --scene:radial-gradient(ellipse 68% 88% at 91% 17%,#0d5495b0,transparent 92%),
+        radial-gradient(ellipse 65% 77% at 85% 98%,#2946a4b8,transparent),
+        radial-gradient(ellipse 56% 84% at -4% 91%,#123b85,transparent),#0a2454;
 }
 :is([data-view=lobby],[data-screen=room])[data-theme=light] {
-    --base:#e3f2ff;--ink:#081f51;--muted:#375786;--line:#23489029;--outline:#2053ad56;
-    --field:#f2f9ff;--panel:#fff;--panel-high:#d5e9ff;--primary:#064ada;--on-primary:#fff;
-    --tonal:#c8e4ff;--on-tonal:#0d3970;--accent:#004ac9;--live:#007154;--error:#b80039;
-    --glass:linear-gradient(138deg,#ffffffde,#ecf7ff91);--surface:linear-gradient(145deg,#fffffff7,#ebf5fff7);
-    --glint:inset 0 1px 0 #fff,0 10px 26px #005cc414;
-    --scene:radial-gradient(ellipse 60% 100% at 95% 38%,#62c9ff99,transparent),linear-gradient(135deg,#e1f6ff,#f5f9ff 40%,#a6c8ff);
+    --base:#e6f3ff;--ink:#082256;--muted:#305583;--line:#235aab30;--outline:#2361c654;
+    --field:#f3f9ff;--panel:#fff;--panel-high:#ddecff;--primary:#1254ea;--on-primary:#fff;
+    --tonal:#d6eaff;--on-tonal:#0a3978;--accent:#0647c5;--live:#007355;--error:#bb003e;
+    --halo:#1d6bff30; --focus-wash:#3189ff1a;
+    --glass:radial-gradient(ellipse 85% 110% at 10% 0%,#ffffffa8,transparent),#f7fcff99;
+    --surface:radial-gradient(ellipse 80% 95% at 10% 20%,#fff,transparent),#f2f8fffa;
+    --glint:inset 0 1px 0 #fff,0 10px 30px #005cc413;
+    --scene:radial-gradient(ellipse 68% 100% at 95% 21%,#bceaff,transparent),
+        radial-gradient(ellipse 75% 82% at 78% 97%,#cbdcff,transparent),
+        radial-gradient(ellipse 52% 76% at 0% 40%,#ebfaff,transparent),#e6f3ff;
 }
-#contours {display:none;position:fixed;inset:0;width:100%;height:100%;opacity:.72;pointer-events:none;mask-image:linear-gradient(152deg,transparent 5%,#000b 50%,#000)}
+#contours {display:none;position:fixed;inset:0;width:100%;height:100%;opacity:.55;pointer-events:none;mask-image:radial-gradient(ellipse 96% 110% at 75% 86%,#000,#0009 65%,transparent)}
 :is([data-view=lobby],[data-screen=room]) body {background:var(--scene) fixed;min-height:100vh;min-height:100dvh}
 :is([data-view=lobby],[data-screen=room]) #contours {display:block}
 :is([data-view=lobby],[data-screen=room]) main {
@@ -34,7 +39,7 @@
 :is([data-view=lobby],[data-screen=room]) .page-actions {display:flex;align-items:center;flex-wrap:nowrap;gap:8px}
 .glass,.sheet {
     border:1px solid var(--line);background:var(--glass);box-shadow:var(--glint);
-    backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);
+    backdrop-filter:blur(16px) saturate(116%);-webkit-backdrop-filter:blur(16px) saturate(116%);
 }
 button.glass {border-color:var(--outline)}
 button.glass:hover:enabled {background:var(--panel-high);border-color:var(--accent)}
@@ -47,7 +52,12 @@ button.glass:hover:enabled {background:var(--panel-high);border-color:var(--acce
 #net[data-live=true] .glyph,.confirmed {color:var(--live)}
 #net-info {display:none;position:absolute;right:0;top:calc(100% + 8px);padding:15px 18px;border-radius:18px;background:var(--surface);font-size:.86rem;color:var(--muted);min-width:195px;max-width:72vw;overflow-wrap:anywhere}
 #net-info strong {color:var(--ink);font-size:.94rem}
-.network:hover #net-info,#net[aria-expanded=true]+#net-info {display:grid;gap:6px}
+.network:not(.dismissed):hover #net-info,#net[aria-expanded=true]+#net-info {display:grid;gap:6px}
+#net:not([data-live]) .glyph {color:var(--muted)}
+.server-address {position:relative}
+.sheet .server-address #server-draft {padding-right:44px}
+#server-check {position:absolute;right:13px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:var(--base);background:var(--live);font-weight:750}
+#server-check[data-online=false] {background:var(--error)}
 #connection-status:not([data-tone=error]) {display:none}
 #connection-status[data-tone=error] {align-self:flex-start;margin-top:12px}
 [data-view=game]:not([data-screen=room]) :is(#settings,.network,.versions),[data-view=game] .intro {display:none}
@@ -87,12 +97,10 @@ button.room-grid:active:enabled {transform:none}
 #open-create,#ffa-start {min-height:55px;padding-inline:26px;font-size:1.06rem;gap:10px;letter-spacing:-.02em;font-weight:700;border-radius:36px}
 #open-create {align-self:flex-start;margin-top:clamp(20px,4.6vh,55px)}
 #open-create .glyph {width:23px;height:23px;stroke-width:2.4}
-:is([data-view=lobby],[data-screen=room]) button.primary:not(:disabled) {background:linear-gradient(135deg,#ffffff24,transparent),var(--primary);box-shadow:inset 0 1px 1px #ffffffa1,0 6px 30px #00acff3d}
-:is([data-view=lobby],[data-screen=room]) button.primary:hover:enabled {filter:brightness(1.09);transform:translateY(-2px)}
+:is([data-view=lobby],[data-screen=room]) button.primary:not(:disabled) {background:radial-gradient(ellipse 82% 100% at 22% 0%,#ffffff21,transparent),var(--primary);box-shadow:inset 0 1px 1px #ffffffa1,0 6px 26px var(--halo)}
 .sheet {color:var(--ink);padding:0;width:min(460px,calc(100% - 26px));max-width:100%;max-height:calc(100dvh - 24px);background:var(--surface);border-color:var(--outline);border-radius:28px;box-shadow:var(--glint),0 24px 74px #00092759;scrollbar-width:thin}
-.sheet[open] {animation:enter-sheet .27s var(--entrance,ease-out)}
-@keyframes enter-sheet {from{opacity:0;transform:scale(.96) translateY(10px)}}
-.sheet::backdrop {background:#02082180;backdrop-filter:blur(5px)}
+.sheet::backdrop {background:#03143770;backdrop-filter:blur(6px)}
+[data-theme=light] .sheet::backdrop {background:#104da333}
 .sheet-body {display:grid;gap:18px;padding:26px;grid-template-columns:minmax(0,1fr)}
 .sheet h2 {font-size:1.65rem}
 .sheet footer {justify-content:space-between;margin-top:6px}
@@ -100,7 +108,7 @@ button.room-grid:active:enabled {transform:none}
 .sheet .field-label {display:grid;gap:7px;color:var(--muted);font-size:.88rem;max-width:none}
 .sheet :is(input:not([type=checkbox],[type=radio]),#select-scenario) {width:100%;border:1px solid var(--outline);border-radius:15px;padding:10px 14px;background:var(--field);min-height:48px;color:var(--ink);font-size:.98rem;font-weight:510;text-align:left;justify-content:space-between}
 .sheet .segments {width:100%;border-radius:28px;background:var(--field);border-color:var(--line)}
-.sheet .segments input:checked+span,#invite-kind button[aria-pressed=true],#ready[aria-pressed=true] {background:var(--primary);color:var(--on-primary);border-radius:24px}
+.sheet .segments input:checked+span,#invite-kind button[aria-pressed=true],#ready[aria-pressed=true] {border-radius:24px}
 .visibility {font-size:.95rem;cursor:pointer;gap:9px}
 .visibility[data-open=true] svg:nth-child(2),.visibility[data-open=false] svg:first-child {display:none}
 .visibility svg {color:var(--accent)}
@@ -119,7 +127,7 @@ button.room-grid:active:enabled {transform:none}
 .scenario-head {color:var(--muted);font-size:.8rem}
 #scenarios {max-height:clamp(105px,30vh,300px);overflow:auto;scrollbar-width:thin}
 #scenarios button {width:100%;min-height:42px;border-radius:14px;border-color:transparent;font-weight:540}
-#scenarios button[aria-pressed=false] svg {visibility:hidden}
+#scenarios button[aria-pressed=false] svg {opacity:0;scale:.4}
 #scenarios button[aria-pressed=true],button.access {background:var(--tonal);color:var(--accent);border-color:var(--line)}
 #brief {display:grid;grid-template-columns:minmax(0,43%) minmax(0,1fr);align-items:center;gap:18px;margin-top:6px;padding-top:16px;border-top:1px solid var(--line);font-size:.87rem}
 #brief h3,#brief p {margin:0 0 7px}
@@ -132,7 +140,7 @@ button.room-grid:active:enabled {transform:none}
 
 /* Staging and invitations */
 #room-tools {padding:0}
-.room-staging .controls-body {padding:0;gap:18px}
+.room-staging .controls-body {padding:0;gap:18px;grid-template-columns:minmax(0,1fr)}
 #room-mode {font-size:.94rem;color:var(--muted)}
 .room-meta {gap:10px;min-height:45px}
 #room-title {font-size:1.35rem;letter-spacing:-.03em;overflow-wrap:anywhere}
@@ -175,7 +183,8 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
 #spawns .spot {position:absolute;width:34px;height:34px;min-height:34px;padding:0;transform:translate(-50%,-50%);background:#08234be0;color:#001434;border:2px dashed #91dfff;border-radius:50%;box-shadow:0 0 16px #00adff91;font:700 .94rem var(--mono);opacity:1}
 #spawns .spot:not(:empty),#spawns .spot:hover:enabled {border:2px solid white;box-shadow:0 0 0 4px #63dfff55,0 0 22px #6ceaff}
 #spawns .spot:hover:enabled:empty {background:#40ccff89}
-#position-row {font-size:.8rem;color:var(--muted);margin-top:10px;justify-content:space-between}
+#position-row {font-size:.8rem;color:var(--muted);margin-top:10px;justify-content:center;text-align:center;min-height:34px}
+#spawns .spot::after {content:"";position:absolute;inset:-6px}
 #random-position {padding-inline:9px;font-size:.8rem;min-height:34px}
 .room-actions {gap:10px;margin-top:4px}
 #ffa-lobby {margin-left:auto;justify-content:flex-end;gap:18px}
@@ -186,7 +195,6 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
 #invite-picker .sheet-body {justify-items:center;gap:14px}
 #invite-kind {align-items:center}
 #invite-kind button {flex:1;padding-inline:6px;border:0}
-#invite-kind button[aria-pressed=true] {flex:1.15}
 #invite-help {text-align:center}
 #room-qr {position:relative;justify-content:center;padding:0}
 #room-qr canvas {max-width:min(100%,256px,42vh);border-radius:16px}
@@ -209,7 +217,6 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
 @media(max-width:760px){
     :is([data-view=lobby],[data-screen=room]) main {padding:14px}
     .crew-layout {grid-template-columns:minmax(0,1fr)}
-    #room-preview .terrain {max-width:min(100%,300px)}
     .room-title {gap:6px}
     .room-actions {align-items:center;justify-content:space-between}
     #ffa-lobby {width:100%;justify-content:space-between}
@@ -285,21 +292,34 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
 }
 
 
-/* Keep the controls in reach on a phone while the map scrolls. */
+/* Keep all four starting positions clear of the action buttons. */
 @media(max-width:760px){
-    .room-actions {position:sticky;bottom:6px;z-index:2;background:var(--surface);border:1px solid var(--line);padding:8px;border-radius:20px;box-shadow:var(--glint);gap:6px}
+    .room-actions {background:var(--glass);border:1px solid var(--line);padding:8px;border-radius:20px;box-shadow:var(--glint);gap:6px;margin:0}
     .room-actions :is(#ready,#disconnect) {flex:1;padding-inline:9px;min-height:44px;font-size:.8rem}
     #ffa-lobby-status {font-size:.8rem;text-align:center}
     #ffa-lobby {justify-content:center}
     #ffa-start {min-height:44px;font-size:.88rem;padding-inline:12px}
-    .room-title {padding:16px 0 12px}
-    .crew-table tbody tr {height:48px}
+    .room-title {padding:12px 0 8px;gap:3px}
+    .crew-table tbody tr {height:42px}
+    .crew-table th,.crew-table td {padding-block:3px}
+    .crew-card .command-row {padding-top:8px}
+    .crew-card .command-row:empty {display:none}
+    .room-staging .controls-body,.crew-layout {gap:8px}
     #room-heading {font-size:1.68rem}
-    #room-preview .terrain {max-width:min(100%,230px)}
+    #room-preview {display:grid;grid-template-columns:minmax(144px,58%) 1fr;grid-template-rows:1fr auto 1fr;align-items:center;gap:6px 12px;padding:10px}
+    #room-preview .terrain {grid-column:1;grid-row:1 / -1;width:100%;max-width:clamp(150px,21dvh,218px)}
+    #room-preview figcaption {grid-column:2;align-self:end;margin:0;font-size:.9rem;text-align:center}
+    #position-row {grid-column:2;margin:0;gap:6px}
+    #room-preview:has(#position-row[hidden]) {grid-template-rows:1fr}
+    #room-preview:has(#position-row[hidden]) figcaption {align-self:center}
+    [data-screen=room] .versions {padding-top:12px}
+    #room-mode {font-size:.8rem}
+    #room-preview #spawns .spot {width:30px;height:30px;min-height:30px}
+    #room-preview #spawns .spot::after {inset:-8px}
+    #crew-panel,#crew-panel .crew-card {min-width:0}
+    #room-preview .terrain canvas {border-radius:13px}
 }
 [data-view=lobby] h1,#room-heading {letter-spacing:-.035em;font-weight:695}
-#position-row {justify-content:center;text-align:center}
-#ready[aria-pressed=true] {background:var(--tonal);color:var(--live);border-color:var(--live)}
 .sheet .debug-option input {appearance:none;display:grid;place-items:center;background:var(--field);border:1px solid var(--outline);border-radius:6px;cursor:pointer;margin:0 2px}
 .sheet .debug-option input:checked {background:var(--primary)}
 .sheet .debug-option input:checked:after {content:"";width:10px;height:5px;transform:translateY(-1px) rotate(-45deg);border:solid var(--on-primary);border-width:0 0 2px 2px}
@@ -317,6 +337,28 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
     [data-view=game][data-screen=room] #battle-nav {order:3;width:100%;display:flex}
     [data-view=game][data-screen=room] #battle-nav button {flex:1}
 }
+@media(min-width:640px) and (max-height:540px){
+    [data-screen=room] main,[data-view=lobby] main {padding:8px 14px}
+    .crew-layout {grid-template-columns:minmax(0,1fr) minmax(200px,32%);gap:10px}
+    .room-title {padding:6px 0;gap:8px}
+    #room-heading {font-size:1.35rem}
+    #room-mode {flex-basis:auto;font-size:.8rem}
+    #room-tools .controls-body {gap:6px}
+    .room-meta {min-height:36px}
+    #room-title {font-size:1.08rem}
+    .crew-table tbody tr {height:34px}
+    .crew-table td,.crew-table th {padding-block:1px}
+    .crew-card .command-row {padding-top:6px}
+    .crew-card,#room-preview {padding:6px 10px;border-radius:18px}
+    #room-preview {display:flex;flex-direction:column;justify-content:center;gap:4px}
+    #room-preview figcaption {display:none}
+    #room-preview .terrain {width:100%;max-width:clamp(136px,36vh,200px)}
+    #position-row {font-size:.74rem;line-height:1.15;min-height:32px;margin-top:0}
+    .room-actions {flex-wrap:nowrap;padding:0;border:0;background:none;box-shadow:none;margin:0}
+    #ffa-lobby {width:auto;gap:8px}
+    .room-actions :is(#ready,#disconnect,#ffa-start) {flex:none;font-size:.82rem;min-height:40px;padding-inline:12px}
+    [data-screen=room] .versions {padding-top:8px}
+}
 
 #resume-box {margin-left:auto;display:flex;align-self:center;align-items:center;padding:3px;border-radius:22px;max-width:100%}
 #resume-box button {border:none}
@@ -329,3 +371,93 @@ button.team-dot:focus-visible {outline:3px solid var(--accent)}
     #resume {flex:1;min-width:0;justify-content:flex-start;min-height:48px}
     #resume-label {max-width:100%}
 }
+
+/* Preserve the hit area while the active label and its selection move. */
+:is(#scenarios,#room-options) button[aria-pressed=false]:not(:hover,:focus-visible) {opacity:.78}
+button.room-grid[aria-pressed=true] {background:var(--focus-wash)}
+#scenarios button[aria-pressed=true] {border-radius:24px;border-color:var(--outline)}
+#scenarios button span:nth-child(2),.listing-name {transform-origin:left center;max-width:94%}
+#scenarios button[aria-pressed=true] span:nth-child(2),.room-grid[aria-pressed=true] .listing-name {
+    font-weight:710;scale:1.05
+}
+#ready[aria-pressed=true] {background:var(--live);color:var(--base);border-color:var(--live);box-shadow:inset 0 1px 1px #fffa}
+.room-actions:has(#ffa-start:enabled:not([hidden])) #ready[aria-pressed=true]:not(:hover,:focus-visible) {
+    background:var(--glass);color:var(--live);box-shadow:none
+}
+#spawns .spot[aria-pressed=true] {outline:2px solid #fff;outline-offset:3px;scale:1.1;transform-origin:0 0}
+#spawns .spot:not([aria-pressed=true]):disabled {opacity:.82}
+.sheet .segments {position:relative;isolation:isolate}
+.sheet .segments span {pointer-events:none}
+.sheet .segments::before {
+    content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 9px) * .575);z-index:-1;
+    background:var(--primary);border-radius:26px;box-shadow:inset 0 1px 1px #fff9,0 2px 13px var(--halo)
+}
+.sheet .segments:has(:last-child > input:checked,button:last-child[aria-pressed=true])::before {
+    left:calc((100% - 9px) * .425 + 6px)
+}
+.sheet #invite-kind button[aria-pressed=true] {flex-grow:1.35}
+.sheet .segments input:checked+span,.sheet #invite-kind button[aria-pressed=true] {background:transparent;border-color:transparent;color:var(--on-primary)}
+.sheet .segments input:not(:checked)+span,.sheet #invite-kind button[aria-pressed=false] {color:var(--muted)}
+#invite-kind button {background:none}
+@media(max-width:420px) {
+    #invite-kind button {font-size:.76rem;padding-inline:1px}
+    .sheet .segments label span {padding-inline:3px}
+}
+@media(prefers-reduced-motion:no-preference) {
+    .sheet[open] {animation:open-sheet var(--spring-layout)}
+    .sheet[open]::backdrop {animation:shade-in .2s ease-out}
+    .sheet[open] footer,#net-info,#room-preview:not([hidden]),.room-staging:not([hidden]) .crew-card,
+    #resume-box:not([hidden]) {animation:reveal var(--spring-layout)}
+    #open-create,#ffa-start:enabled {animation:emphasize .52s ease-out}
+    :is([data-view=lobby],[data-screen=room]) :is(button,.text-action) {
+        transition:scale var(--spring-fast),transform var(--spring-fast),border-radius var(--spring-fast),
+            background-color var(--effects),border-color var(--effects),box-shadow var(--effects),
+            opacity var(--effects),color var(--effects),flex-grow var(--spring-layout)
+    }
+    :is([data-view=lobby],[data-screen=room]) :is(button:not(.spot,.room-grid),.text-action):active:enabled {
+        scale:.92;transition-duration:80ms;border-radius:12px
+    }
+    :is([data-view=lobby],[data-screen=room]) :is(.primary,#ready,#resume):focus-visible {
+        scale:1.04
+    }
+    .sheet .segments::before {transition:left var(--spring-layout),border-radius var(--spring-fast),scale var(--spring-fast)}
+    .sheet .segments:active::before {border-radius:14px;scale:.94 .92}
+    .sheet .segments span,.listing-name,#scenarios button span,#scenarios .glyph,.page-actions .glyph,
+    #ready .glyph,#open-create .glyph,.crew-table .team-dot,.visibility svg {
+        transition:scale var(--spring-layout),rotate var(--spring-layout),opacity var(--effects),color var(--effects),
+            font-weight var(--spring-layout),border-radius var(--spring-fast)
+    }
+    .sheet .segments input:checked+span,.sheet #invite-kind button[aria-pressed=true] {scale:1.045}
+    .sheet .segments input:not(:checked)+span,.sheet #invite-kind button[aria-pressed=false] {scale:.96}
+    .visibility[data-open=true] input::before {animation:confirm-choice .38s ease-out}
+    #scenarios button[aria-pressed=true] .glyph,#ready[aria-pressed=true] .glyph,
+    #theme-toggle svg,.visibility svg,#copied:not(:empty),#room-action-status:not(:empty) {animation:confirm-choice var(--spring-layout)}
+    #spawns .spot[aria-pressed=true]::before {
+        content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid white;
+        pointer-events:none;animation:mark-position .65s ease-out forwards
+    }
+    #spawns .spot {transform-origin:0 0}
+    #spawns .spot:active:enabled {scale:.85}
+    .sheet .field-label,.sheet .debug-option,.sheet .visibility {transition:opacity .2s,scale var(--spring-fast)}
+    .sheet .field-label:focus-within {scale:1.018}
+    .sheet-body:has(.field-label:focus-within) :is(.field-label:not(:focus-within),.debug-option,.visibility):not(:hover) {opacity:.79}
+    @media(hover:hover) and (pointer:fine) {
+        :is([data-view=lobby],[data-screen=room]) :is(.primary,#ready,#resume,.glass.icon-button,.access,.lobby-actions button):hover:enabled:not(:active) {
+            scale:1.055;transform:translateY(-2px);border-radius:18px
+        }
+        #settings:hover .glyph {rotate:50deg}
+        #open-create:hover .glyph {rotate:90deg;scale:1.15}
+        button.team-dot:hover {scale:1.2}
+        #spawns .spot:hover:enabled {scale:1.18}
+        :is(.lobby-actions,.page-actions,.sheet footer,.room-actions,.command-row):has(button:hover:enabled) :is(button:enabled,.text-action):not(:hover,:focus-visible),
+        #connection:has(#open-create:hover) .lobby-actions button:enabled,
+        #room-tools:has(#ffa-start:hover:enabled) .room-actions>button {scale:.965;opacity:.72}
+        #room-options .room-grid:hover .listing-name,#scenarios button:hover span:nth-child(2) {scale:1.06}
+    }
+}
+@keyframes open-sheet {from {opacity:0;transform:translateY(22px) scale(.9);border-radius:46px}}
+@keyframes shade-in {from {opacity:0}}
+@keyframes reveal {from {opacity:0;transform:translateY(12px) scale(.98)}}
+@keyframes emphasize {0% {scale:.92} 44% {scale:1.07} 74% {scale:.985} 100% {scale:1}}
+@keyframes confirm-choice {from {opacity:.3;scale:.66;rotate:-12deg} 58% {scale:1.16;rotate:4deg}}
+@keyframes mark-position {from {scale:1;opacity:1} to {scale:2;opacity:0}}

@@ -2942,13 +2942,14 @@ function changeMapMode(mode, message) {
 mapTouchOrder.addEventListener("click", () => changeMapMode("order", "Укажите точку назначения или объект на карте."));
 mapTurn.addEventListener("click", () => changeMapMode("turn", "Укажите на карте направление разворота."));
 
-async function refreshRoomSlots(current) {
-    if (!current?.latest || current.loadingSlots) return;
-    current.loadingSlots = true;
+async function refreshRoomSlots(current, afterChange = false) {
+    if (!current?.latest || (current.loadingSlots && !afterChange)) return;
+    // A poll started before a setup command can still contain the old readiness.
+    const load = current.loadingSlots = Symbol();
     const phase = current.latest.phase, scenario=current.scenario;
     try {
         const {slots,owner,preview,players,invitations,lobby} = await gameRequest("/slots", current);
-        if (session !== current || current.scenario!==scenario) return;
+        if (session !== current || current.scenario!==scenario || current.loadingSlots!==load) return;
         current.lobby=lobby;
         remember(current);
         current.slots = slots;
@@ -2959,13 +2960,15 @@ async function refreshRoomSlots(current) {
         current.roomPreview = preview;
         current.slotsPhase = phase;
     } catch (error) {
-        if (session !== current) return;
+        if (session !== current || current.loadingSlots!==load) return;
         if (!current.slots) current.slots = [];
         current.slotsPhase = phase;
     } finally {
-        current.loadingSlots = false;
-        if (session === current && !mcpPanel.hidden) updateMcpPanel();
-        if (session === current) {
+        if (current.loadingSlots===load) {
+            current.loadingSlots = null;
+            if (session === current && !mcpPanel.hidden) updateMcpPanel();
+        }
+        if (session === current && !current.loadingSlots) {
             updateRoomTools();
             if (current.latest?.phase==="WAITING" && (current.lobby || current.scenario===FFA)) updateFfaLobby(current,current.latest);
         }
