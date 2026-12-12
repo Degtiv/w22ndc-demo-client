@@ -249,6 +249,11 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean copyQr(String png) {
+            return InvitationImage.copy(MainActivity.this,png);
+        }
+
+        @JavascriptInterface
         public void openAccessFile() {
             runOnUiThread(() -> chooseAccessFile(null));
         }
@@ -314,11 +319,11 @@ public final class MainActivity extends Activity {
             String file = path == null || path.isEmpty() || "/".equals(path) ? "index.html" : path.substring(1);
             String type = switch (file) {
                 case "index.html" -> "text/html";
-                case "styles.css" -> "text/css";
+                case "styles.css", "menu.css" -> "text/css";
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
-                case "client.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
+                case "client.js", "menu.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
                      "locator-view.js", "map-controls.js", "map-actions.js", "selection-hud.js", "tactical-map.js", "tactical-symbols.js", "tactical-scene.js",
                      "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
                 default -> file.matches("models/(game|distant|world)/[a-z0-9-]+[.]glb") ? "model/gltf-binary" : null;

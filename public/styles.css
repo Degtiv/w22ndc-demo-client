@@ -847,15 +847,11 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
     [data-view=game] .project { font-size:0; gap:0; }
 }
 
-.android-client :is(#mcp-open,#mcp-connection,#import-access,#resign-match,#pvp-cargo,#pvp-ammo,
+.android-client :is(#mcp-open,#mcp-connection,#resign-match,#pvp-cargo,#pvp-ammo,
     #mission-goal,.command-console,.roster-line,#map-object-actions,#map-inspect-model,
     #play-controls,.map-key,#telemetry-panel,.campaign-card,#drone-model-panel,
     #debug-focus,#debug-camera .button-group,#camera-panel .camera-actions) { display:none; }
 .android-client #connection { grid-template-columns:minmax(0,1fr); }
-.android-client .observer-create { background:var(--panel); border-radius:var(--shape-panel); padding:0 14px; }
-.android-client .observer-create summary { padding-block:14px; }
-.android-client .observer-create .lobby-launch { background:transparent; padding:0 0 14px; }
-.android-client #launch-title { display:none; }
 .android-client #map-command-bar { display:block; }
 .android-client #map-command-bar[hidden] { display:none; }
 .android-client #map-command-status:empty { display:none; }

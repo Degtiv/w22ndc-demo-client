@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.30-04";
+    public static final String VERSION = "0.0.31-01";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -39,7 +39,7 @@ public class DemoClient {
     private record Route(URI endpoint, String mission, String gameId, boolean debug) {}
 
     private enum Operation {
-        STATE("GET"), SLOTS("GET"), ALL_SENSORS("GET"), RADIO_SENSORS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
+        STATE("GET"), SLOTS("GET"), MAPS("GET"), SETUP("POST"), ALL_SENSORS("GET"), RADIO_SENSORS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
         ORDERS("POST, DELETE"), SCAN("POST"), INSPECT("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST"), LAST_PHOTO("GET");
 
@@ -63,6 +63,8 @@ public class DemoClient {
         ownHosts = Set.of("127.0.0.1:" + port, "localhost:" + port);
         assets = Map.ofEntries(
             Map.entry("/", asset("index.html", "text/html; charset=utf-8")),
+            Map.entry("/menu.js", asset("menu.js", "text/javascript; charset=utf-8")),
+            Map.entry("/menu.css", asset("menu.css", "text/css; charset=utf-8")),
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
             Map.entry("/debug-camera.js", asset("debug-camera.js", "text/javascript; charset=utf-8")),
@@ -128,6 +130,8 @@ public class DemoClient {
                 case "/observations" -> Operation.ALL_SENSORS;
                 case "/radio-observations" -> Operation.RADIO_SENSORS;
                 case "/slots" -> Operation.SLOTS;
+                case "/room-setup" -> Operation.SETUP;
+                case "/public-maps" -> Operation.MAPS;
                 case "/room-team" -> Operation.TEAM;
                 case "/room-membership" -> Operation.LEAVE;
                 case "/locators" -> Operation.LOCATORS;
@@ -194,7 +198,7 @@ public class DemoClient {
         }
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
         boolean usesToken = operation != Operation.CREATE && operation != Operation.VERSION_INFO
-            && operation != Operation.ROOMS && operation != Operation.JOIN && operation != Operation.JOIN_CODE;
+            && operation != Operation.MAPS && operation != Operation.ROOMS && operation != Operation.JOIN && operation != Operation.JOIN_CODE;
         if (usesToken && (authorization == null || !BEARER.matcher(authorization).matches())) {
             error(exchange, 401, "TOKEN_REQUIRED");
             return;
@@ -222,7 +226,7 @@ public class DemoClient {
             body = settings.length==0 || new String(settings,StandardCharsets.UTF_8).equals("{\"debug\":true}")
                 ? HttpRequest.BodyPublishers.ofString(json) : HttpRequest.BodyPublishers.ofByteArray(settings);
             request.header("Content-Type", JSON);
-        } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.ADVANCE || operation == Operation.TEAM
+        } else if (operation == Operation.JOIN || operation == Operation.JOIN_CODE || operation == Operation.SETUP || operation == Operation.ADVANCE || operation == Operation.TEAM
                 || operation == Operation.AIM || operation == Operation.WORKSHOP || operation == Operation.INSPECT
                 || operation == Operation.ORDERS && method.equals("POST")) {
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
@@ -282,12 +286,12 @@ public class DemoClient {
         URI origin = URI.create(query.getOrDefault("server", ""));
         boolean validFields = switch (operation) {
             case VERSION_INFO -> query.size() == 1;
-            case ROOMS -> query.size() == 2 && (PVP.equals(scenario) || FFA.equals(scenario));
+            case ROOMS, MAPS -> query.size() == 2 && MISSIONS.contains(scenario);
             case JOIN_CODE -> query.size() == 2;
             case CREATE -> query.containsKey("mission") && query.containsKey("server") && MISSIONS.contains(scenario)
                 && (query.size() == 2 || query.size() == 3 && debug);
             case JOIN, RESIGN, TEAM -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case START -> query.size() == 3 && FFA.equals(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
+            case SETUP, START -> query.size() == 3 && MISSIONS.contains(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case HANDOFF, ADVANCE, STATE, SLOTS, ALL_SENSORS, RADIO_SENSORS, LOCATORS, LOCATOR_VIEW, INSPECT, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO, LAST_PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
@@ -308,6 +312,8 @@ public class DemoClient {
             case START -> "/rooms/start";
             case ADVANCE -> "/campaign/advance";
             case ROOMS -> "/public/rooms";
+            case MAPS -> "/public/maps";
+            case SETUP -> "/rooms/setup";
             case RESIGN -> "/center/link";
             case VERSION_INFO -> "/version";
             case STATE -> "/session";

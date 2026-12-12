@@ -1,0 +1,440 @@
+import {teamColor} from "./drone-models.js";
+
+const $=id=>document.getElementById(id);
+const form=$("connection"), fields=form.elements;
+const scenarios={
+    recon:["Локатор и разведдрон. Изучите дальность обзора и связь с базой.","Обнаружьте и обследуйте кучу деталей."],
+    assembly:["Разведка, сбор и сборка дрона из найденных деталей.","Доставьте комплект на базу и соберите дрон."],
+    "training-range":["Полевые испытания на учебном полигоне.","Соберите боевой дрон и уничтожьте мишень."],
+    "wave-speedlink":["Погоня с прямым управлением по WaveSpeedlink.","Догоните ускользающий дрон."],
+    "part-condition":["Состояние деталей влияет на работу дрона.","Проверьте детали и выполните сборку."],
+    "camera-training":["Управление камерой дрона «Связной».","Найдите цель с помощью бортовой камеры."],
+    recovery:["Поиск пропавшего дрона с воздуха и наземный ремонт.","Восстановите дрон и верните его к базе."],
+    ffa:["Каждый сам за себя. Стройте дронов, развивайте мастерскую и защищайте базу.","Останьтесь последним игроком с уцелевшим главным центром."],
+    "artifact-hunt":["Две команды, один артефакт и пять минут на его поиск.","Доставьте артефакт сборщиком на свою базу."]
+};
+const label=id=>[...fields.mission.options].find(o=>o.value===id)?.textContent ?? id;
+const count=id=>id==="ffa"?"2–4":id==="artifact-hunt"?"2":"1";
+const publicServer=fields.server.defaultValue;
+const make=(tag,value,cls)=>{
+    const node=document.createElement(tag);
+    if(tag==="button") node.type="button";
+    if(value!=null) node.textContent=value;
+    if(cls) node.className=cls;
+    return node;
+};
+function icon(id){
+    return document.createRange()
+        .createContextualFragment('<svg class="glyph" aria-hidden="true"><use href="#ic-'+id+'"/></svg>');
+}
+const selected=(node,on)=>node.setAttribute("aria-pressed",String(on));
+
+function contours(){
+    const canvas=$("contours");
+    const w=canvas.width=1600,h=canvas.height=1000;
+    const ctx=canvas.getContext("2d");
+    // Deform a set of concentric survey lines once, without a background render loop.
+    for(const [cx,cy,rotation] of [[1380,530,-.7],[-60,895,.7]]){
+        ctx.save();
+        ctx.translate(cx,cy);ctx.rotate(rotation);
+        for(let i=0;i<68;i++){
+            const r=32+i*15;
+            ctx.beginPath();
+            for(let n=0;n<=460;n++){
+                const a=n*Math.PI/230,rad=r*(1+.105*Math.cos(3*a+r*.003)+.061*Math.cos(5*a+.5)+.027*Math.cos(9*a+r*.005));
+                const x=rad*1.36*Math.cos(a),y=rad*.71*Math.sin(a);
+                ctx.lineTo(x+32*Math.sin(y/114),y+30*Math.sin(x/138));
+            }
+            ctx.closePath();
+            ctx.lineWidth=i%5===0?1.65:1;
+            ctx.strokeStyle="rgba(94,175,255,"+((i%5===0?.46:.23)*Math.min(1,(68-i)/30))+")";
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+    ctx.fillStyle="#86cfff";
+    for(let y=52;y<h;y+=116) for(let x=65;x<w;x+=116){
+        ctx.fillRect(x-3,y,7,1);ctx.fillRect(x,y-3,1,7);
+    }
+}
+function terrain(canvas,map,markers=false){
+    if (!map) { canvas.parentElement.hidden=true; return; }
+    canvas.parentElement.hidden=false;
+    const c=canvas.getContext("2d"), s=640/map.width;
+    canvas.width=640;canvas.height=Math.round(map.height*s);
+    const h=canvas.height;
+    const g=c.createRadialGradient(320,h/2,0,320,h/2,400);
+    g.addColorStop(0,"#154677");g.addColorStop(1,"#061533");
+    c.fillStyle=g;c.fillRect(0,0,640,h);
+    c.strokeStyle="#6bc7ff33";c.lineWidth=1;
+    for(let i=0;i<640;i+=32){
+        c.beginPath();c.moveTo(i,0);c.lineTo(i,h);c.moveTo(0,i);c.lineTo(640,i);c.stroke();
+    }
+    for(const wall of map.walls){
+        const x=(wall.x-wall.width/2)*s,y=(wall.y-wall.height/2)*s,w=wall.width*s,b=wall.height*s;
+        c.fillStyle="#07183c";c.fillRect(x+4,y+6,w,b);
+        c.fillStyle="#4672ab";c.fillRect(x,y,w,b);c.strokeStyle="#8ecbff";c.strokeRect(x,y,w,b);
+    }
+    for(const {team,position} of map.bases){
+        const x=position.x*s,y=position.y*s;
+        c.strokeStyle="#5cdfff55";c.lineWidth=2;
+        for(const r of [32,55]){
+            c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();
+        }
+        if(markers) continue;
+        c.fillStyle=teamColor(team);c.fillRect(x-13,y-13,26,26);
+        c.strokeStyle="white";c.strokeRect(x-13,y-13,26,26);
+    }
+}
+export function createMenu({session,request,join,serverOrigin,probe,refreshSlots,message,isAndroid}){
+    contours();
+    const create=$("create-game"),choose=$("choose"),enter=$("enter-key"),settings=$("lobby-settings");
+    const directory=$("room-options"), connect=$("connect"), refresh=$("find-rooms");
+    const endpoint=()=>session()?.server??fields.server.value;
+    const guest=()=>({server:endpoint(),scenario:"ffa",controller:new AbortController()});
+    let listRequest, rooms=[], pick=null, maps, draft, inviteType, codeGeneration=0;
+    function dismiss(){
+        for(const dialog of document.querySelectorAll("dialog.sheet[open]")) dialog.close();
+    }
+    for(const dialog of document.querySelectorAll("dialog.sheet")){
+        dialog.addEventListener("click",e=>{
+            if(e.target.closest("[data-cancel]") || e.target===dialog) dialog.close();
+        });
+        dialog.addEventListener("close",()=>{dialog.querySelector(".warning")?.remove();if(dialog===enter||dialog===create)$("connection-status").dataset.tone="";});
+    }
+    function notice(msg){
+        const dialog=[...document.querySelectorAll("dialog.sheet[open]")].at(-1);
+        if(!dialog) return;
+        const warning=dialog.querySelector(".warning")??make("p","","warning");
+        warning.textContent=msg;
+        dialog.querySelector("footer")?.before(warning);
+    }
+    $("settings").onclick=()=>{
+        $("server-draft").value=endpoint();
+        $("server-draft").disabled=!!session();
+        $("name-draft").value=fields.playerName.value;
+        $("settings-hint").textContent=session()?"Новое имя применится при следующем входе. Сервер можно сменить в лобби.":"";
+        settings.showModal();
+    };
+    $("settings-form").onsubmit=e=>{
+        e.preventDefault();
+        const raw=$("server-draft").value.trim()||publicServer;
+        const url=serverOrigin(raw.includes("://")?raw:"https://"+raw);
+        if(!url) return notice(isAndroid?"Нужен адрес HTTPS без пути.":"Укажите адрес сервера без пути и параметров.");
+        const name=$("name-draft").value.trim();
+        if(/[\p{Cc}\p{Cf}]/u.test(name)) return notice("Уберите служебные символы из имени.");
+        fields.playerName.value=name;
+        fields.playerName.dispatchEvent(new Event("change"));
+        if(!session()){
+            if(fields.server.value!==url){pick=null;maps=null;rooms=[];directory.replaceChildren();connect.disabled=true;}
+            fields.server.value=url;
+            fields.server.dispatchEvent(new Event("change"));
+            void load();
+        }
+        settings.close();
+    };
+    $("net").onclick=()=>{
+        const open=$("net").getAttribute("aria-expanded")!=="true";
+        $("net").setAttribute("aria-expanded",String(open));
+        if(open) void probe();
+    };
+    document.addEventListener("click",e=>{if(!e.target.closest(".network")) $("net").setAttribute("aria-expanded","false");});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape") $("net").setAttribute("aria-expanded","false");});
+    function network(ok,ms){
+        $("net").dataset.live=String(ok);
+        $("net-text").textContent=ok?"Подключено":"Нет связи";
+        $("host").textContent=new URL(endpoint()).host;
+        $("health").textContent=ok?"Подключено":"Сервер недоступен";
+        $("ping").textContent="Пинг  "+(ok?Math.round(ms)+" мс":"—");
+    }
+    $("open-join").onclick=()=>{
+        fields.roomCode.value=""; enter.showModal(); fields.roomCode.focus();
+    };
+    $("open-create").onclick=()=>{
+        fields.roomName.value=fields.playerName.value?"Комната "+fields.playerName.value:"Новая комната";
+        $("demo-mission").checked=false;
+        fields.debug.checked=false;
+        mode();create.showModal();fields.roomName.select();
+    };
+    function mode(){
+        const id=fields.mission.value,pvp=count(id)!=="1",debug=id==="ffa"&&fields.debug.checked;
+        $("demo-option").hidden=id==="artifact-hunt";
+        $("scenario-label").textContent=pvp?"Сценарий PvP":"Миссия кампании";
+        $("select-scenario").firstChild.textContent=label(id)+(pvp?"  ·  "+count(id)+" игрока":"");
+        fields.listed.disabled=!pvp||debug;
+        const visible=!fields.listed.disabled && fields.listed.checked;
+        fields.listed.closest("label").dataset.open=String(visible);
+        $("visibility-text").textContent=visible?"Открытая комната":"Закрытая комната";
+        fields.listed.closest("label").title=!pvp?"Кампания доступна только по приглашению":debug?"Отладочная комната доступна только по приглашению":"";
+    }
+    fields.listed.onchange=fields.debug.onchange=mode;
+    function preview(id){
+        draft=id;
+        for(const b of $("scenarios").children) selected(b,b.dataset.id===id);
+        $("brief-title").textContent=label(id);
+        [$("synopsis").textContent,$("objective").textContent]=scenarios[id];
+        terrain($("brief").querySelector("canvas"),maps?.[id]);
+    }
+    $("select-scenario").onclick=async()=>{
+        const target=fields.mission.value;
+        const ids=count(target)==="1"?Object.keys(scenarios).slice(0,7):["ffa","artifact-hunt"];
+        $("scenarios").replaceChildren(...ids.map(id=>{
+            const b=make("button");b.dataset.id=id;
+            b.append(make("span",count(id)),make("span",label(id)),icon("check"));
+            b.onclick=()=>preview(id);return b;
+        }));
+        preview(target);choose.showModal();
+        $("scenarios").querySelector('[aria-pressed=true]').focus();
+        const connection=guest();
+        try {
+            const data=maps??await request("/public-maps",connection);
+            if(connection.server===endpoint()){maps=data;preview(draft);}
+        } catch {if(choose.open) notice("Не удалось загрузить мини-карту с сервера.");}
+    };
+    $("accept-scenario").onclick=()=>{
+        fields.mission.value=draft;fields.mission.dispatchEvent(new Event("change"));
+        choose.close();
+    };
+    function selectRoom(id){
+        pick=id;
+        for(const row of directory.children) selected(row,row.dataset.id===pick);
+        connect.disabled=!pick;
+    }
+    function row(room){
+        const node=make("button",null,"room-grid");
+        node.dataset.id=room.id;
+        const name=make("span",room.title,"listing-name");
+        const mode=make("span",room.mode==="campaign"?"Кампания":"PvP","mode");
+        node.append(make("span",room.players+"/"+room.capacity,"occupancy"),name,mode,make("span",label(room.mission)),make("span",room.owner??"—","owner"));
+        node.onclick=()=>selectRoom(room.id);
+        node.ondblclick=()=>connect.click();
+        return node;
+    }
+    connect.onclick=()=>{
+        const item=rooms.find(r=>r.id===pick);
+        if(item) void join(item.id,item.mission);
+    };
+    async function load(){
+        if(session()) return;
+        listRequest?.controller.abort();
+        const connection=listRequest=guest();
+        refresh.disabled=true;
+        try {
+            const data=await request("/public-rooms",connection);
+            if(listRequest!==connection || session())return;
+            if(JSON.stringify(rooms)!==JSON.stringify(data.rooms)){
+                rooms=data.rooms;directory.replaceChildren(...rooms.map(row));
+            }
+            selectRoom(rooms.some(r=>r.id===pick)?pick:rooms[0]?.id??null);
+            $("total").textContent=rooms.length;
+            $("vacant").hidden=!!rooms.length;
+            $("room-feedback").textContent="Открытых комнат пока нет";
+            $("empty-hint").textContent="Создайте игру или войдите по ключу";
+        } catch {
+            if(listRequest!==connection || session())return;
+            rooms=[];directory.replaceChildren();selectRoom(null);
+            $("total").textContent="—";$("vacant").hidden=false;
+            $("room-feedback").textContent="Сервер недоступен";
+            $("empty-hint").textContent="Проверьте адрес в настройках";
+        } finally {if(listRequest===connection) refresh.disabled=false;}
+    }
+    refresh.onclick=()=>{void load();void probe();};
+    setInterval(()=>{if(!document.hidden && !session() && !refresh.disabled) void load();},6000);
+    setInterval(()=>{if(!document.hidden) void probe();},20000);
+
+
+    const picker=$("invite-picker"), key=$("invite-key"), qr=$("room-qr").querySelector("canvas");
+    const me=c=>c.roster?.find(p=>p.self);
+    const host=c=>me(c)?.leader && me(c).side===c.roomOwner;
+    const leader=c=>me(c)?.leader && c.scenario && count(c.scenario)!=="1";
+    const shareCode=c=>c.observe?"observationCode":count(c.scenario)==="1"?"controlCode":"roomCode";
+    async function invitation(kind){
+        const current=session(), code=current?.[kind];
+        if(!code)return;
+        const stamp=++codeGeneration;
+        inviteType=kind;key.textContent=code;$("copied").textContent="";
+        $("invite-kind").hidden=kind==="roomCode"||current.observe;
+        for(const b of $("invite-kind").children){
+            b.disabled=!current[b.dataset.code];selected(b,b.dataset.code===kind);
+        }
+        $("invite-title").textContent=kind==="roomCode"?"Ключ комнаты":"Подключение";
+        $("invite-help").textContent={
+            roomCode:"По этому ключу соперник займёт свободное место.",
+            controlCode:"Делитесь только с союзниками. Ключ даёт управление вашей стороной.",
+            observationCode:"Наблюдатель видит карту и камеры вашей стороны."
+        }[kind];
+        if(!picker.open)picker.showModal();
+        $("reveal-key").setAttribute("aria-expanded","true");
+        qr.hidden=true;
+        try{
+            const {toCanvas}=await import("./room-qr.js");
+            if(stamp!==codeGeneration)return;
+            const url=new URL(current.server).origin===publicServer ? publicServer+"/join/#"+code:code;
+            await toCanvas(qr,url,{width:256,margin:4,errorCorrectionLevel:"M"});
+            if(stamp===codeGeneration)qr.hidden=false;
+        }catch{notice("QR-код недоступен. Используйте ключ.");}
+    }
+    function notify(text){if(picker.open)$("copied").textContent=text;else message(text);}
+    async function copy(value){
+        if (!value)return;
+        try{await navigator.clipboard.writeText(value);}
+        catch{
+            const box=make("textarea");box.value=value;
+            (picker.open?picker:document.body).append(box);box.select();
+            const ok=document.execCommand("copy");box.remove();
+            if(!ok)return notify("Выделите ключ и скопируйте вручную.");
+        }
+        notify("Ключ скопирован");
+    }
+    picker.onclose=()=>{codeGeneration++;key.textContent="";$("reveal-key").setAttribute("aria-expanded","false");};
+    $("show-key").onclick=()=>invitation(shareCode(session()));
+    $("reveal-key").onclick=()=>invitation(session().observe || isAndroid?"observationCode":"controlCode");
+    for(const b of $("invite-kind").children)b.onclick=()=>invitation(b.dataset.code);
+    $("copy-key").onclick=()=>copy($("public-key").textContent);
+    $("copy-room-code").onclick=()=>copy(key.textContent);
+    $("copy-qr").onclick=async()=>{
+        const stamp=codeGeneration;
+        try{
+            const blob=await new Promise(resolve=>qr.toBlob(resolve));
+            if(stamp!==codeGeneration)return;
+            if(isAndroid && globalThis.W22ndcAndroid.copyQr){
+                if(!globalThis.W22ndcAndroid.copyQr(qr.toDataURL().split(",")[1]))throw new Error();
+                return notify("QR-код скопирован");
+            }
+            await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);notify("QR-код скопирован");
+        }catch{notice("Копирование изображения недоступно. Скопируйте ключ.");}
+    };
+    async function setup(action){
+        const c=session();if(!c||c.configuring)return;
+        c.configuring=true;
+        try{
+            await request("/room-setup",c,"POST",action);
+            if(session()!==c)return;
+            message("");await refreshSlots(c);
+            return true;
+        }catch(error){
+            const msg=error.status===409?"Комната изменилась. Проверьте доступные места.":error.message;
+            if($("rename-dialog").open)notice(msg);else message(msg);
+        }finally{c.configuring=false;}
+    }
+    $("rename").onclick=()=>{
+        $("rename-input").value=session().lobby.title;
+        $("rename-dialog").showModal();$("rename-input").select();
+    };
+    $("rename-form").onsubmit=async e=>{
+        e.preventDefault();const roomName=$("rename-input").value.trim();
+        if(!roomName)return notice("Укажите название комнаты.");
+        if(await setup({roomName}))$("rename-dialog").close();
+    };
+    $("ready").onclick=()=>setup({ready:!me(session())?.ready});
+    $("random-position").onclick=()=>setup({position:0});
+    function colors(){
+        const options=[...$("room-team").options].slice(1);
+        $("swatches").replaceChildren(...options.map(option=>{
+            const b=make("button",option.text);
+            const dot=make("i",null,"team-dot");dot.style.backgroundColor=teamColor(option.value);
+            b.prepend(dot);b.onclick=()=>{
+                $("colors").close();$("room-team").value=option.value;
+                $("room-team").dispatchEvent(new Event("change"));
+            };return b;
+        }));
+        if(options.length)$("colors").showModal();
+    }
+    function roster(c){
+        const rows=$("crew-rows"),slots=c.slots??[],people=c.roster??[];
+        const waiting=c.latest?.phase==="WAITING";
+        const sig=JSON.stringify([slots,people,c.roomOwner,waiting,c.observe,c.controlCode,c.observationCode]);
+        if(rows.dataset.signature===sig)return;
+        rows.dataset.signature=sig;
+        if($("colors").open)$("colors").close();
+        $("crew-count").textContent=slots.filter(s=>s.occupied).length+" / "+slots.length;
+        rows.replaceChildren(...slots.map((slot,i)=>{
+            const row=make("tr"),n=make("th"),cell=make("td"),state=make("td"),actions=make("td");
+            const pilots=people.filter(p=>p.side===slot.id),own=pilots.some(p=>p.self);
+            const movable=own && waiting && slots.some(s=>!s.occupied);
+            n.textContent=i+1;
+            const dot=make(movable?"button":"i",null,"team-dot");
+            dot.style.backgroundColor=teamColor(slot.id==="PLAYER"?"BLUE":slot.id);
+            if(movable){
+                dot.title="Сменить цвет";dot.setAttribute("aria-label",dot.title);dot.onclick=()=>colors();
+            }
+            n.append(dot);
+            for(const p of pilots){
+                const item=make("span",p.name);
+                if(p.side===c.roomOwner && (p.leader??p===pilots[0])){
+                    const crown=make("b");crown.title="Владелец";crown.append(icon("crown"));item.append(crown);
+                }
+                if(p.self)item.append(make("small","Вы"));
+                if(pilots.length>1 && waiting && c.lobby)item.append(make("small",p.ready?"Готов":"Не готов"));
+                cell.append(item);
+            }
+            if(!pilots.length){cell.textContent=slot.occupied?"Игрок":"Свободно";row.className="empty-seat";}
+            if(c.lobby && waiting && pilots.length===1){
+                const ready=pilots.every(p=>p.ready);
+                state.textContent=ready?"Готов":"Не готов";state.className=ready?"confirmed":"";
+            }
+            if(!waiting&&pilots.length) state.textContent=c.latest?.phase==="RUNNING"?"В игре":"Финиш";
+            if(own || (c.observe && slot.id===(c.latest?.competitive?.team??"PLAYER"))){
+                const b=make("button","","access");b.title="Подключение";b.setAttribute("aria-label",b.title);
+                b.append(icon("link"),make("span","Подключение"));
+                b.onclick=()=>$("reveal-key").click();actions.append(b);
+            }
+            row.append(n,cell,state,actions);return row;
+        }));
+        $("reveal-key").hidden=!!rows.querySelector(".access");
+    }
+    function map(c){
+        const preview=c.latest?.phase==="WAITING" && c.roomPreview, figure=$("room-preview");
+        figure.hidden=!preview;
+        if(!preview)return;
+        const mine=me(c),positions=c.lobby?.positions??{}, canPick=!!c.lobby && leader(c);
+        const sig=JSON.stringify([preview,positions,mine,c.slots]);
+        if(figure.dataset.signature===sig)return;
+        figure.dataset.signature=sig;
+        terrain(figure.querySelector("canvas"),preview,!!c.lobby && count(c.scenario)!=="1");
+        $("position-row").hidden=!canPick;
+        const choice=positions[mine?.side];
+        $("random-position").hidden=!choice;
+        $("position").textContent=choice?"Старт · "+choice:"Нажмите точку или оставьте случайный старт";
+        $("spawns").replaceChildren();
+        if(!c.lobby || count(c.scenario)==="1")return;
+        preview.bases.forEach(({position},i)=>{
+            const own=choice===i+1, team=Object.keys(positions).find(t=>positions[t]===i+1);
+            const taken=!!team&& !own;
+            const spot=make("button",team?c.slots.findIndex(s=>s.id===team)+1:"","spot");
+            spot.title=(taken?"Занято":own?"Снять выбор":"Позиция")+" · "+(i+1);
+            spot.setAttribute("aria-label",spot.title);
+            spot.disabled=!canPick||taken;selected(spot,own);
+            spot.style.left=(100*position.x/preview.width)+"%";
+            spot.style.top=(100*position.y/preview.height)+"%";
+            if(team)spot.style.backgroundColor=teamColor(team);
+            spot.onclick=()=>setup({position:own?0:i+1});
+            $("spawns").append(spot);
+        });
+    }
+    function stage(c){
+        const waiting=c.latest?.phase==="WAITING",mine=me(c),lobby=c.lobby;
+        const keyType=shareCode(c);
+        $("room-title").textContent=lobby?.title??label(c.scenario);
+        $("rename").hidden=!waiting||!lobby||!host(c);
+        $("public-key").textContent=c[keyType]??"";
+        $("public-key").parentElement.hidden=!c[keyType] || !waiting;
+        $("public-key").title=keyType==="controlCode"?"Ключ совместного управления":keyType==="observationCode"?"Ключ наблюдателя":"Ключ соперника";
+        $("reveal-key").disabled=!c.observationCode&&!c.controlCode;
+        if(picker.open && key.textContent!==c[inviteType])picker.close();
+        roster(c);map(c);
+        $("ready").hidden=!waiting||!lobby||!mine;
+        selected($("ready"),!!mine?.ready);
+        $("ready").querySelector("span").textContent=mine?.ready?"Отменить готовность":"Готов";
+        if(!waiting || !lobby)return;
+        $("resign-match").hidden=true;
+        $("ffa-lobby").hidden=false;
+        const enough=count(c.scenario)==="1"||c.slots.filter(s=>s.occupied).length>=2;
+        const allReady=c.roster.every(p=>p.ready);
+        $("ffa-start").hidden=!host(c);
+        $("ffa-start").disabled=!enough||!allReady||!!c.sending;
+        $("ffa-lobby-status").textContent=!enough?"Ожидаем соперника":!allReady?"Готовы "+c.roster.filter(p=>p.ready).length+" из "+c.roster.length:host(c)?"Все готовы":"Ожидаем запуска владельцем";
+    }
+    return {mode,load,dismiss,notice,network,stage,host};
+}
+

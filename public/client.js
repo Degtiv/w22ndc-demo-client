@@ -1,3 +1,4 @@
+import {createMenu} from "./menu.js";
 import { installedParts, partKey } from "./world-models.js";
 import { drawTacticalMap,drawOverview,clipCoverage,portrait } from "./tactical-map.js";
 import { MAP_SYMBOLS, footprintScreenBounds, unitMarker, unitSymbol } from "./tactical-symbols.js";
@@ -27,20 +28,13 @@ const scenarioField = document.querySelector("#scenario-field");
 const pvpMode = document.querySelector("#pvp-mode");
 const disconnectButton = document.querySelector("#disconnect");
 const roomTools = document.querySelector("#room-tools");
-const invitePicker = document.querySelector("#invite-picker");
-const inviteKind = document.querySelector("#invite-kind");
-const revealKey = document.querySelector("#reveal-key");
 const crewPanel = document.querySelector("#crew-panel");
 const crewRows = document.querySelector("#crew-rows");
 const pilotName = form.elements.playerName;
 try { pilotName.value=localStorage.getItem("w22-pilot") ?? ""; } catch {}
 pilotName.addEventListener("change",()=>{try { localStorage.setItem("w22-pilot",pilotName.value.trim()); } catch {}});
-const copyRoomCode = document.querySelector("#copy-room-code");
-const showRoomQr = document.querySelector("#show-room-qr");
-const roomQr = document.querySelector("#room-qr");
 const changeRoomTeam = document.querySelector("#change-room-team");
 const roomTeam = document.querySelector("#room-team");
-const roomPreview = document.querySelector("#room-preview");
 const roomActionStatus = document.querySelector("#room-action-status");
 const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
@@ -67,7 +61,6 @@ const inviteDetails = document.querySelector("#invite-details");
 const ownAccess = document.querySelector("#own-access");
 const handoffDetails = document.querySelector("#handoff-details");
 const accessFile = document.querySelector("#access-file");
-const lobbySettings = document.querySelector("#lobby-settings");
 const mcpCopy = document.querySelector("#mcp-copy");
 const mcpCopyStatus = document.querySelector("#mcp-copy-status");
 const legend = document.querySelector("#legend");
@@ -78,9 +71,6 @@ const newMissionButton = document.querySelector("#new-mission");
 const demoMissionButton = document.querySelector("#demo-mission");
 const findRoomsButton = document.querySelector("#find-rooms");
 const joinRoomButton = document.querySelector("#join-room");
-const roomList = document.querySelector("#room-list");
-const roomOptions = document.querySelector("#room-options");
-const roomFeedback = document.querySelector("#room-feedback");
 const handoffSlot = document.querySelector("#handoff-slot");
 const resignMatch = document.querySelector("#resign-match");
 const pvpReturn = document.querySelector("#pvp-return");
@@ -166,7 +156,6 @@ function applyTheme(light) {
     const label = light ? "Тёмная тема" : "Светлая тема";
     root.dataset.theme = light ? "light" : "dark";
     themeColor.content = light ? "#f5f7fc" : "#11151d";
-    themeToggle.firstElementChild.textContent = light ? "☾" : "☼";
     themeToggle.setAttribute("aria-label", label);
     themeToggle.title = label;
     android?.setLightTheme?.(light);
@@ -205,16 +194,6 @@ serverInput.addEventListener("change", () => {
 if (android) {
     root.classList.add("android-client");
     document.title="W22NDC · Наблюдение";
-    const join = form.querySelector(".lobby-join");
-    form.prepend(join);
-    join.querySelector(".notice").textContent = "Введите ключ своей стороны или отсканируйте приглашение.";
-    const launch = form.querySelector(".lobby-launch");
-    const create = document.createElement("details");
-    create.className = "observer-create";
-    const summary = document.createElement("summary");
-    summary.textContent = "Создать комнату или запустить автопрохождение";
-    launch.before(create);
-    create.append(summary, launch);
     document.querySelector("#battle-nav [data-screen=field]").textContent="Карта";
     document.querySelector("#battle-nav [data-screen=systems]").textContent="Камера";
     mapCommandBar.setAttribute("aria-label","Информация об объекте");
@@ -352,8 +331,8 @@ let versionRequest;
 
 async function showServerVersion() {
     versionRequest?.abort();
-    const server = form.elements.server.value.trim();
-    serverVersion.textContent = "—";
+    const server = session?.server??form.elements.server.value.trim();
+    const started=performance.now();
     if (!server || !form.elements.server.validity.valid) return;
     const controller = new AbortController();
     versionRequest = controller;
@@ -363,10 +342,11 @@ async function showServerVersion() {
             : await fetch("/server-version?" + new URLSearchParams({ server }), { signal: controller.signal, cache: "no-store" });
         const value = reply.ok ? (await reply.json()).version : null;
         if (!controller.signal.aborted && form.elements.server.value.trim() === server) {
+            menu.network(typeof value==="string",performance.now()-started);
             serverVersion.textContent = typeof value === "string" ? value : "неизвестна";
         }
     } catch {
-        if (!controller.signal.aborted) serverVersion.textContent = "недоступна";
+        if (!controller.signal.aborted) {serverVersion.textContent = "недоступна";menu.network(false);}
     }
 }
 
@@ -379,6 +359,7 @@ async function showClientVersion() {
 }
 
 function status(message, tone = "") {
+    if(tone==="error") menu.notice(message);
     if (statusLabel.textContent !== message) statusLabel.textContent = message;
     if (statusLabel.dataset.tone !== tone) statusLabel.dataset.tone = tone;
 }
@@ -998,7 +979,7 @@ function updateCampaign(current, state) {
         ["Неудачных попыток", losses]
     ];
     renderMetrics(campaignStats, summary);
-    nextMissionButton.hidden = !next || state.phase !== "SUCCEEDED" || current.observe;
+    nextMissionButton.hidden = !next || state.phase !== "SUCCEEDED" || current.observe || (current.lobby && !menu.host(current));
     nextMissionButton.disabled = !!creation;
     nextMissionButton.textContent = next ? "Далее · " + next.textContent : "";
 }
@@ -1049,14 +1030,23 @@ function renderMatchResult(current, state) {
     if (!current.observe) info.push(["Приказы этого клиента", stats.orders]);
     renderMetrics(resultStats, info);
     resultStats.hidden = info.length === 0;
-    if (show) { showBattleScreen("field"); resultPanel.scrollIntoView({block:"start"}); }
+    if (show && (!match || root.dataset.screen!=="room")) {
+        showBattleScreen("field");
+        resultPanel.scrollIntoView({block:"start"});
+    }
+    if (!match && current.lobby && !nextMissionButton.hidden && current.completed!==current.scenario) {
+        const completed=current.completed=current.scenario;
+        // Keep the result readable before returning everyone to the same room.
+        setTimeout(()=>{
+            if(session===current && current.scenario===completed && !nextMissionButton.hidden) nextMissionButton.click();
+        },4000);
+    }
 }
 
 function validServerInput() {
-    if (form.elements.server.checkValidity()) return true;
-    form.hidden = false;
-    lobbySettings.open = true;
-    return form.elements.server.reportValidity();
+    if (gameServerOrigin(serverInput.value)) return true;
+    document.querySelector("#settings").click();
+    return false;
 }
 
 function updateLobbyMode() {
@@ -1072,12 +1062,7 @@ function updateLobbyMode() {
     form.elements.pvpScenario.disabled = !!creation;
     scenarioField.hidden = pvp;
     pvpMode.hidden = !pvp;
-    demoMissionButton.hidden = selected===PVP;
-    demoMissionButton.textContent = selected===FFA?"Создать FFA с автопрохождением":"Автопрохождение";
-    const launchLabel = selected===FFA?"Создать FFA":pvp?"Создать комнату PvP":"Новая миссия";
-    if (newMissionButton.textContent !== launchLabel) newMissionButton.textContent = launchLabel;
-    findRoomsButton.hidden = !pvp;
-    if (!pvp) roomList.hidden = true;
+    menu.mode();
 }
 
 function updateControls() {
@@ -1089,6 +1074,7 @@ function updateControls() {
         queueMicrotask(() => void joinByCode());
     }
     const state = session?.latest;
+    if(!session) delete root.dataset.screen;
     root.dataset.view = session ? "game" : "lobby";
     form.hidden = !!session;
     dashboard.hidden = !session;
@@ -1099,6 +1085,11 @@ function updateControls() {
     updateRoomTools();
     renderCompetitiveHud(state);
     ffaLobby.hidden = ffaWorkshop.hidden = ffaAutoplay.hidden = true;
+    if (state?.phase==="WAITING" && session.lobby) {
+        resignMatch.hidden=stopDemoButton.hidden=true;
+        menu.stage(session);
+        return;
+    }
     if (android) {
         updateObserverControls(state);
         return;
@@ -1277,6 +1268,7 @@ function updateCompetitiveControls(state) {
 
 
 function updateFfaLobby(current,state) {
+    if(current.lobby) {menu.stage(current);return;}
     const slots=current.ffaSlots ?? [];
     const occupied=slots.filter(slot=>slot.occupied).length;
     const host=state.competitive.team===(current.roomOwner ?? "BLUE") && !current.observe;
@@ -1384,14 +1376,15 @@ function updateFfaControls(state) {
 
 ffaStart.addEventListener("click",async()=>{
     const current=session;
-    if (current?.scenario!==FFA||ffaStart.disabled) return;
+    if (!current || ffaStart.disabled || current.sending) return;
     current.sending=true;
     updateFfaLobby(current,current.latest);
+    reportRoomAction("");
     try {
         await gameRequest("/start-match",current,"POST");
         await refreshLocatorView(current);
     } catch (error) {
-        if (session===current) ffaLobbyStatus.textContent=error.message;
+        if (session===current) reportRoomAction(error.status===409?"Проверьте готовность участников.":error.message);
     } finally {
         current.sending=false;
         if (session === current) updateControls();
@@ -1544,7 +1537,7 @@ async function poll(current) {
         const state = await refreshLocatorView(current);
         if (session !== current) return;
         if (!state) return;
-        status(state.phase === "RUNNING" ? "Подключено" : state.competitive ? competitiveStatus(state) : "Миссия завершена", "live");
+        status(state.phase === "RUNNING" ? "Подключено" : state.phase==="WAITING"?"Ожидание игроков":state.competitive ? competitiveStatus(state) : "Миссия завершена", "live");
         if (state.phase !== "WAITING" && (!current.slotsPhase || crewPanel.open || !mcpPanel.hidden) && Date.now() >= (current.nextRoster ?? 0)) {
             current.nextRoster=Date.now()+2500;
             void refreshRoomSlots(current);
@@ -1574,7 +1567,12 @@ async function poll(current) {
     } catch (error) {
         if (session !== current) return;
         const retry = !error.status || error.status >= 500 || error.status === 429;
-        if (!retry) endPolling();
+        if (!retry) {
+            if ([401,403,404].includes(error.status)) forget(current);
+            endPolling();
+            offerResume();
+            void menu.load();
+        }
         showSnapshot(current, null);
         status(retry ? "Телеметрия временно недоступна. Повторяем запрос." : error.message, "error");
         nextDelay = 2000;
@@ -1610,6 +1608,8 @@ async function refreshLocatorView(current) {
         current.retryFeed = 0;
     }
     if (current.scenario !== scenario) {
+        // Never offer last mission's readiness while fetching the new roster.
+        current.slotsPhase=current.roster=current.lobby=current.roomPreview=current.slots=null;
         current.legacySensors = false;
         resetMapInput();
         releaseSpeedlink(current);
@@ -1698,6 +1698,7 @@ function startSensorFeed(current) {
 }
 function drawObservations(current,summary,scenario,observations) {
     current.scenario = scenario;
+    remember(current);
     current.units = [...new Map(observations.flatMap(view => view.units.map(unit => [unit.id,{ ...unit, present:true }]))).values()];
     current.wire = { session:summary, observations };
     debugCamera.sync(current,scenario===FFA && summary.debug===true &&
@@ -1714,18 +1715,91 @@ function drawObservations(current,summary,scenario,observations) {
     return state;
 }
 
+// A private re-entry uses the original bearer, never an invite that would add another pilot.
+const resumeKey="w22ndc.last-session.v1";
+const resumeBox=document.querySelector("#resume-box");
+const forgetDialog=document.querySelector("#forget-dialog");
+function lastSession() {
+    try {
+        const saved=JSON.parse(localStorage.getItem(resumeKey));
+        if(saved && gameServerOrigin(saved.server)===saved.server && typeof saved.server==="string" &&
+            /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(saved.gameId) &&
+            /^[A-Za-z0-9._~+/=-]{1,512}$/.test(saved.token) && missionOptions.some(o=>o.value===saved.mission) &&
+            ["PLAYER","OBSERVER"].includes(saved.role)) return saved;
+    } catch { /* Storage is optional. */ }
+}
+function offerResume() {
+    const saved=lastSession();
+    resumeBox.hidden=!saved;
+    if (!saved) return;
+    const mission=missionOptions.find(o=>o.value===saved.mission).textContent;
+    document.querySelector("#resume-label").textContent=(saved.role==="OBSERVER"?"Наблюдение · ":"")+
+        (saved.title || mission)+" · "+new URL(saved.server).host;
+}
+function remember(current) {
+    if(session!==current || current.leaving || current.stored===false)return;
+    const saved={gameId:current.id,server:current.server,token:current.token,mission:current.scenario,
+        role:current.observe?"OBSERVER":"PLAYER",title:current.lobby?.title};
+    const value=JSON.stringify(saved);
+    if(current.stored===value)return;
+    try {
+        // A background tab must not replace a newer game or restore a forgotten seat.
+        if(!current.stored || localStorage.getItem(resumeKey)===current.stored) localStorage.setItem(resumeKey,value);
+        current.stored=value;
+    } catch { current.stored=false; }
+}
+function forget(current) {
+    const saved=lastSession();
+    if(saved && saved.gameId===current?.id && saved.token===current.token && saved.server===current.server) {
+        try{localStorage.removeItem(resumeKey);}catch{}
+    }
+    offerResume();
+}
+window.addEventListener("storage",e=>{if(e.key===resumeKey||!e.key)offerResume();});
+document.querySelector("#forget").onclick=()=>{
+    const saved=lastSession();
+    if(!saved)return offerResume();
+    forgetDialog.returnValue="";
+    forgetDialog.addEventListener("close",()=>{
+        if(forgetDialog.returnValue==="forget") forget({...saved,id:saved.gameId});
+    },{once:true});
+    forgetDialog.showModal();
+};
+document.querySelector("#resume").onclick=async()=>{
+    const saved=lastSession();
+    if(!saved || creation || session)return offerResume();
+    status("");
+    const button=document.querySelector("#resume");
+    const request={server:saved.server,id:saved.gameId,token:saved.token,scenario:saved.mission,controller:new AbortController()};
+    button.disabled=true;
+    creation=request;
+    try {
+        const summary=await gameRequest("/state",request);
+        if(creation!==request || session)return;
+        const mission=summary.objectives[0].id;
+        creation=null;
+        restoreAccessFile(JSON.stringify({...saved,mission}));
+    } catch(error) {
+        if(creation!==request)return;
+        if([401,403,404].includes(error.status)) {
+            forget(request);
+            status("Комната закрыта или доступ отозван. Войдите по новому приглашению.","error");
+        } else status("Сервер недоступен. Подключение сохранено, попробуйте ещё раз.","error");
+    } finally {
+        if(creation===request)creation=null;
+        button.disabled=false;
+        updateControls();
+    }
+};
+
 function beginSession(connection, auto = false) {
     roomActionStatus.hidden = true;
     roomActionStatus.textContent = "";
-    invitePicker.hidden=true;
-    revealKey.textContent="Показать ключ подключения";
-    inviteKind.value=connection.observe || android?"observationCode":"controlCode";
-    revealKey.setAttribute("aria-expanded","false");
-    crewPanel.open=false;
+    menu.dismiss();
+    crewPanel.open=true;
     delete crewPanel.dataset.phase;
     delete crewRows.dataset.signature;
-    roomQr.hidden = roomTeam.hidden = true;
-    showRoomQr.setAttribute("aria-expanded","false");
+    roomTeam.hidden=true;
     changeRoomTeam.setAttribute("aria-expanded","false");
     resetMapInput();
     void showServerVersion();
@@ -1761,7 +1835,10 @@ async function createMission(auto) {
         const debug = request.scenario===FFA && form.elements.debug.checked;
         const settings=request.scenario===FFA ? {mode:"ffa",...(debug?{debug:true,publicRoom:false}:{})}
             : request.scenario===PVP ? {mode:"pvp"} : {mode:"campaign",campaign:{mission:request.scenario}};
-        const mission = await gameRequest("/missions",request,"POST",{...settings,playerName:pilotName.value.trim()});
+        const roomName=form.elements.roomName.value.trim();
+        if(!roomName)throw new Error("Укажите название комнаты.");
+        const publicRoom=competitive(request.scenario)&&!debug&&form.elements.listed.checked;
+        const mission = await gameRequest("/missions",request,"POST",{...settings,roomName,publicRoom,playerName:pilotName.value.trim()});
         if (creation !== request) return;
         const id = mission?.gameId;
         if (typeof id !== "string" || typeof mission?.token !== "string") {
@@ -1800,12 +1877,12 @@ async function joinCompetitiveRoom(id,scenario=PVP) {
         return;
     }
     const request = {server:form.elements.server.value.trim(),scenario,id:gameId,controller:new AbortController()};
+    form.elements.mission.value=scenario;
     creation = request;
     updateControls();
     try {
         const game = await gameRequest("/join-room",request,"POST",{requestId:joinRequestId(request.server,gameId),playerName:pilotName.value.trim()});
         if (creation !== request) return;
-        roomList.hidden = true;
         beginSession({server:request.server,scenario:game.mission,id:game.gameId,token:game.token,controlCode:game.controlCode, roomCode:game.roomCode,observationCode:game.observationCode});
     } catch (error) {
         if (creation === request) status(error.status === 409 ? "Комната заполнена или закрыта" : error.message,"error");
@@ -1841,27 +1918,6 @@ async function joinByCode() {
         if (creation === request) creation = null;
         updateControls();
     }
-}
-
-async function findCompetitiveRooms() {
-    if (!validServerInput()) return;
-    const request = {server:form.elements.server.value.trim(),scenario:form.elements.mission.value,controller:new AbortController()};
-    findRoomsButton.disabled = true;
-    roomList.hidden = false;
-    roomFeedback.textContent = "Загружаем комнаты…";
-    roomOptions.replaceChildren();
-    try {
-        const {rooms:directory} = await gameRequest("/public-rooms",request);
-        const rooms=directory.filter(room=>room.mission===request.scenario);
-        roomFeedback.textContent = rooms.length ? "Выберите комнату со свободным местом." : "Открытых комнат нет.";
-        for (const room of rooms) {
-            const button = text("button",`${room.title} · ${room.players}/${room.capacity} · ${room.id.slice(0,8)}`);
-            button.type = "button";
-            button.addEventListener("click",()=>joinCompetitiveRoom(room.id,request.scenario));
-            roomOptions.append(button);
-        }
-    } catch (error) { roomFeedback.textContent = error.message; }
-    finally { findRoomsButton.disabled = false; }
 }
 
 function cancelCreation() {
@@ -2003,15 +2059,14 @@ async function runDemo(current, demo) {
 
 form.addEventListener("submit", event => {
     event.preventDefault();
-    void joinByCode();
+    if(document.querySelector("#create-game").open)newMissionButton.click();
+    else void joinByCode();
 });
 
-newMissionButton.addEventListener("click", () => createMission(false));
-demoMissionButton.addEventListener("click", () => createMission(true));
+newMissionButton.addEventListener("click", () => createMission(demoMissionButton.checked));
 form.elements.mission.addEventListener("change",updateControls);
 form.elements.pvpScenario.addEventListener("change", () => {
     form.elements.mission.value = form.elements.pvpScenario.value;
-    roomList.hidden = true;
     updateControls();
 });
 lobbyModes.addEventListener("change", () => {
@@ -2036,7 +2091,7 @@ handoffSlot.addEventListener("click", async () => {
         updateControls();
     }
 });
-findRoomsButton.addEventListener("click",findCompetitiveRooms);
+
 resignMatch.addEventListener("click",async () => {
     const current = session;
     if (!competitive(current?.scenario) || !confirm(current.latest?.phase === "WAITING" ? "Закрыть комнату?" : "Сдаться и завершить матч?")) return;
@@ -2061,6 +2116,7 @@ nextMissionButton.addEventListener("click", async () => {
     }
 });
 function returnToLobby() {
+    forget(session);
     cancelCreation();
     endPolling();
     renderState(null);
@@ -2068,7 +2124,9 @@ function returnToLobby() {
     renderMatchResult(null, null);
     updateControls();
     status("Отключено");
-    newMissionButton.focus();
+    menu.dismiss();
+    void menu.load();
+    document.querySelector("#open-create").focus();
 }
 
 disconnectButton.addEventListener("click", async () => {
@@ -2887,10 +2945,12 @@ mapTurn.addEventListener("click", () => changeMapMode("turn", "Укажите н
 async function refreshRoomSlots(current) {
     if (!current?.latest || current.loadingSlots) return;
     current.loadingSlots = true;
-    const phase = current.latest.phase;
+    const phase = current.latest.phase, scenario=current.scenario;
     try {
-        const {slots,owner,preview,players,invitations} = await gameRequest("/slots", current);
-        if (session !== current) return;
+        const {slots,owner,preview,players,invitations,lobby} = await gameRequest("/slots", current);
+        if (session !== current || current.scenario!==scenario) return;
+        current.lobby=lobby;
+        remember(current);
         current.slots = slots;
         current.roster=players ?? [];
         if (invitations) Object.assign(current,invitations);
@@ -2900,14 +2960,14 @@ async function refreshRoomSlots(current) {
         current.slotsPhase = phase;
     } catch (error) {
         if (session !== current) return;
-        current.slots = [];
+        if (!current.slots) current.slots = [];
         current.slotsPhase = phase;
     } finally {
         current.loadingSlots = false;
         if (session === current && !mcpPanel.hidden) updateMcpPanel();
         if (session === current) {
             updateRoomTools();
-            if (current.scenario===FFA && current.latest?.phase==="WAITING") updateFfaLobby(current,current.latest);
+            if (current.latest?.phase==="WAITING" && (current.lobby || current.scenario===FFA)) updateFfaLobby(current,current.latest);
         }
     }
 }
@@ -2930,35 +2990,6 @@ function reportRoomAction(message) {
     roomActionStatus.hidden = !message;
 }
 
-function renderRoomPreview(preview) {
-    roomPreview.hidden = !preview;
-    const signature = JSON.stringify(preview ?? null);
-    if (!preview || roomPreview.dataset.signature === signature) return;
-    roomPreview.dataset.signature = signature;
-    const canvas = roomPreview.querySelector("canvas");
-    canvas.width = 480;
-    canvas.height = Math.round(canvas.width * preview.height / preview.width);
-    const ctx = canvas.getContext("2d");
-    const scale = canvas.width / preview.width;
-    ctx.fillStyle = "#182532";
-    ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.strokeStyle = "#283b4b";
-    for (let x=0; x<canvas.width; x+=24) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke(); }
-    for (let y=0; y<canvas.height; y+=24) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
-    ctx.fillStyle = "#65788a";
-    for (const wall of preview.walls) {
-        ctx.fillRect((wall.x-wall.width/2)*scale,(wall.y-wall.height/2)*scale,wall.width*scale,wall.height*scale);
-    }
-    ctx.font = "600 14px sans-serif";
-    ctx.textAlign = "center";
-    for (const {team,position} of preview.bases) {
-        const x=position.x*scale, y=position.y*scale;
-        ctx.fillStyle = modelTeamColor(team);
-        ctx.fillRect(x-6,y-6,12,12);
-        ctx.fillText(TEAM_NAME[team] ?? team,x,y-11);
-    }
-}
-
 function updateRoomTools() {
     const current = session;
     roomTools.hidden = !current;
@@ -2966,22 +2997,21 @@ function updateRoomTools() {
     const waitingBefore=root.dataset.waiting==="true";
     const waitingNow=phase==="WAITING";
     root.dataset.waiting=String(waitingNow);
-    battleNav.hidden=!current;
+    battleNav.hidden=!current || waitingNow;
     for (const button of battleNav.querySelectorAll("button")) button.disabled=waitingNow && button.dataset.screen!=="room";
-    if (current && waitingBefore!==waitingNow) showBattleScreen(waitingNow?"room":"field");
+    if (current && phase && waitingBefore!==waitingNow) showBattleScreen(waitingNow?"room":"field");
     if (current) {
         const name=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
         document.querySelector("#map-title").textContent=name+(current.observe?" · Наблюдение":"");
     }
-    if (!current) { invitePicker.hidden=true; return; }
+    if (!current) { mcpPanel.hidden=true; return; }
     if (phase && crewPanel.dataset.phase!==phase) {
-        crewPanel.open=phase==="WAITING";
+        crewPanel.open=true;
         crewPanel.dataset.phase=phase;
     }
     const missionLabel=missionOptions.find(o=>o.value===current.scenario)?.label ?? current.scenario;
     document.querySelector("#room-mode").textContent=missionLabel+" · "+(phase==="WAITING"?"ожидание игроков":current.demo && android?"автопрохождение":current.observe || android?"наблюдение":"управление");
-    renderRoster(current);
-    updateInvitations(current);
+    menu.stage(current);
     const waiting = current?.latest?.phase === "WAITING";
     const side = current?.latest?.competitive?.team;
     const free = waiting && !current.observe ? (current.slots ?? []).filter(slot => !slot.occupied && slot.id !== side) : [];
@@ -2996,100 +3026,8 @@ function updateRoomTools() {
         roomTeam.dataset.teams = signature;
         roomTeam.replaceChildren(new Option("Выбрать команду…",""), ...free.map(slot => new Option(TEAM_NAME[slot.id],slot.id)));
     }
-    renderRoomPreview(waiting ? current.roomPreview : null);
-}
-
-function renderRoster(current) {
-    const slots=current.slots ?? [];
-    const people=current.roster ?? [];
-    const signature=JSON.stringify([slots,people,current.roomOwner]);
-    if (crewRows.dataset.signature===signature) return;
-    crewRows.dataset.signature=signature;
-    document.querySelector("#crew-count").textContent=slots.length?"· "+slots.filter(s=>s.occupied).length+" / "+slots.length:"";
-    crewRows.replaceChildren(...slots.map(slot=>{
-        const row=document.createElement("tr"), side=document.createElement("th"), cell=document.createElement("td");
-        side.scope="row";
-        const dot=document.createElement("i");
-        dot.className="team-dot";
-        dot.style.backgroundColor=modelTeamColor(slot.id==="PLAYER"?"BLUE":slot.id);
-        side.append(dot,TEAM_NAME[slot.id] ?? "Кампания");
-        const pilots=people.filter(p=>p.side===slot.id);
-        for (const p of pilots) cell.append(text("span",p.name+(p.self?" · вы":"")));
-        if (!pilots.length) cell.textContent=slot.occupied?"Участник":"Свободное место";
-        if (!slot.occupied) row.className="empty-seat";
-        if (slot.id===current.roomOwner) side.append(text("small","Ведущая сторона"));
-        row.append(side,cell);return row;
-    }));
-}
-
-function updateInvitations(current) {
-    for (const option of inviteKind.options) {
-        option.disabled=option.hidden=!current[option.value] || (option.value==="roomCode" && (!competitive(current.scenario) || current.latest?.phase!=="WAITING"))
-            || (current.observe && option.value!=="observationCode");
-    }
-    if (inviteKind.selectedOptions[0]?.disabled) inviteKind.value=Array.from(inviteKind.options).find(o=>!o.disabled)?.value ?? "";
-    revealKey.disabled=!inviteKind.value;
-    const key=current[inviteKind.value] ?? "";
-    if (document.querySelector("#invite-key").textContent!==key) {
-        roomQr.hidden=true;showRoomQr.setAttribute("aria-expanded","false");
-    }
-    document.querySelector("#invite-key").textContent=invitePicker.hidden?"":key;
-    document.querySelector("#invite-help").textContent={
-        controlCode:"Управление вместе с вами. Свободное место соперника сохранится.",
-        observationCode:"Та же тактическая карта и дроны вашей стороны. Камера доступна для просмотра.",
-        roomCode:"Вход в матч за другую свободную сторону."
-    }[inviteKind.value] ?? "";
 }
 crewPanel.addEventListener("toggle",()=>{ if (crewPanel.open && session) void refreshRoomSlots(session); });
-revealKey.addEventListener("click",()=>{
-    if (!session) return;
-    invitePicker.hidden=!invitePicker.hidden; revealKey.setAttribute("aria-expanded",String(!invitePicker.hidden));
-    revealKey.textContent=invitePicker.hidden?"Показать ключ подключения":"Скрыть ключ подключения";
-    roomQr.hidden=true;showRoomQr.setAttribute("aria-expanded","false");
-    updateInvitations(session);
-});
-inviteKind.addEventListener("change",()=>{roomQr.hidden=true;showRoomQr.setAttribute("aria-expanded","false");reportRoomAction("");updateInvitations(session);});
-copyRoomCode.addEventListener("click",async () => {
-    const code = session?.[inviteKind.value];
-    if (!code) return;
-    try {
-        await navigator.clipboard.writeText(code);
-        reportRoomAction("Код скопирован");
-    } catch {
-        const input = document.createElement("textarea");
-        input.value = code;
-        roomTools.append(input);
-        input.select();
-        const copied = document.execCommand("copy");
-        input.remove();
-        reportRoomAction(copied ? "Код скопирован" : code);
-    }
-});
-
-showRoomQr.addEventListener("click",async () => {
-    const current = session;
-    const code = current?.[inviteKind.value];
-    if (!code) return;
-    if (!roomQr.hidden) {
-        roomQr.hidden = true;
-        showRoomQr.setAttribute("aria-expanded","false");
-        return;
-    }
-    try {
-        const {toCanvas} = await import("./room-qr.js");
-        if (session !== current) return;
-        const url = new URL(current.server).origin === PUBLIC_SERVER ? PUBLIC_SERVER + "/join/#" + code : code;
-        await toCanvas(roomQr.querySelector("canvas"),url,{width:240,margin:4,errorCorrectionLevel:"M"});
-        if (session !== current) return;
-        if (invitePicker.hidden || current[inviteKind.value]!==code) return;
-        roomQr.querySelector("p").textContent = code;
-        roomQr.hidden = false;
-        showRoomQr.setAttribute("aria-expanded","true");
-    } catch {
-        if (session === current) reportRoomAction("Не удалось создать QR-код. Код комнаты — " + code);
-    }
-});
-
 changeRoomTeam.addEventListener("click", () => {
     roomTeam.hidden = !roomTeam.hidden;
     changeRoomTeam.setAttribute("aria-expanded",String(!roomTeam.hidden));
@@ -3138,6 +3076,7 @@ document.querySelector("#mcp-enter-code").addEventListener("click", () => {
     if (session) returnToLobby();
     mcpPanel.hidden = true;
     mcpOpen.setAttribute("aria-expanded", "false");
+    document.querySelector("#open-join").click();
     form.elements.roomCode.focus();
     form.elements.roomCode.scrollIntoView({block:"center"});
 });
@@ -3254,6 +3193,10 @@ document.querySelector("#qr-file").addEventListener("change",async event=>{
     } catch { status("На изображении не найден QR-код комнаты W22NDC.","error"); }
     finally { bitmap?.close(); }
 });
+const menu=createMenu({session:()=>session,request:gameRequest,join:joinCompetitiveRoom,
+    serverOrigin:gameServerOrigin,probe:showServerVersion,refreshSlots:refreshRoomSlots,message:reportRoomAction,isAndroid:!!android});
+offerResume();
+void menu.load();
 const mapResizer = new ResizeObserver(drawMap);
 mapResizer.observe(canvas);
 mapResizer.observe(overview);

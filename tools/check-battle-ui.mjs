@@ -37,6 +37,11 @@ async function checkBattle(viewport,touch,observe) {
         const movement=page.locator("#map-touch-order");
         if (observe) assert(await movement.isHidden());
         else {
+            await movement.evaluate(async button => {
+                for (let el=button; el; el=el.parentElement) {
+                    await Promise.allSettled(el.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished));
+                }
+            });
             const box=await movement.boundingBox();
             assert(box && box.y>=0 && box.y+box.height<=viewport.height,"movement below fold");
             if(touch) assert(box.height>=44);
@@ -52,10 +57,10 @@ async function checkBattle(viewport,touch,observe) {
         await page.locator("#overview-toggle").click();
         await page.locator("#map-fit").click();
         await nav(page,"room").click();
-        await page.locator("#reveal-key").click();
+        await page.locator("#crew-rows .access").click();
         assert.match((await page.locator("#invite-key").textContent()).trim(),/^[A-Z0-9]{8}$/);
-        await page.locator("#show-room-qr").click();
         await page.locator("#room-qr canvas").waitFor();
+        await page.locator("#invite-picker [data-cancel]").click();
         await nav(page,"systems").click();
         assert(await page.locator("#telemetry-panel").isVisible());
         await nav(page,"field").click();
@@ -91,6 +96,12 @@ async function checkFfa() {
     try {
         await enter(page,room);
         await page.locator("#ffa-start").waitFor();
+        const code = await page.locator("#public-key").textContent();
+        await page.reload();
+        await page.locator("#resume").click();
+        await page.locator("#ffa-start").waitFor();
+        assert.equal(await page.locator("#public-key").textContent(), code);
+        assert(!page.url().includes(room.token));
         assert(await nav(page,"field").isDisabled());
         assert(await page.locator("#crew-rows").isVisible());
         opponent=await api("POST","/rooms/join",null,{roomCode:room.roomCode,requestId:crypto.randomUUID()});
@@ -100,8 +111,9 @@ async function checkFfa() {
         await nav(page,"room").click();
         await page.locator("#disconnect").click();
         await page.locator("#leave-dialog [value=leave]").click();
-        await page.locator("#new-mission").waitFor();
-        console.log("FFA waiting room, second seat, start and leave passed");
+        await page.locator("#open-create").waitFor();
+        assert(await page.locator("#resume").isHidden());
+        console.log("FFA waiting room, reconnect, second seat, start and leave passed");
     } finally {await page.close();if(opponent) await api("DELETE","/rooms/membership",opponent);else await api("DELETE","/rooms/membership",room);}
 }
 try {

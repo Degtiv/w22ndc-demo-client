@@ -51,7 +51,7 @@ final class GameApi {
         boolean versionRequest = "/server-version".equals(operation) && "GET".equals(method);
         boolean ffa = "ffa".equals(mission);
         boolean pvp = ffa || "artifact-hunt".equals(mission);
-        boolean rooms = pvp && "/public-rooms".equals(operation) && "GET".equals(method);
+        boolean rooms = "/public-rooms".equals(operation) && "GET".equals(method);
         boolean join = pvp && "/join-room".equals(operation) && "POST".equals(method);
         boolean joinCode = "/join-code".equals(operation) && "POST".equals(method);
         boolean advance = "/advance".equals(operation) && "POST".equals(method);
@@ -68,6 +68,8 @@ final class GameApi {
         var result = ORDER_RESULT.matcher(operation);
         if (versionRequest) {
             path = "/version";
+        } else if ("/public-maps".equals(operation) && "GET".equals(method)) {
+            path = "/public/maps";
         } else if (rooms) {
             path = "/public/rooms";
         } else if (joinCode) {
@@ -108,7 +110,11 @@ final class GameApi {
                 path = "/rooms/team";
                 if (json == null || json.length() > 64) return error(400, "INVALID_TEAM");
                 data = json.getBytes(StandardCharsets.UTF_8);
-            } else if (ffa && "/start-match".equals(operation) && "POST".equals(method)) {
+            } else if ("/room-setup".equals(operation) && "POST".equals(method)) {
+                path = "/rooms/setup";
+                if (json==null || json.length()>MAX_ORDER_BYTES) return error(400,"INVALID_CONNECTION");
+                data=json.getBytes(StandardCharsets.UTF_8);
+            } else if ("/start-match".equals(operation) && "POST".equals(method)) {
                 path = "/rooms/start";
             } else if (pvp && "/resign".equals(operation) && "DELETE".equals(method)) {
                 path = "/center/link";
@@ -154,7 +160,7 @@ final class GameApi {
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", photo ? "image/jpeg, application/json" : "application/json");
             connection.setRequestProperty("User-Agent", "W22NDC-Android");
-            if (!versionRequest && !rooms && !join && !joinCode && !"/missions".equals(operation)) {
+            if (!versionRequest && !"/public/maps".equals(path) && !rooms && !join && !joinCode && !"/missions".equals(operation)) {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
                 connection.setRequestProperty("X-Game-Id", id);
             }

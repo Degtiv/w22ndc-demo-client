@@ -99,6 +99,7 @@ function onlyObservations(sockets) {
     });
 }
 async function join(page,code) {
+    await page.locator("#open-join").tap();
     await page.locator('[name="roomCode"]').fill(code);
     await page.locator("#join-room").tap();
     await page.locator("#map-command-bar").waitFor();
@@ -186,10 +187,10 @@ try {
         assert(await page.locator("#debug-focus").isHidden());
         await nav(page,"room").tap();
         assert.equal(await page.locator("#ffa-autoplay").isVisible(),!spectator);
-        await page.locator("#reveal-key").tap();
+        await page.locator("#crew-rows .access").tap();
         assert.equal((await page.locator("#invite-key").innerText()).trim(),host.observationCode);
-        await page.locator("#show-room-qr").tap();
         await page.locator("#room-qr canvas").waitFor();
+        await page.locator("#invite-picker [data-cancel]").tap();
         assert.deepEqual(calls.filter(([method,op])=>method!=="GET" && op!=="/join-code" && !op.startsWith("/drone-info/")),[]);
         assert(onlyObservations(sockets));
         if (!spectator) {
@@ -228,8 +229,10 @@ try {
         assert.deepEqual(watching.errors,[]);
     } finally {publisher.close();await watching.page.close();}
     const {page,calls,errors}=await mobile();
-    await page.locator(".observer-create summary").tap();
+    await page.locator("#open-create").tap();
     await page.locator("#new-mission").tap();
+    await page.locator("#ready").tap();
+    await page.locator("#ffa-start:enabled").tap();
     await page.locator("#map-command-bar").waitFor();
     await nav(page,"room").tap();
     await page.locator("#ffa-autoplay").tap();
@@ -240,6 +243,9 @@ try {
     assert(calls.some(([method,op])=>method==="POST" && op.startsWith("/orders/")));
     await page.locator("#next-mission").tap();
     await page.waitForFunction(()=>document.querySelector("#map-title").textContent.includes("Сбор запчастей"));
+    await page.locator("#ready").tap();
+    await page.locator("#ffa-start:enabled").tap();
+    await page.locator("#map-command-bar").waitFor();
     const mini=page.locator("#overview");
     if (await mini.isHidden()) await page.locator("#overview-toggle").tap();
     await mini.waitFor();

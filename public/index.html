@@ -7,9 +7,12 @@
     <title>W22NDC · Управление</title>
     <link rel="icon" href="/chassis-mark.png" type="image/png">
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/menu.css">
     <script src="/client.js" type="module"></script>
 </head>
 <body>
+<svg width="0" height="0" class="sprite" aria-hidden="true"><symbol id="ic-settings" viewBox="0 0 24 24"><path d="M9 4l1-2h4l1 2 2 1 3-.1 2 3-1.7 2.4v3.4L22 16l-2 3-3-.1-2 1.1-1 2h-4l-1-2-2-1.1-3 .1-2-3 1.7-2.3v-3.4L2 8l2-3 3 .1z M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></symbol><symbol id="ic-signal" viewBox="0 0 24 24"><path d="M4 20v-3m5 3v-7m5 7V9m5 11V4"/></symbol><symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M20 10A8 8 0 1 0 19 16M20 4v6h-6"/></symbol><symbol id="ic-people" viewBox="0 0 24 24"><path d="M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20v-2c0-5 14-5 14 0v2M17 4a4 4 0 0 1 0 8m1 3q4 .5 4 5"/></symbol><symbol id="ic-key" viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4L2 18v4h5v-3h3v-2zM17 7h.1"/></symbol><symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol><symbol id="ic-enter" viewBox="0 0 24 24"><path d="M14 4h6v16h-6M3 12h12m-5-5 5 5-5 5"/></symbol><symbol id="ic-edit" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4-13 13-5 1zM14 6l4 4"/></symbol><symbol id="ic-copy" viewBox="0 0 24 24"><path d="M8 8h13v13H8zM4 16H3V3h13v1"/></symbol><symbol id="ic-qr" viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM14 14h3v3h4v4m-7-1v1m7-8v.5"/></symbol><symbol id="ic-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="ic-crown" viewBox="0 0 24 24"><path d="M4 17 2 6l6 5 4-8 4 8 6-5-2 11zM5 21h14"/></symbol><symbol id="ic-check" viewBox="0 0 24 24"><path d="M4 12l5 5 11-11"/></symbol><symbol id="ic-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol><symbol id="ic-exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></symbol><symbol id="ic-sun" viewBox="0 0 24 24"><path d="M17 12a5 5 0 1 0-10 0 5 5 0 0 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol><symbol id="ic-moon" viewBox="0 0 24 24"><path d="M19 16A9 9 0 0 1 8 4a9 9 0 1 0 11 12Z"/></symbol><symbol id="ic-globe" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 0-20 0 10 10 0 0 0 20 0M2 12h20M12 2q-8 10 0 20 8-10 0-20"/></symbol><symbol id="ic-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol><symbol id="ic-link" viewBox="0 0 24 24"><path d="M10 7l2-2a5 5 0 0 1 7 7l-2 2m-7-4-5 2a5 5 0 0 0 7 7l2-2m-6-1 8-8"/></symbol></svg>
+<canvas aria-hidden="true" id="contours"></canvas>
 <main>
     <header class="page-header">
         <div class="project"><img src="/chassis-mark.png" width="36" height="36" alt="">W22NDC</div>
@@ -19,27 +22,46 @@
             <button type="button" data-screen="room">Комната</button>
         </nav>
         <div class="page-actions">
-            <div id="connection-status" class="status" role="status">Ожидание подключения</div>
-            <button type="button" id="disconnect" class="text-button" hidden>Покинуть комнату</button>
-            <a href="#mcp-connection" id="mcp-open" class="text-action tonal" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
-            <button type="button" id="theme-toggle" class="icon-button" aria-label="Светлая тема" title="Светлая тема"><span aria-hidden="true">☼</span></button>
+            <div class="network">
+                <button type="button" class="glass" id="net" aria-label="Состояние сервера" aria-expanded="false"><svg class="glyph" aria-hidden="true"><use href="#ic-signal"/></svg><span id="net-text">Подключение…</span></button>
+                <div class="glass" id="net-info"><strong id="host"></strong><span id="health"></span><span id="ping"></span></div>
+            </div>
+            <button type="button" class="glass icon-button" id="settings" aria-label="Настройки" title="Настройки"><svg class="glyph" aria-hidden="true"><use href="#ic-settings"/></svg></button>
+            <button type="button" id="theme-toggle" class="glass icon-button" aria-label="Светлая тема"><svg class="glyph" aria-hidden="true"><use href="#ic-sun"/></svg><svg class="glyph" aria-hidden="true"><use href="#ic-moon"/></svg></button>
         </div>
     </header>
-
+    <div id="connection-status" class="status" role="status"></div>
     <section class="intro" aria-labelledby="page-title">
-        <h1 id="page-title"><span class="lobby-title">Игровое лобби</span><span class="game-title">Комната</span></h1>
-        <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
+        <h1 id="page-title">Игровое лобби</h1>
+        <div class="glass" id="resume-box" hidden>
+            <button type="button" id="resume"><svg class="glyph" aria-hidden="true"><use href="#ic-play"/></svg>
+                <span>Вернуться в игру<small id="resume-label"></small></span>
+            </button>
+            <button type="button" id="forget" aria-label="Забыть подключение" title="Забыть подключение">×</button>
+        </div>
     </section>
-
     <form id="connection" method="post" autocomplete="off">
-        <section class="lobby-launch" aria-labelledby="launch-title">
+        <section id="room-list" class="glass" aria-labelledby="rooms-title">
+            <header><h2 id="rooms-title">Открытые комнаты</h2><span id="total"></span><button type="button" class="glass icon-button" id="find-rooms" aria-label="Обновить список" title="Обновить список"><svg class="glyph" aria-hidden="true"><use href="#ic-refresh"/></svg></button></header>
+            <div class="room-grid columns"><span><svg class="glyph" aria-hidden="true"><use href="#ic-people"/></svg><span class="visually-hidden">Игроки</span></span><span>Название</span><span>Режим</span><span>Сценарий</span><span>Владелец</span></div>
+            <div id="room-options" role="group" aria-label="Выбор комнаты"></div>
+            <div id="vacant"><div class="radar" aria-hidden="true"><i></i></div><strong id="room-feedback" role="status">Ищем комнаты…</strong><span id="empty-hint"></span></div>
+        </section>
+        <div class="lobby-actions">
+            <button type="button" class="glass" id="connect" disabled><svg class="glyph" aria-hidden="true"><use href="#ic-enter"/></svg>Подключиться</button>
+            <button type="button" class="glass" id="open-join"><svg class="glyph" aria-hidden="true"><use href="#ic-key"/></svg>Вход по ключу</button>
+        </div>
+        <button class="primary" type="button" id="open-create"><svg class="glyph" aria-hidden="true"><use href="#ic-plus"/></svg>Новая игра</button>
+        <dialog id="create-game" class="sheet" aria-labelledby="launch-title">
+          <div class="sheet-body">
             <h2 id="launch-title">Новая игра</h2>
+            <label class="field-label">Название комнаты<input name="roomName" maxlength="48" autocomplete="off" placeholder="Название комнаты"></label>
             <fieldset id="lobby-modes" class="segments">
                 <legend class="visually-hidden">Режим игры</legend>
-                <label><input type="radio" name="lobbyMode" value="campaign" checked><span><i aria-hidden="true"></i>Миссии</span></label>
+                <label><input type="radio" name="lobbyMode" value="campaign" checked><span><i aria-hidden="true"></i>Кампания</span></label>
                 <label><input type="radio" name="lobbyMode" value="pvp"><span><i aria-hidden="true"></i>PvP</span></label>
             </fieldset>
-            <label id="scenario-field" class="field-label">Учебная миссия
+            <div hidden><label id="scenario-field">
                 <select id="scenario" name="mission">
                     <option value="recon">Разведка</option>
                     <option value="assembly">Сбор запчастей</option>
@@ -53,44 +75,47 @@
                 </select>
             </label>
             <label id="pvp-mode" class="field-label" hidden>Сценарий PvP
-                <select name="pvpScenario">
-                    <option value="artifact-hunt">Поиск артефакта · 2 игрока</option>
-                    <option value="ffa">Полное уничтожение (FFA) · 2–4 игрока</option>
-                </select>
+                <select name="pvpScenario"><option value="ffa">FFA</option><option value="artifact-hunt">Поиск артефакта</option></select>
             </label>
-            <label id="debug-match-option" class="debug-option" hidden><input name="debug" type="checkbox">
-                Отладочная комната с 3D-камерой
-            </label>
-            <div class="form-actions">
-                <button id="new-mission" type="button" class="primary launch-action">Новая миссия</button>
-                <button id="demo-mission" type="button" class="tonal">Автопрохождение</button>
-                <button id="find-rooms" type="button" class="tonal" hidden>Открытые комнаты</button>
-            </div>
-        </section>
-        <section class="lobby-join" aria-labelledby="join-title">
-            <h2 id="join-title">Вход в комнату</h2>
-            <p class="notice">Вставьте приглашение игрока или наблюдателя.</p>
-            <label class="field-label">Ключ комнаты
-                <input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters">
-            </label>
-            <div class="command-row"><button id="join-room" type="submit" class="tonal">Войти по ключу</button>
-                <button id="lobby-scan" type="button">Считать QR-код</button><input id="qr-file" type="file" accept="image/*" hidden></div>
-        </section>
-        <details class="lobby-settings" id="lobby-settings">
-            <summary>Настройки подключения</summary>
-            <div class="settings-body">
-                <label class="pilot-identity field-label">Позывной игрока
-                    <input name="playerName" maxlength="32" placeholder="Назначить автоматически" autocomplete="nickname">
-                </label>
-                <label class="field-label">Адрес сервера
-                    <input id="server" name="server" type="url" value="https://w22ndc.sknt.ru" required>
-                </label>
-                <button id="import-access" type="button">Открыть файл доступа</button>
-                <input type="file" id="access-file" accept=".json,application/json" hidden>
-            </div>
-        </details>
-    </form>
 
+            </div>
+            <div class="field-label"><span id="scenario-label">Миссия</span><button type="button" id="select-scenario"><span></span><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg></button></div>
+            <label class="visibility"><svg class="glyph" aria-hidden="true"><use href="#ic-globe"/></svg><svg class="glyph" aria-hidden="true"><use href="#ic-lock"/></svg><span id="visibility-text"></span><input name="listed" type="checkbox" role="switch" checked></label>
+            <label id="debug-match-option" class="debug-option" hidden><input name="debug" type="checkbox">Отладочная 3D-камера</label>
+            <label class="debug-option" id="demo-option"><input id="demo-mission" type="checkbox">Автопрохождение</label>
+            <footer><button type="button" data-cancel>Отмена</button><button id="new-mission" type="button" class="primary">Создать комнату</button></footer>
+          </div>
+        </dialog>
+        <dialog id="choose" class="sheet" aria-labelledby="choose-title">
+          <div class="sheet-body">
+            <h2 id="choose-title">Выбор сценария</h2>
+            <div class="scenario-head"><span>Игроки</span><span>Сценарий</span></div>
+            <div id="scenarios"></div>
+            <div id="brief"><div class="terrain"><canvas aria-label="Мини-карта сценария"></canvas></div><div><h3 id="brief-title"></h3><p id="synopsis"></p><strong>Цель</strong><p id="objective"></p></div></div>
+            <footer><button type="button" data-cancel>Отмена</button><button type="button" class="primary" id="accept-scenario">Выбрать</button></footer>
+          </div>
+        </dialog>
+        <dialog id="enter-key" class="sheet" aria-labelledby="join-title">
+          <div class="sheet-body">
+            <h2 id="join-title">Вход по ключу</h2>
+            <label class="field-label">Ключ комнаты<input name="roomCode" maxlength="8" placeholder="8 символов" spellcheck="false" autocapitalize="characters"></label>
+            <div class="command-row"><button id="lobby-scan" type="button"><svg class="glyph" aria-hidden="true"><use href="#ic-qr"/></svg>Считать QR</button><input id="qr-file" type="file" accept="image/*" hidden>
+            <button id="import-access" type="button">Открыть файл доступа</button><input type="file" id="access-file" accept=".json,application/json" hidden></div>
+            <footer><button type="button" data-cancel>Отмена</button><button id="join-room" type="submit" class="primary">Войти</button></footer>
+          </div>
+        </dialog>
+        <input type="hidden" id="server" name="server" value="https://w22ndc.sknt.ru">
+        <input type="hidden" name="playerName">
+    </form>
+    <dialog class="sheet" id="lobby-settings" aria-labelledby="settings-title">
+        <form class="sheet-body" id="settings-form">
+            <h2 id="settings-title">Настройки</h2>
+            <label class="field-label">Сервер<input id="server-draft" type="text" spellcheck="false" placeholder="https://w22ndc.sknt.ru"></label>
+            <label class="field-label">Имя игрока<input id="name-draft" maxlength="32" autocomplete="nickname" placeholder="Назначить автоматически"></label>
+            <span id="settings-hint" class="notice"></span>
+            <footer><button type="button" data-cancel>Отмена</button><button type="submit" class="primary">Сохранить</button></footer>
+        </form>
+    </dialog>
     <section class="card mcp-card" id="mcp-connection" aria-labelledby="mcp-title" hidden>
         <header class="section-header"><h2 id="mcp-title">Подключение MCP</h2><button id="mcp-close" class="text-button" type="button">Закрыть</button></header>
         <div class="controls-body">
@@ -116,45 +141,53 @@
         </div>
     </section>
 
-    <section id="room-list" class="card" hidden aria-labelledby="rooms-title">
-        <h2 id="rooms-title">Открытые комнаты</h2>
-        <p id="room-feedback" role="status"></p>
-        <div id="room-options" class="command-row"></div>
-    </section>
-
-    <section id="room-tools" class="card room-staging" aria-labelledby="room-heading" hidden>
-        <header class="section-header"><div><h2 id="room-heading">Игровая комната</h2><p id="room-mode" class="notice"></p></div>
-            <button type="button" id="reveal-key" aria-controls="invite-picker" aria-expanded="false">Показать ключ подключения</button>
-        </header>
+    <section id="room-tools" class="room-staging" aria-labelledby="room-heading" hidden>
+        <header class="room-title"><h2 id="room-heading">Игровая комната</h2><span id="room-mode"></span></header>
         <div class="controls-body">
-            <section id="invite-picker" class="invite-picker" hidden>
-                <label class="field-label">Кого подключить<select id="invite-kind">
-                    <option value="controlCode">Управляющий моей стороной</option>
-                    <option value="observationCode">Наблюдатель моей стороны</option>
-                    <option value="roomCode">Соперник на свободное место</option>
-                </select></label>
-                <div><p id="invite-help" class="notice"></p><output id="invite-key" class="invite-key"></output></div>
-                <div class="command-row"><button id="copy-room-code" type="button">Скопировать код</button>
-                    <button id="show-room-qr" type="button" aria-expanded="false">Показать QR-код</button></div>
-                <div id="room-qr" class="room-qr" hidden><canvas aria-label="QR-код выбранного приглашения"></canvas><p class="notice"></p></div>
-            </section>
-            <details id="crew-panel"><summary>Участники <span id="crew-count"></span></summary>
+            <div class="room-meta">
+                <strong id="room-title"></strong><button type="button" class="glass icon-button" id="rename" aria-label="Изменить название" title="Изменить название"><svg class="glyph" aria-hidden="true"><use href="#ic-edit"/></svg></button>
+                <div class="glass code-strip"><output id="public-key"></output><button type="button" class="glass icon-button" id="copy-key" aria-label="Скопировать ключ комнаты" title="Скопировать ключ комнаты"><svg class="glyph" aria-hidden="true"><use href="#ic-copy"/></svg></button><button type="button" class="glass icon-button" id="show-key" aria-label="Показать QR-код комнаты" title="Показать QR-код комнаты"><svg class="glyph" aria-hidden="true"><use href="#ic-qr"/></svg></button></div>
+            </div>
+            <details id="crew-panel" open><summary>Игроки <span id="crew-count"></span></summary>
                 <div class="crew-layout">
-                    <table class="crew-table"><thead><tr><th>Сторона</th><th>Игроки</th></tr></thead><tbody id="crew-rows"></tbody></table>
-                    <figure id="room-preview" class="room-preview" hidden><figcaption>Превью карты</figcaption><canvas aria-label="Расположение баз и препятствий"></canvas></figure>
+                    <div class="glass crew-card">
+                        <table class="crew-table"><thead><tr><th>№</th><th>Игрок</th><th>Статус</th><th></th></tr></thead><tbody id="crew-rows"></tbody></table>
+                        <div class="command-row">
+                            <button id="change-room-team" type="button" aria-expanded="false" hidden>Сменить команду</button>
+                            <select id="room-team" aria-label="Свободные команды" hidden></select>
+                            <button type="button" id="reveal-key" aria-controls="invite-picker" aria-expanded="false">Подключение</button>
+                            <a href="#mcp-connection" id="mcp-open" class="text-action tonal" aria-controls="mcp-connection" aria-expanded="false">Подключить MCP</a>
+                        </div>
+                    </div>
+                    <figure id="room-preview" class="room-preview glass" hidden><figcaption>Превью карты</figcaption>
+                      <div class="terrain"><canvas aria-label="Расположение баз и препятствий"></canvas><div id="spawns"></div></div>
+                      <div id="position-row"><span id="position"></span><button type="button" id="random-position">Случайно</button></div>
+                    </figure>
                 </div>
             </details>
-            <div class="command-row">
-                <button id="resign-match" class="danger" type="button" hidden>Сдаться</button>
-                <button id="change-room-team" type="button" aria-expanded="false" hidden>Сменить команду</button>
-                <select id="room-team" aria-label="Свободные команды" hidden></select>
-                <div id="ffa-lobby" class="command-row" hidden><button id="ffa-start" type="button" class="primary" hidden>Начать матч</button>
-                    <p id="ffa-lobby-status" class="notice" role="status"></p></div>
-            </div>
             <p id="room-action-status" class="notice" role="status" hidden></p>
+            <div class="room-actions">
+                <button id="ready" type="button" hidden><svg class="glyph" aria-hidden="true"><use href="#ic-check"/></svg><span>Готов</span></button>
+                <button id="disconnect" type="button" hidden>Покинуть комнату</button>
+                <button id="resign-match" class="danger" type="button" hidden>Сдаться</button>
+                <div id="ffa-lobby" hidden><p id="ffa-lobby-status" role="status"></p>
+                    <button id="ffa-start" type="button" class="primary" hidden><svg class="glyph" aria-hidden="true"><use href="#ic-play"/></svg>Начать игру</button></div>
+            </div>
         </div>
     </section>
-
+    <dialog class="sheet" id="rename-dialog"><form id="rename-form" class="sheet-body"><h2>Название комнаты</h2>
+        <input id="rename-input" aria-label="Название комнаты" maxlength="48" required><footer><button type="button" data-cancel>Отмена</button><button type="submit" class="primary">Сохранить</button></footer></form></dialog>
+    <dialog id="colors" class="sheet"><div class="sheet-body"><h2>Цвет команды</h2><div id="swatches"></div><footer><button type="button" data-cancel>Отмена</button></footer></div></dialog>
+    <dialog id="invite-picker" class="sheet" aria-labelledby="invite-title">
+        <div class="sheet-body">
+            <h2 id="invite-title">Подключение</h2>
+            <div id="invite-kind" class="segments"><button data-code="observationCode">Наблюдатель</button><button data-code="controlCode">Управление</button></div>
+            <div class="invite-line"><output id="invite-key" class="invite-key"></output><button type="button" class="glass icon-button" id="copy-room-code" aria-label="Скопировать ключ" title="Скопировать ключ"><svg class="glyph" aria-hidden="true"><use href="#ic-copy"/></svg></button></div>
+            <div id="room-qr" class="room-qr"><canvas aria-label="QR-код приглашения"></canvas><button type="button" class="glass icon-button" id="copy-qr" aria-label="Скопировать QR-код" title="Скопировать QR-код"><svg class="glyph" aria-hidden="true"><use href="#ic-copy"/></svg></button></div>
+            <p id="invite-help" class="notice"></p><span role="status" id="copied"></span>
+            <footer><button type="button" data-cancel>Закрыть</button></footer>
+        </div>
+    </dialog>
     <section id="mission-result" class="card result-card" aria-labelledby="result-title" tabindex="-1" hidden>
         <header class="section-header">
             <div class="result-heading"><span id="result-emblem" aria-hidden="true"></span><h2 id="result-title">Итог игры</h2></div>
@@ -380,8 +413,16 @@
     </div>
 
     <div id="operation-status"></div>
+    <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
     <footer id="mobile-privacy" hidden><a href="https://w22ndc.sknt.ru/privacy/" rel="noreferrer">Конфиденциальность</a></footer>
 </main>
+<dialog id="forget-dialog" class="sheet" aria-labelledby="forget-title">
+    <form method="dialog" class="sheet-body">
+        <h2 id="forget-title">Забыть подключение?</h2>
+        <span>Данные для входа исчезнут с этого устройства. Ваше место на сервере сохранится до закрытия комнаты.</span>
+        <footer><button value="cancel" autofocus>Отмена</button><button value="forget" class="danger">Забыть</button></footer>
+    </form>
+</dialog>
 <dialog id="leave-dialog" class="leave-dialog" aria-labelledby="leave-title">
     <form method="dialog">
         <h2 id="leave-title">Покинуть комнату?</h2>
