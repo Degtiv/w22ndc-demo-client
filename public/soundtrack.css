@@ -5,15 +5,12 @@
 }
 #music-button[data-active=true] svg,
 #music-button:not([data-active=true]) .music-eq {display:none}
-.music-eq {height:21px;display:flex;align-items:center;gap:2px}
-.music-eq i {background:currentColor;border-radius:4px;width:2.5px;height:40%}
-.music-eq i:nth-child(2) {height:80%}
-.music-eq i:nth-child(3) {height:100%}
-.music-eq i:nth-child(4) {height:62%}
-#music-button[data-silent=true] .music-eq i {height:3px}
+.music-eq {width:27px;height:22px}
+#music-button[data-active=true] {background:#16233d;border-color:#94b1db80}
+#music-button[data-silent=true] .music-eq {opacity:.55}
 #music-tip,#soundtrack {
     position:fixed;z-index:200;display:grid;gap:8px;
-    width:min(344px,calc(100vw - 20px));max-height:calc(100dvh - 16px);overflow:auto;
+    width:min(358px,calc(100vw - 20px));max-height:calc(100dvh - 16px);overflow:auto;
     padding:12px 18px 15px;border:1px solid var(--outline);border-radius:26px;
     background:var(--panel);color:var(--ink);
     box-shadow:inset 0 1px 0 #ffffff17,0 12px 40px #00092754;
@@ -31,20 +28,23 @@
 #soundtrack[data-station=orbit] {--tone:#ccb8ff;--on-tone:#30145f}
 [data-theme=light] #soundtrack[data-station=pulse] {--tone:#a43f17;--on-tone:#fff}
 [data-theme=light] #soundtrack[data-station=orbit] {--tone:#6a40ad;--on-tone:#fff}
+#soundtrack[data-station=works] {--tone:#93efc8;--on-tone:#063d31}
+[data-theme=light] #soundtrack[data-station=works] {--tone:#0a7358;--on-tone:#fff}
 .music-head,.music-controls,.music-volume-row {display:flex;align-items:center;gap:4px}
 .music-head {min-height:38px;margin:-3px -6px 0 2px}
 #music-heading {font-size:1.15rem;letter-spacing:-.03em;margin-right:auto}
 #music-number,#music-level {font:.8rem var(--mono);color:var(--muted)}
 .music-channels {
-    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));position:relative;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:relative;
     isolation:isolate;background:var(--field);border-radius:24px;padding:3px;
 }
 .music-channels::before {
-    content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/3);
+    content:"";position:absolute;inset:3px auto auto 3px;width:calc(50% - 3px);height:calc(50% - 3px);
     background:var(--tone);border-radius:22px;z-index:-1;
 }
 [data-station=pulse] .music-channels::before {transform:translateX(100%)}
-[data-station=orbit] .music-channels::before {transform:translateX(200%)}
+[data-station=orbit] .music-channels::before {transform:translateY(100%)}
+[data-station=works] .music-channels::before {transform:translate(100%,100%)}
 .music-channels label {position:relative;cursor:pointer}
 .music-channels input {position:absolute;inset:0;opacity:0;margin:0;height:100%;cursor:pointer;min-height:0}
 .music-channels span {pointer-events:none;display:grid;place-items:center;min-height:37px;font-size:.86rem;color:var(--muted);border-radius:22px}
@@ -68,13 +68,9 @@
 #soundtrack:not([data-active=true]) #music-toggle path:last-child,
 #music-mute[data-silent=true] path:nth-child(2),
 #music-mute:not([data-silent=true]) path:last-child {display:none}
-.music-progress {position:relative;height:14px;color:var(--tone);overflow:hidden}
-.music-progress::before {
-    content:"";position:absolute;left:var(--played);right:0;top:5px;
-    border-radius:4px;height:4px;background:var(--line);
-}
-.music-progress div {width:var(--played);overflow:hidden;height:14px}
-.music-progress svg {display:block}
+.music-waves {display:block;width:100%;height:56px;min-width:0;margin:-3px 0 -2px}
+.music-progress {height:3px;background:var(--line);border-radius:8px;overflow:hidden}
+.music-progress::before {content:"";display:block;width:var(--played);height:100%;background:var(--tone)}
 .music-volume-row {margin:-5px 0 0 -7px}
 #soundtrack #music-volume {
     appearance:none;min-width:0;flex:1;height:36px;min-height:36px;
@@ -106,14 +102,18 @@
 @media (max-width:760px) {
     :is([data-view=lobby],[data-screen=room]) .page-header #net-info {right:-132px}
 }
+@media (max-height:455px) {
+    .music-waves {height:34px}
+    .music-head {margin-top:-6px}
+    .music-channels span {min-height:32px}
+    .music-controls {margin-top:0}
+    #soundtrack {gap:4px;padding-block:9px}
+}
 @media (max-height:365px) {
     #soundtrack {padding-block:7px;gap:3px}
     #music-hint {min-height:0}
 }
 @media (prefers-reduced-motion:no-preference) {
-    #music-button[data-active=true]:not([data-silent=true]) i {animation:radio-bar .62s ease-in-out infinite alternate var(--delay,0s)}
-    #music-button .music-eq i:nth-child(2n) {--delay:-.51s}
-    #music-button .music-eq i:nth-child(3n) {--delay:-.26s}
     #music-button:hover svg {rotate:-14deg;scale:1.15}
     #music-tip,#soundtrack {animation:radio-open var(--spring-layout)}
     #soundtrack .music-controls {animation:radio-rise var(--spring-layout) 45ms backwards}
@@ -138,10 +138,7 @@
     #music-toggle path,#music-mute path {animation:radio-pop var(--spring-fast);transform-origin:center}
     #music-volume::-webkit-slider-thumb {transition:transform var(--spring-fast)}
     #music-volume:active::-webkit-slider-thumb {transform:scale(.67,1.15)}
-    #soundtrack[data-active=true] .music-progress svg {animation:radio-wave .88s linear infinite}
 }
-@keyframes radio-wave {to {transform:translateX(-18px)}}
 @keyframes radio-pop {from {transform:scale(.3) rotate(-35deg)}}
 @keyframes radio-open {from {opacity:0;transform:translateY(-8px) scale(.83);border-radius:40px}}
 @keyframes radio-rise {from {opacity:0;transform:translateY(12px)}}
-@keyframes radio-bar {0% {transform:scaleY(.3)} 60% {transform:scaleY(1)} 100% {transform:scaleY(.6)}}

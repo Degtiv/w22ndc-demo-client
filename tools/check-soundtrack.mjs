@@ -8,9 +8,13 @@ const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
 
 try {
     const page = await browser.newPage({viewport:{width:360,height:720}});
-    const requests = [], errors = [];
+    const requests = [], errors = [], envelopes = [];
+    page.on("response", r => {
+        const name = r.url().match(/waves-(\w+)\.bin$/)?.[1];
+        if (name && r.ok()) envelopes.push(name);
+    });
     page.on("pageerror", error => errors.push(error.message));
-    page.on("request", r => { if (r.url().includes("/soundtrack/v1/")) requests.push(r.url()); });
+    page.on("request", r => { if (r.url().includes("/soundtrack/v2/")) requests.push(r.url()); });
     await page.addInitScript(() => {
         window.Audio = class extends Audio {
             constructor(...args) {
@@ -31,8 +35,20 @@ try {
     await button.click();
     await panel.waitFor({state:"visible"});
     assert.equal(requests.length, 0);
+    assert.deepEqual(envelopes, []);
     await toggle.click();
     await playing("dust-01.ogg");
+    const view = page.locator(".music-waves");
+    const picture = () => view.evaluate(canvas => canvas.toDataURL());
+    const first = await picture();
+    await page.waitForFunction(snapshot => document.querySelector(".music-waves").toDataURL() !== snapshot, first);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const still = await picture();
+    const start = await page.evaluate(() => window.testTrack.currentTime);
+    await page.waitForFunction(t => window.testTrack.currentTime > t + .3, start);
+    assert.equal(await picture(), still, "reduced motion keeps the waves still");
+    await page.emulateMedia({reducedMotion:"no-preference"});
     await page.evaluate(() => { window.testTrack.currentTime = 27; });
     await page.waitForFunction(() => !window.testTrack.seeking && window.testTrack.currentTime >= 27);
     await toggle.click();
@@ -40,10 +56,11 @@ try {
     await toggle.click();
     await playing("dust-01.ogg");
     assert(await page.evaluate(() => window.testTrack.currentTime >= 27));
-    for (const style of ["pulse","orbit"]) {
+    for (const style of ["pulse","works","orbit"]) {
         await page.locator('[name="music"][value="'+style+'"]').check();
         await playing(style+"-01.ogg");
     }
+    assert.deepEqual(envelopes.sort(), ["dust","orbit","pulse","works"]);
     await page.locator("#music-next").click();
     await playing("orbit-02.ogg");
     await page.locator("#music-prev").click();

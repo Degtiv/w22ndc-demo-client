@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
     private static final int BACKGROUND = 0xff11151d;
-    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v1/; frame-src 'none'; object-src 'none'; "
+    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v2/; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
@@ -313,7 +313,7 @@ public final class MainActivity extends Activity {
             var uri = request.getUrl();
             // The WebView media stack handles byte ranges and cancellation for the radio.
             if ("GET".equals(request.getMethod()) && !request.isForMainFrame()
-                    && uri.toString().matches("https://w22ndc[.]sknt[.]ru/soundtrack/v1/(dust|pulse|orbit)-[0-9]{2}[.]ogg")) {
+                    && uri.toString().matches("https://w22ndc[.]sknt[.]ru/soundtrack/v2/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
                 return null;
             }
             if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
@@ -325,10 +325,11 @@ public final class MainActivity extends Activity {
             String type = switch (file) {
                 case "index.html" -> "text/html";
                 case "styles.css", "menu.css", "soundtrack.css" -> "text/css";
+                case "waves-dust.bin", "waves-pulse.bin", "waves-orbit.bin", "waves-works.bin" -> "application/octet-stream";
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
-                case "client.js", "menu.js", "soundtrack.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
+                case "client.js", "menu.js", "soundtrack.js", "radio-waves.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
                      "locator-view.js", "map-controls.js", "map-actions.js", "selection-hud.js", "tactical-map.js", "tactical-symbols.js", "tactical-scene.js",
                      "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
                 default -> file.matches("models/(game|distant|world)/[a-z0-9-]+[.]glb") ? "model/gltf-binary" : null;

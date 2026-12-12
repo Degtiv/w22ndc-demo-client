@@ -21,12 +21,12 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.32-00";
+    public static final String VERSION = "0.0.32-01";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
     private static final String CONTENT_SECURITY_POLICY =
-        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v1/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v2/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     private static final String CAMERA_MISSION = "camera-training";
     private static final String PVP = "artifact-hunt", FFA = "ffa";
     private static final Set<String> MISSIONS = Set.of("recon", "assembly", "training-range", "wave-speedlink",
@@ -64,6 +64,11 @@ public class DemoClient {
         assets = Map.ofEntries(
             Map.entry("/", asset("index.html", "text/html; charset=utf-8")),
             Map.entry("/menu.js", asset("menu.js", "text/javascript; charset=utf-8")),
+            Map.entry("/radio-waves.js", asset("radio-waves.js", "text/javascript; charset=utf-8")),
+            Map.entry("/waves-dust.bin", asset("waves-dust.bin", "application/octet-stream")),
+            Map.entry("/waves-pulse.bin", asset("waves-pulse.bin", "application/octet-stream")),
+            Map.entry("/waves-orbit.bin", asset("waves-orbit.bin", "application/octet-stream")),
+            Map.entry("/waves-works.bin", asset("waves-works.bin", "application/octet-stream")),
             Map.entry("/soundtrack.js", asset("soundtrack.js", "text/javascript; charset=utf-8")),
             Map.entry("/soundtrack.css", asset("soundtrack.css", "text/css; charset=utf-8")),
             Map.entry("/field.css", asset("field.css", "text/css; charset=utf-8")),
@@ -169,7 +174,7 @@ public class DemoClient {
                 error(exchange, 405, "METHOD_NOT_ALLOWED");
                 return;
             }
-            if (path.matches("/soundtrack/v1/(dust|pulse|orbit)-[0-9]{2}[.]ogg")) {
+            if (path.matches("/soundtrack/v2/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
                 soundtrack(exchange, path);
                 return;
             }
