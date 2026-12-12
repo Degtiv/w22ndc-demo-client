@@ -482,13 +482,27 @@ button:disabled { opacity: .52; cursor: default; }
     margin: 0 14px 14px;
 }
 #drone-model-panel summary { cursor: pointer; }
-#drone-model-panel .button-group { margin: 10px 0; }
+#drone-model-panel .button-group {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    max-height: min(27dvh, 156px);
+    overflow-y:auto;
+    margin:10px auto;
+    border-radius:14px;
+}
+#drone-model-panel .button-group button {
+    flex:none;
+    white-space:nowrap;
+    border-radius:16px;
+}
 #drone-model-panel canvas {
     display: block;
-    width: min(100%, 480px);
+    margin-inline: auto;
+    width: min(100%, 760px, 100dvh);
     height: auto;
     border-radius: 12px;
-    background: #253147;
+    background: radial-gradient(ellipse at 50% 45%, #374d67, #142137);
     cursor: grab;
     touch-action: none;
 }
@@ -846,8 +860,8 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 }
 
 .android-client :is(#resign-match,#pvp-cargo,#pvp-ammo,
-    #mission-goal,.command-console,.roster-line,#map-object-actions,#map-inspect-model,
-    #play-controls,.map-key,#telemetry-panel,.campaign-card,#drone-model-panel,
+    #mission-goal,.command-console,.roster-line,#map-object-actions,
+    #play-controls,.map-key,#telemetry-panel,.campaign-card,
     #debug-focus,#debug-camera .button-group,#camera-panel .camera-actions) { display:none; }
 .android-client #connection { grid-template-columns:minmax(0,1fr); }
 .android-client #map-command-bar { display:block; }

@@ -1,3 +1,5 @@
+import {modelMounts,obstacleKind,starter,worldNames} from "./model-layout.js";
+
 export const partNames = {
     "hull-xs":"Корпус XS","hull-s":"Корпус S","hull-m":"Корпус M","hull-l":"Корпус L",
     jet:"Полётный двигатель","motor-light":"Лёгкий электродвигатель","motor-heavy":"Мощный электродвигатель",
@@ -11,7 +13,38 @@ export const partNames = {
     "left-large":"Левая тяжёлая гусеница","right-large":"Правая тяжёлая гусеница",
     "conveyor-components":"Детали конвейера","bridge-crane":"Мостовой кран",artifact:"Артефакт",scrap:"Повреждённая деталь"
 };
-const worldModels=new Set(["center","wall","hill","pile-1","pile-2","pile-3","pile-1-far","pile-2-far","pile-3-far"]);
+// Use only the models and contacts the server has actually revealed. A missed
+// contact or an unidentified unit must not resolve to an invented loadout.
+export function markerModel(m) {
+    if(!m || m.stale || m.kind==="reported")return null;
+    switch(m.kind){
+        case "pile":return pileKey(m.pileId??m.objectId);
+        case "wall":return obstacleKind(m.width,m.depth??m.height,m.heightMeters);
+        case "wagon":return "trailer";
+        case "center":case "workshop":case "target":case "pad":case "artifact":return m.kind;
+    }
+    const parts=installedParts(m);
+    if(parts.length)return parts;
+    if(m.kind==="collector" && m.unitId==="collector")return starter;
+    if(m.xsHull)return ["hull-xs",...(m.battery===false?[]:["cell"])];
+    if(m.kind==="wreck")return "scrap";
+    return null;
+}
+export function cameraModel(shape,model) {
+    const {kind,id,widthMeters:w,depthMeters:d,heightMeters:h}=shape;
+    if(kind==="DRONE"){
+        const parts=installedParts(model);
+        return parts.length?parts:model?.xsHull?["hull-xs",...(model.battery?["cell"]:[])]:null;
+    }
+    if(kind==="WALL"){
+        // Debug frames also expose the FFA workshop as its FieldLayout.shop collision solid.
+        if(w===5&&d===5&&h===4)return "workshop";
+        return obstacleKind(w,d,h);
+    }
+    if(kind==="PILE")return pileKey(id);
+    if(kind==="TARGET"&&id?.startsWith("artifact:"))return "artifact";
+    return ({CENTER:"center",WORKSHOP:"workshop",PAD:"pad",TRAILER:"trailer",TARGET:"target",HILL:"hill"})[kind]??null;
+}
 const colors={BLUE:"#3798ff", RED:"#ff344e", GREEN:"#30de80", AMBER:"#ffb935"};
 const templates=new Map();
 const types={FLIGHT_ENGINE:"jet",PROCESSOR:"cpu",LOCATOR:"locator",PHOTO_CAMERA:"camera-photo",VIDEO_CAMERA:"camera-video",
@@ -62,9 +95,9 @@ function matte(material, color) {
     return m;
 }
 async function load(three,kind,tier) {
-    const folder=worldModels.has(kind)?"world":tier;
-    if (!worldModels.has(kind) && !Object.hasOwn(partNames,kind)) throw Error("Unknown model "+kind);
-    const key=folder+"/"+kind;
+    const world=Object.hasOwn(worldNames,kind);
+    if(!world&&!Object.hasOwn(partNames,kind))throw Error("Unknown model "+kind);
+    const key=world?"world/"+kind+(tier==="distant"?"-far":""):tier+"/"+kind;
     if (!templates.has(key)) {
         const loading=new three.GLTFLoader().loadAsync("/models/"+key+".glb").then(({scene})=>{
             const bounds=new three.Box3().setFromObject(scene);
@@ -83,7 +116,7 @@ async function instance(three,kind,team,tier) {
     if (!variants.has(key)) {
         const node=scene.clone(true), mats=new Map(), tint=new three.Color(colors[key]??"#81a8aa");
         const replace=m=>{
-            if (!/^TEAM_LIGHT(_MASK)?(?:\.\d+)?$/.test(m.name)) return m;
+            if (key==="NEUTRAL" || !/^TEAM_LIGHT(_MASK)?(?:\.\d+)?$/.test(m.name)) return m;
             if (!mats.has(m)) mats.set(m,matte(m,tint));
             return mats.get(m);
         };
@@ -102,21 +135,15 @@ async function assemble(three,parts,team,tier) {
     const hull=items[hullIndex], h=hull.userData.size;
     // Use the same physical sockets as the C++ assembly, regardless of inventory order.
     // Custom builds with unmatched parts still use the general layout below.
-    const mounts=hull.userData.mounts;
-    if (mounts && parts.length>1) {
-        const remaining=mounts.slice();
-        const layout=parts.map(key=>{
-            const index=remaining.findIndex(m=>m.key===key);
-            return index<0 ? null : remaining.splice(index,1)[0];
+    const layout=modelMounts(parts,hull.userData.mounts);
+    if(layout){
+        items.forEach((item,i)=>{
+            item.position.fromArray(layout[i].at);
+            item.rotation.y=layout[i].yaw;
+            item.scale.setScalar(layout[i].scale??1);
+            root.add(item);
         });
-        if (layout.every(Boolean)) {
-            items.forEach((item,i)=>{
-                item.position.fromArray(layout[i].at);
-                item.rotation.y=layout[i].yaw;
-                root.add(item);
-            });
-            return root;
-        }
+        return root;
     }
     const trackLift=items.reduce((height,item,i)=>/^(left|right)-/.test(parts[i])?Math.max(height,item.userData.size.y*.32):height,0);
     hull.position.y=trackLift;root.add(hull);

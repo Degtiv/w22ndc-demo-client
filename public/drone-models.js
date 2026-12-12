@@ -1,4 +1,5 @@
 import { makeAsset, partNames } from "./world-models.js";
+import {worldNames} from "./model-layout.js";
 const TEAM_LIGHT = {
     BLUE: "#75bdff",
     RED: "#ff7f69",
@@ -28,7 +29,9 @@ export function lightScene(three, scene) {
     key.position.set(3, 5, 4);
     const rim = new three.DirectionalLight(0xc3deff, 1.05);
     rim.position.set(-4, 2, -3);
-    scene.add(new three.HemisphereLight(0xf4f8ff, 0x7d91a7, 1.7), key, rim);
+    const fill=new three.DirectionalLight(0xffead9,1.3);
+    fill.position.set(-2,3,4);
+    scene.add(new three.HemisphereLight(0xfff9f0, 0x889ab0, 2.15), key, rim, fill);
 }
 
 async function makeRenderer() {
@@ -65,6 +68,50 @@ async function makeRenderer() {
         const context = canvas.getContext("2d");
         context.clearRect(0, 0, width, height);
         context.drawImage(renderer.domElement, 0, 0);
+        return root.userData.dimensions;
+    };
+}
+
+// The inspector and map share a single context. Cache only the model image,
+// never a contact, its position, inventory counts, or visibility information.
+let graphics;
+function sharedRenderer(){return graphics??=makeRenderer()}
+export function mapImages(redraw){
+    const cache=new Map(),queue=[];
+    let running=false;
+    async function next(){
+        if(!queue.length){running=false;return}
+        running=true;
+        const {key,kind,team,tier}=queue.shift();
+        try{
+            const draw=await sharedRenderer();
+            const image=document.createElement("canvas");
+            const n=image.width=image.height=tier==="game"?384:144;
+            // Keep the map plane parallel to the camera. Elevate the front edge of
+            // structures slightly so doors and work bays remain distinguishable.
+            const pitch=Array.isArray(kind)||kind==="hill"?Math.PI/2-.00001:1.24;
+            const size=await draw(kind,team,image,0,pitch,.51,()=>true,tier);
+            const factor=n/(size.length()*1.02);
+            const w=Math.min(n,Math.ceil(size.x*factor)+2);
+            const h=Math.min(n,Math.ceil((size.z*Math.sin(pitch)+size.y*Math.cos(pitch))*factor)+2);
+            cache.set(key,{image,w,h});
+            if(cache.size>64)cache.delete(cache.keys().next().value);
+            redraw();
+        }catch{
+            cache.set(key,{retryAt:performance.now()+15000});
+        }
+        requestAnimationFrame(next);
+    }
+    return (kind,team,extent)=>{
+        const tier=extent>95?"game":"distant";
+        const key=JSON.stringify([kind,team,tier]),hit=cache.get(key);
+        if(hit?.image)return hit;
+        if((!cache.has(key)||hit?.retryAt<=performance.now())&&queue.length<32){
+            cache.set(key,null);
+            queue.push({key,kind,team,tier});
+            if(!running){running=true;requestAnimationFrame(next)}
+        }
+        return cache.get(JSON.stringify([kind,team,tier==="game"?"distant":"game"]))??null;
     };
 }
 
@@ -100,7 +147,7 @@ export class DroneModels {
     }
 
     renderer() {
-        this.graphics ??= makeRenderer();
+        this.graphics ??= sharedRenderer();
         return this.graphics;
     }
 
@@ -117,7 +164,7 @@ export class DroneModels {
         this.buttons=kinds.map(kind=>{
             const button=document.createElement("button");
             button.type="button";button.className="tonal";button.dataset.droneModel=kind;
-            button.textContent=kind==="assembly"?"Сборка":partNames[kind]??kind;
+            button.textContent=kind==="assembly"?"Сборка":partNames[kind]??worldNames[kind]??kind;
             button.addEventListener("click",()=>{this.asset=kind;this.updateViewer()});
             container.append(button);return button;
         });
@@ -135,7 +182,12 @@ export class DroneModels {
         try {
             const render = await this.renderer();
             if (request !== this.renderId) return;
-            await render(asset==="assembly"?this.assembly:asset, this.teams[asset], this.canvas, this.azimuth, this.elevation, .45, () => request === this.renderId);
+            const width=Math.min(1200,Math.max(480,Math.round(this.canvas.clientWidth*(window.devicePixelRatio||1))));
+            if(this.canvas.width!==width){
+                this.canvas.width=width;
+                this.canvas.height=Math.round(width*.6);
+            }
+            await render(asset==="assembly"?this.assembly:asset, this.teams[asset], this.canvas, this.azimuth, this.elevation, .48, () => request === this.renderId);
             if (request !== this.renderId) return;
             this.canvas.dataset.asset = asset;
             this.status.textContent = "";

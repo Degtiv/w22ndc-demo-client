@@ -1,4 +1,4 @@
-import { installedParts, pileKey } from "./world-models.js";
+import { cameraModel } from "./world-models.js";
 import { terrain } from "./ffa-terrain.js";
 import { lightScene, makeDroneAsset, teamColor } from "./drone-models.js";
 
@@ -47,43 +47,50 @@ export async function createScene(canvas) {
     }
 
     const hills=new three.Group();
+    hills.visible=false;
     scene.add(hills);
     let hillLoad;
     function loadHills() {
         hillLoad ??= makeDroneAsset(three,"hill",null,"native","distant").then(hill=>{
             for(const [x,y] of terrain.centers){
                 const copy=hill.clone(true);
-                copy.position.set(x,hill.userData.height/2,y);
+                const span=(terrain.samples-1)*terrain.spacing;
+                const d=copy.userData.dimensions,peak=Math.max(...terrain.heights);
+                copy.scale.set(span/d.x,peak/d.y,span/d.z);
+                copy.position.set(x,peak/2,y);
                 hills.add(copy);
             }
         }).catch(()=>{hillLoad=null;});
     }
     function appearance(node,item,dist){
         const {shape,model,team}=item;
-        const parts=installedParts(model,model?.xsHull?["hull-xs",...(model.battery?["cell"]:[])]:[]);
-        const kind=shape.kind==="DRONE"?parts.length?parts:null:shape.kind==="CENTER"?"center":
-            shape.kind==="PILE"?pileKey(shape.id):shape.kind==="WALL"?"wall":null;
-        if(!kind){node.failed=true;return;}
+        const kind=cameraModel(shape,model);
+        if(!kind){
+            // A contact can lose identification while remaining in view.
+            node.signature=null;node.pending=false;
+            if(node.asset){node.root.remove(node.asset);node.asset=null;node.root.add(node.proxy)}
+            node.failed=false;
+            return;
+        }
         const pixels=canvas.height*camera.zoom*Math.max(shape.widthMeters,shape.depthMeters,shape.heightMeters)/Math.max(1,dist);
-        const tier=pixels>(node.tier==="game"?72:96)?"game":"distant";
-        const assetKey=shape.kind==="PILE" && tier==="distant"?kind+"-far":kind;
-        const signature=JSON.stringify([assetKey,team,Array.isArray(kind)?tier:"world"]);
+        // A wide hysteresis band avoids loading two tiers on every zoom step.
+        const tier=pixels>(node.tier==="game"?92:128)?"game":"distant";
+        const signature=JSON.stringify([kind,team,tier]);
         if(node.signature===signature && (!node.failed || performance.now()<node.retryAt))return;
-        node.signature=signature;node.tier=tier;node.failed=false;
-        const loading=makeDroneAsset(three,assetKey,team,"native",tier);
-        const withFallback=Array.isArray(assetKey)
-            ? loading.catch(()=>makeDroneAsset(three,assetKey,team,"native",tier==="game"?"distant":"game"))
-            : loading;
+        node.signature=signature;node.tier=tier;node.failed=false;node.pending=true;
+        const withFallback=makeDroneAsset(three,kind,team,"native",tier)
+            .catch(()=>makeDroneAsset(three,kind,team,"native",tier==="game"?"distant":"game"));
         void withFallback.then(asset=>{
             if(nodes.get(shape.id)!==node || node.signature!==signature)return;
             if(node.asset)node.root.remove(node.asset);
+            node.pending=false;
             node.asset=asset;node.root.remove(node.proxy);node.root.add(asset);
             fit(node,shape);
         }).catch(error=>{
             if(nodes.get(shape.id)!==node || node.signature!==signature)return;
-            node.failed=true;
+            node.pending=false;node.failed=true;
             node.retryAt=performance.now()+10000;
-            console.warn("DEBUG_SCOUT: model load failed",shape.id,assetKey,error);
+            console.warn("DEBUG_SCOUT: model load failed",shape.id,kind,error);
         });
     }
     function fit(node,shape){
@@ -93,7 +100,10 @@ export async function createScene(canvas) {
         if(!asset)return;
         if(shape.kind!=="DRONE"){
             const d=asset.userData.dimensions;
-            asset.scale.set(shape.widthMeters/d.x,shape.heightMeters/d.y,shape.depthMeters/d.z);
+            const turn=shape.kind==="WALL" && shape.widthMeters<shape.depthMeters;
+            asset.rotation.y=turn?Math.PI/2:0;
+            asset.scale.set((turn?shape.depthMeters:shape.widthMeters)/d.x,shape.heightMeters/d.y,
+                (turn?shape.widthMeters:shape.depthMeters)/d.z);
         }
         asset.position.y=(asset.userData.height*asset.scale.y-shape.heightMeters)/2;
     }
@@ -110,7 +120,7 @@ export async function createScene(canvas) {
             camera.position.set(position.x,up,position.y);
             camera.lookAt(position.x + Math.cos(yaw) * Math.cos(pitch), up + Math.sin(pitch),
                 position.y + Math.sin(yaw) * Math.cos(pitch));
-            hills.visible=frame.objects.some(item=>Array.isArray(item.model?.parts)) || hillLoad!=null;
+            hills.visible ||= frame.objects.some(item=>Array.isArray(item.model?.parts));
             if(hills.visible)loadHills();
             const groundSize = RENDER_RANGE * 2;
             floor.scale.set(Math.min(frame.mapWidth,groundSize),.2,Math.min(frame.mapHeight,groundSize));
@@ -129,7 +139,7 @@ export async function createScene(canvas) {
                 node.root.position.set(shape.position.x,shape.altitudeMeters+shape.heightMeters/2,shape.position.y);
                 const q=item.orientation;
                 if(q) node.root.quaternion.set(q.x,q.y,q.z,q.w);
-                else if (shape.kind==="DRONE") node.root.rotation.set(0,-headingRadians,0);
+                else node.root.rotation.set(0,-(headingRadians??0),0);
                 fit(node,shape);
             }
             for (const [id,node] of nodes) if (!seen.has(id)) remove(id,node);
@@ -140,12 +150,13 @@ export async function createScene(canvas) {
             let loading=0, failed=0;
             for(const node of nodes.values()){
                 if(node.failed)failed++;
-                else if(!node.asset)loading++;
+                else if(node.pending)loading++;
             }
             return {loading,failed};
         },
         clear() {
             for (const [id,node] of nodes) remove(id,node);
+            hills.visible=false;
             renderer.clear();
         }
     };

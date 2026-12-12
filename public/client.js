@@ -1,5 +1,5 @@
 import {createMenu} from "./menu.js";
-import { installedParts, partKey } from "./world-models.js";
+import { installedParts, partKey, markerModel } from "./world-models.js";
 import { drawTacticalMap,drawOverview,portrait } from "./tactical-map.js";
 import { MAP_SYMBOLS, footprintScreenBounds, unitMarker, unitSymbol } from "./tactical-symbols.js";
 import { mapOrders, withObservedObjects,markerKey,inSight,locatorCoverage } from "./tactical-scene.js";
@@ -12,7 +12,7 @@ import { bindSteering, Speedlink } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION } from "./camera.js";
 import { projectLocatorView } from "./locator-view.js";
 import { DRAG_THRESHOLD, formation, hitMarker, rectangle, toWorld, unitsInRectangle } from "./map-controls.js";
-import { DroneModels, teamColor as modelTeamColor } from "./drone-models.js";
+import { DroneModels, mapImages, teamColor as modelTeamColor } from "./drone-models.js";
 import { DebugCameraPanel } from "./debug-camera.js";
 
 const form = document.querySelector("#connection");
@@ -36,6 +36,7 @@ const roomActionStatus = document.querySelector("#room-action-status");
 const canvas = document.querySelector("#map");
 const context = canvas.getContext("2d");
 const droneModels = new DroneModels(document.querySelector("#drone-model-panel"));
+const fieldImage=mapImages(()=>{if(session && root.dataset.screen==="field")drawMap()});
 const mapEmpty = document.querySelector("#map-empty");
 const mapScale = document.querySelector("#map-scale");
 const mapUnits = document.querySelector("#map-units");
@@ -661,7 +662,7 @@ function drawMap() {
         for(const entry of [book.current,...book.queue]) if(entry)
             orders.push({...entry,unitId:id,active:entry===book.current});
     }
-    drawTacticalMap(context,scene,{xAt,yAt,scale,width,height},mapSelection,orders,inspectedKey);
+    drawTacticalMap(context,scene,{xAt,yAt,scale,width,height,image:fieldImage},mapSelection,orders,inspectedKey);
     context.restore();
 
     if (mapDestination && performance.now() < mapDestination.expires) {
@@ -1178,10 +1179,10 @@ function updateObserverControls(state) {
     newMissionButton.disabled = findRoomsButton.disabled = joinRoomButton.disabled = !!creation;
     if (session?.scenario===FFA && state?.phase==="WAITING") updateFfaLobby(session,state);
     const cameras=battleNav.querySelector('[data-screen="systems"]');
-    cameras.hidden=!(session?.scenario===CAMERA_MISSION && state?.camera) && debugCamera.panel.hidden;
+    updateMapControls();
+    cameras.hidden=!(session?.scenario===CAMERA_MISSION && state?.camera) && debugCamera.panel.hidden && droneModels.panel.hidden;
     if (cameras.hidden && root.dataset.screen==="systems") showBattleScreen("field");
     cameraPanel.sync(session,state,root.dataset.screen==="systems");
-    updateMapControls();
 }
 
 function competitiveStatus(state) {
@@ -2168,6 +2169,7 @@ function updateMapControls() {
     if (android) {
         mapCommandBar.hidden = !session?.latest || session.latest.phase==="WAITING";
         renderSelectionHud();
+        updateDroneModels();
         return;
     }
     const enabled = mapOrdersAvailable();
@@ -2214,20 +2216,23 @@ function updateDroneModels() {
         return;
     }
     const id = mapSelection.size===1 ? [...mapSelection][0] : null;
-    if (!id) {droneModels.update([]);mapInspectModel.hidden=true;return;}
-    const marker = scene.markers.find(item => id && item.unitId === id);
+    const marker = inspectedMarker() || scene.markers.find(item => id && item.unitId === id);
     if (!marker) { droneModels.update([]); mapInspectModel.hidden=true; return; }
-    const selectedParts=marker?.parts?.length?marker.parts:marker?.xsHull?["hull-xs",...(marker.battery===false?[]:["cell"])]:
-        marker?.kind==="collector"?["hull-m"]:[];
+    const model=markerModel(marker);
+    const selectedParts=Array.isArray(model)?model:model?[model]:[];
     const modelKinds = new Set(selectedParts);
     const teams = {};
-    const competitiveUnit = state?.arena?.units.find(item => item.id === id);
+    const competitiveUnit = id && state.arena?.units.find(item => item.id === id);
     const campaignParts = id === "collector" ? [state?.heldPart ?? state?.collector?.heldPart,
         ...(state?.cargo ?? state?.collector?.cargo?.parts ?? [])]
         : ["assembled", "combat"].includes(id) ? state?.assembledDrone?.build?.parts
         : id === "recovered" ? state?.recovered?.systems?.parts : state?.systems?.parts;
-    const parts = competitiveUnit ? [competitiveUnit.heldPart, ...competitiveUnit.cargo, ...(competitiveUnit.tow ?? [])]
+    // Never mix the selected actor's private cargo into a contact's model list.
+    const parts = !id || marker.unitId!==id ? [] : competitiveUnit
+        ? [competitiveUnit.heldPart, ...(competitiveUnit.cargo??[]), ...(competitiveUnit.tow ?? [])]
         : campaignParts ?? [];
+    if(marker.asset)modelKinds.add(marker.asset);
+    if(marker.artifact)modelKinds.add("artifact");
     for (const part of parts) {
         const key=partKey(part);if(key)modelKinds.add(key);
     }

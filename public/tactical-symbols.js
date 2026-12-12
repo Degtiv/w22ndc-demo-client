@@ -47,7 +47,8 @@ export function markerHeading(marker) {
 export function symbolSize(marker, scale) {
     if (!unitMarker(marker)) return { width:marker.kind === "center" || marker.kind === "workshop" ? 27 : 17, height:17 };
     const { hull, air } = unitSymbol(marker);
-    const minimum = HULL_SIZE[hull] ?? HULL_SIZE.s;
+    const normal=HULL_SIZE[hull]??HULL_SIZE.s;
+    const minimum=scale>=6?Math.max(normal,Math.min(33,scale*4)):normal;
     const shape = worldFootprint(marker);
     if (!shape) return {width:minimum,height:air === false ? minimum * .62 : minimum};
     if (shape.radius) {

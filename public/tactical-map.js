@@ -1,5 +1,7 @@
 import { terrain } from "./ffa-terrain.js";
 import {markerKey} from "./tactical-scene.js";
+import {markerModel} from "./world-models.js";
+import {obstacleKind} from "./model-layout.js";
 import { MAP_SYMBOLS, TEAM_COLORS, markerHeading, symbolScreenBounds, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
 
 const WORLD_STROKE = "#8195b4";
@@ -106,6 +108,22 @@ function contours(grid) {
 
 const relief = contours(terrain);
 
+function modelImage(ctx,view,kind,team,w,h,heading=0,fit=false) {
+    if(!view.image || view.scale<3.5 || !kind || Math.max(w,h)<24)return false;
+    const sprite=view.image(kind,team,Math.max(w,h));
+    if(!sprite?.image)return false;
+    const {image,w:sourceW,h:sourceH}=sprite;
+    if(fit){
+        const scale=Math.min(w/sourceW,h/sourceH);
+        w=sourceW*scale;h=sourceH*scale;
+    }
+    ctx.save();
+    ctx.rotate(heading);
+    ctx.drawImage(image,(image.width-sourceW)/2,(image.height-sourceH)/2,sourceW,sourceH,-w/2,-h/2,w,h);
+    ctx.restore();
+    return true;
+}
+
 function drawRelief(ctx, view) {
     const { xAt,yAt,scale,width,height } = view;
     const { samples,spacing,centers } = terrain;
@@ -113,6 +131,12 @@ function drawRelief(ctx, view) {
     for (const [cx,cy] of centers) {
         const x = xAt(cx)-span/2, y = yAt(cy)-span/2, step = spacing*scale;
         if (x > width || x+span < 0 || y > height || y+span < 0) continue;
+        if(span>=96){
+            ctx.save();ctx.translate(x+span/2,y+span/2);
+            ctx.globalAlpha=.55;
+            modelImage(ctx,view,"hill",null,span,span);
+            ctx.restore();
+        }
         ctx.strokeStyle = "#42666e";
         ctx.lineWidth = 1;
         for (const {level,lines} of relief.levels) {
@@ -246,8 +270,27 @@ function drawObject(ctx, kind) {
     }
 }
 
+// Keep hit testing and the minimum tactical symbol independent of the model.
+function displaySize(marker,view){
+    const size=symbolSize(marker,view.scale);
+    if(!view.image||view.scale<3.5||unitMarker(marker)||marker.stale||marker.kind==="reported"||marker.outline)return size;
+    const shape=worldFootprint(marker);
+    if(shape){
+        const w=(shape.width??shape.radius*2)*view.scale,h=(shape.depth??shape.radius*2)*view.scale;
+        if(Math.max(w,h)>=24)return {width:w,height:h};
+    }else if(view.scale>=5){
+        const d=Math.min(64,Math.max(28,view.scale*2));
+        return {width:d,height:d};
+    }
+    return size;
+}
+function displayBounds(marker,view){
+    if(unitMarker(marker))return symbolScreenBounds(marker,view.scale);
+    const {width,height}=displaySize(marker,view);
+    return {x:width/2,y:height/2};
+}
 function drawMarker(ctx, marker, view, selected) {
-    const size = symbolSize(marker,view.scale);
+    const size = displaySize(marker,view);
     ctx.save();
     ctx.translate(view.xAt(marker.x),view.yAt(marker.y));
     ctx.strokeStyle = TEAM_COLORS[marker.team] ?? MAP_SYMBOLS[marker.kind]?.[1] ?? "#a9bed6";
@@ -259,8 +302,25 @@ function drawMarker(ctx, marker, view, selected) {
         ctx.globalAlpha = .62;
         ctx.setLineDash([3,3]);
     }
-    if (unitMarker(marker)) drawUnit(ctx,marker,size,selected);
-    else drawObject(ctx,marker.kind);
+    const unit=unitMarker(marker),heading=markerHeading(marker);
+    const kind=view.image && !marker.outline ? markerModel(marker):null;
+    const painted=modelImage(ctx,view,kind,marker.team,size.width,size.height,heading,
+        unit || marker.kind==="wagon");
+    if(!painted){
+        if(unit)drawUnit(ctx,marker,size,selected);
+        else drawObject(ctx,marker.kind);
+    }else if(unit){
+        ctx.save();ctx.rotate(heading);
+        if(marker.kind==="wreck") {
+            stroke(ctx,[[-5,-5],[5,5]]);stroke(ctx,[[-5,5],[5,-5]]);
+        }else{
+            const r=size.width*.5;
+            stroke(ctx,[[r-1,-4],[r+4,0],[r-1,4]]);
+            stroke(ctx,[[-r*.67,size.height*.48],[r*.67,size.height*.48]]);
+        }
+        ctx.restore();
+        if(selected)drawModuleMarks(ctx,unitSymbol(marker),true,size);
+    }
     ctx.setLineDash([]);
     if (marker.artifact && marker.kind !== "artifact") {
         ctx.strokeStyle = MAP_SYMBOLS.artifact[1];
@@ -272,7 +332,7 @@ function drawMarker(ctx, marker, view, selected) {
     }
     if (selected) {
         ctx.strokeStyle = INK;
-        const bounds = symbolScreenBounds(marker,view.scale);
+        const bounds = displayBounds(marker,view);
         const w = bounds.x + 8, h = bounds.y + 7;
         for (const sx of [-1,1]) for (const sy of [-1,1])
             stroke(ctx,[[sx*(w-5),sy*h],[sx*w,sy*h],[sx*w,sy*(h-5)]]);
@@ -336,7 +396,7 @@ function drawOrders(ctx, markers, view, orders) {
 
 function labels(ctx, markers, view, selection) {
     const boxes = markers.map(marker => {
-        const {x,y} = symbolScreenBounds(marker,view.scale);
+        const {x,y} = displayBounds(marker,view);
         return {x:view.xAt(marker.x)-x-4,y:view.yAt(marker.y)-y-6,w:x*2+8,h:y*2+12};
     });
     const written = [];
@@ -350,7 +410,7 @@ function labels(ctx, markers, view, selection) {
             : (view.scale >= 3 || ["center","workshop","artifact"].includes(marker.kind) ? marker.label : null);
         if (!label) continue;
         const x = view.xAt(marker.x), y = view.yAt(marker.y);
-        const half = symbolScreenBounds(marker,view.scale);
+        const half = displayBounds(marker,view);
         const w = ctx.measureText(label).width+4, h = 14;
         const offsets = [[half.x+9,-7],[-w-half.x-9,-7],[-w/2,half.y+10],[-w/2,-half.y-24]];
         const box = offsets.map(([dx,dy])=>({x:x+dx,y:y+dy,w,h})).find(b=>b.x>=0 && b.y>=0 &&
@@ -421,7 +481,12 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
     for (const wall of scene.walls) {
         const w = wall.width*scale, h = wall.height*scale;
         const x = xAt(wall.x)-w/2, y = yAt(wall.y)-h/2;
+        if(x>view.width||y>view.height||x+w<0||y+h<0)continue;
         ctx.fillStyle = "#27374d"; ctx.fillRect(x,y,w,h);
+        ctx.save();ctx.translate(x+w/2,y+h/2);
+        modelImage(ctx,view,obstacleKind(wall.width,wall.height,wall.heightMeters),null,
+            Math.max(w,h),Math.min(w,h),h>w?Math.PI/2:0);
+        ctx.restore();
         ctx.strokeStyle = inspected===markerKey({...wall,kind:"wall"}) ? INK : WORLD_STROKE; ctx.lineWidth = 1; ctx.strokeRect(x,y,w,h);
         if (Number.isFinite(wall.heightMeters) && w > 26 && h > 13) {
             ctx.fillStyle = "#c4d2e5";
@@ -439,7 +504,7 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
     }
     drawOrders(ctx,visible,view,orders);
     const markers = visible.filter(m=>{
-        const {x,y} = symbolScreenBounds(m,scale);
+        const {x,y} = displayBounds(m,view);
         return xAt(m.x)>-x-16 && yAt(m.y)>-y-16 && xAt(m.x)<view.width+x+16 && yAt(m.y)<view.height+y+16;
     })
         .sort((a,b) => Number(unitMarker(a))-Number(unitMarker(b)));
