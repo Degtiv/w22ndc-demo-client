@@ -99,7 +99,8 @@ async function load(three,kind,tier) {
     if(!world&&!Object.hasOwn(partNames,kind))throw Error("Unknown model "+kind);
     const key=world?"world/"+kind+(tier==="distant"?"-far":""):tier+"/"+kind;
     if (!templates.has(key)) {
-        const loading=new three.GLTFLoader().loadAsync("/models/"+key+".glb").then(({scene})=>{
+        const url = new URL("./models/"+key+".glb", import.meta.url);
+        const loading=new three.GLTFLoader().loadAsync(url.href).then(({scene})=>{
             const bounds=new three.Box3().setFromObject(scene);
             const size=bounds.getSize(new three.Vector3());
             // Center on the horizontal footprint, leave the base at local height zero.

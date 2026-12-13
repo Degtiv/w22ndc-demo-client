@@ -118,6 +118,8 @@ const unitOptions = [...unit.options].map(option => [option.value,option.textCon
 const FFA_UNIT = {SCOUT:"Разведдрон",COLLECTOR:"Сборщик",LIGHT:"Лёгкий боевой дрон",MEDIUM:"Средний гусеничный",
     LARGE:"Тяжёлый танк",DEBUG_SCOUT:"DEBUG_SCOUT"};
 const serverInput = form.elements.server;
+const webVersion = document.querySelector('meta[name="w22ndc-web"]')?.content;
+const web = webVersion ? await import("./web-transport.js") : null;
 const PUBLIC_SERVER = serverInput.defaultValue;
 const campaignOptions = missionOptions.filter(option => !competitive(option.value));
 let lastCampaignMission = form.elements.mission.value;
@@ -316,7 +318,7 @@ async function showServerVersion() {
     try {
         const reply = android
             ? await requestOnAndroid("/server-version", { server, scenario: "", controller }, "GET")
-            : await fetch("/server-version?" + new URLSearchParams({ server }), { signal: controller.signal, cache: "no-store" });
+            : await fetch(web ? "/api/v2/version" : "/server-version?" + new URLSearchParams({ server }), { signal: controller.signal, cache: "no-store" });
         const value = reply.ok ? (await reply.json()).version : null;
         if (!controller.signal.aborted && form.elements.server.value.trim() === server) {
             menu.network(typeof value==="string",performance.now()-started);
@@ -329,7 +331,7 @@ async function showServerVersion() {
 
 async function showClientVersion() {
     try {
-        clientVersion.textContent = android ? android.clientVersion() : (await (await fetch("/client-version")).json()).version;
+        clientVersion.textContent = webVersion ?? (android ? android.clientVersion() : (await (await fetch("/client-version")).json()).version);
     } catch {
         clientVersion.textContent = "неизвестна";
     }
@@ -1350,8 +1352,9 @@ async function gameRequest(path, connection, method = "GET", order, attempts=2) 
         if (connection.token) headers.Authorization = "Bearer " + connection.token;
     }
     if (order) headers["Content-Type"] = "application/json";
-    const response = android
-        ? await requestOnAndroid(path, connection, method, order)
+    const transport = web?.requestOnSite ?? (android ? requestOnAndroid : null);
+    const response = transport
+        ? await transport(path, connection, method, order)
         : await fetch(path + "?" + new URLSearchParams(query), {
             method, headers, signal: connection.controller.signal, cache: "no-store",
             body: order ? JSON.stringify(order) : undefined
@@ -2878,6 +2881,7 @@ async function changeTeam(team) {
 function gameServerOrigin(address) {
     try {
         const url = new URL(address);
+        if (web && url.origin !== location.origin) return null;
         const supported = url.protocol === "https:" || !android && url.protocol === "http:";
         if (supported && !url.username && !url.password && url.port !== "0"
                 && url.pathname === "/" && !url.search && !url.hash) return url.origin;
@@ -2943,7 +2947,7 @@ document.querySelector("#qr-file").addEventListener("change",async event=>{
     let bitmap;
     try {
         if (!decoder) decoder=new Promise((resolve,reject)=>{
-            const script=document.createElement("script"); script.src="/room-qr-decoder.js";
+            const script=document.createElement("script"); script.src=new URL("./room-qr-decoder.js",import.meta.url);
             script.onload=()=>resolve(globalThis.jsQR);
             script.onerror=()=>{decoder=null;reject(Error("QR"));}; document.head.append(script);
         });

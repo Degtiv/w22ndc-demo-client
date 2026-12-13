@@ -1,12 +1,12 @@
 @font-face {
     font-family: "Golos Text";
-    src: url("/GolosText.ttf") format("truetype");
+    src: url("./GolosText.ttf") format("truetype");
     font-weight: 400 900;
     font-display: swap;
 }
 @font-face {
     font-family: "IBM Plex Mono";
-    src: url("/IBMPlexMono-Regular.ttf") format("truetype");
+    src: url("./IBMPlexMono-Regular.ttf") format("truetype");
     font-display: swap;
 }
 

@@ -127,7 +127,7 @@ export function createMenu({session,request,join,changeTeam,teamNames,serverOrig
         $("server-draft").value=endpoint();
         $("server-draft").disabled=!!session();
         $("name-draft").value=fields.playerName.value;
-        $("settings-hint").textContent=session()?"Новое имя применится при следующем входе. Сервер можно сменить в лобби.":"";
+        $("settings-hint").textContent=session()?"Новое имя применится при следующем входе." + (address.readOnly ? "" : " Сервер можно сменить в лобби."):"";
         showAddressState();
         settings.showModal();
     };

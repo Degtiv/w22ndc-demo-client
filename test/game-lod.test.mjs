@@ -7,7 +7,7 @@ import {modelMounts,starter,worldNames} from "../public/model-layout.js";
 
 class LocalLoader extends three.GLTFLoader {
     async loadAsync(path) {
-        const bytes=await readFile(new URL("../public"+path,import.meta.url));
+        const bytes=await readFile(new URL(path));
         return this.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),"");
     }
 }

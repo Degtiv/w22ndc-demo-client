@@ -15,7 +15,7 @@ const dimensions={
 // Exercise the client's GLTFLoader, material replacement, caching and assembly without a server.
 class LocalLoader extends three.GLTFLoader {
     async loadAsync(path) {
-        const bytes=await readFile(new URL("../public"+path,import.meta.url));
+        const bytes=await readFile(new URL(path));
         return this.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),"");
     }
 }
