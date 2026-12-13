@@ -42,7 +42,7 @@ try {
     $pending = Join-Path $root ('index-' + [guid]::NewGuid() + '.tmp')
     [IO.File]::WriteAllText($pending, $html, [Text.UTF8Encoding]::new($false))
     $target = Join-Path $root 'index.html'
-    if (Test-Path -LiteralPath $target) { [IO.File]::Replace($pending, $target, $null) }
+    if (Test-Path -LiteralPath $target) { [IO.File]::Replace($pending, $target, [NullString]::Value) }
     else { [IO.File]::Move($pending, $target) }
     Write-Output "Published $version ($commit) to $root"
 } finally {

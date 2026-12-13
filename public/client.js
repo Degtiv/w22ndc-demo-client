@@ -307,6 +307,7 @@ overview.addEventListener("keydown",event=>{
 });
 const mapTouches = new Map();
 let versionRequest;
+let fieldUnavailableOn;
 
 async function showServerVersion() {
     versionRequest?.abort();
@@ -321,6 +322,7 @@ async function showServerVersion() {
             : await fetch(web ? "/api/v2/version" : "/server-version?" + new URLSearchParams({ server }), { signal: controller.signal, cache: "no-store" });
         const value = reply.ok ? (await reply.json()).version : null;
         if (!controller.signal.aborted && form.elements.server.value.trim() === server) {
+            fieldUnavailableOn = value === "0.0.31" ? server : undefined;
             menu.network(typeof value==="string",performance.now()-started);
             serverVersion.textContent = typeof value === "string" ? value : "неизвестна";
         }
@@ -1544,7 +1546,7 @@ async function refreshLocatorView(current) {
         resultPanel.hidden = true;
         scanPanel.hidden = true;
     }
-    if (summary.phase==="RUNNING" && current.layout==null) {
+    if (summary.phase==="RUNNING" && current.layout==null && current.server !== fieldUnavailableOn) {
         try { current.layout=await gameRequest("/field",current); }
         catch(error) { if (error.status!==404) throw error; current.layout=false; }
         if (session!==current || generation<current.appliedView) return current.latest;
