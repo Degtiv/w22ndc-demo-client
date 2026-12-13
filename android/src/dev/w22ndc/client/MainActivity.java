@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
     private static final int BACKGROUND = 0xff11151d;
-    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v4/; frame-src 'none'; object-src 'none'; "
+    private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v5/ https://w22ndc.sknt.ru/soundtrack/v6/; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
     private final ExecutorService network = Executors.newFixedThreadPool(2);
@@ -298,7 +298,7 @@ public final class MainActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             String url = request.getUrl().toString();
             if (request.isForMainFrame() && (url.equals(RoomInvitation.ORIGIN + "/mcp/")
-                    || url.equals(RoomInvitation.ORIGIN + "/privacy/"))) {
+                    || url.equals(RoomInvitation.ORIGIN + "/") || url.equals(RoomInvitation.ORIGIN + "/privacy/"))) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
                 } catch (ActivityNotFoundException ignored) {
@@ -313,7 +313,7 @@ public final class MainActivity extends Activity {
             var uri = request.getUrl();
             // The WebView media stack handles byte ranges and cancellation for the radio.
             if ("GET".equals(request.getMethod()) && !request.isForMainFrame()
-                    && uri.toString().matches("https://w22ndc[.]sknt[.]ru/soundtrack/v4/(dust|pulse|orbit|works)-[0-9]{2}[.]ogg")) {
+                    && uri.toString().matches("https://w22ndc[.]sknt[.]ru/soundtrack/(v5/(dust|pulse|orbit|works)-[0-9]{2}|v6/threat-0[1-3])[.]ogg")) {
                 return null;
             }
             if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
@@ -325,7 +325,7 @@ public final class MainActivity extends Activity {
             String type = switch (file) {
                 case "index.html" -> "text/html";
                 case "styles.css", "field.css", "menu.css", "soundtrack.css" -> "text/css";
-                case "waves-dust.bin", "waves-pulse.bin", "waves-orbit.bin", "waves-works.bin" -> "application/octet-stream";
+                case "waves-dust.bin", "waves-pulse.bin", "waves-orbit.bin", "waves-works.bin", "waves-threat.bin" -> "application/octet-stream";
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";

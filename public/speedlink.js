@@ -223,7 +223,7 @@ export function bindSteering(panel, current) {
     });
 }
 
-const ORDER_CODES={GO:1,TURN:2,FACE_PILE:3,INSPECT:7,TAKE:8,PUT_CARGO:9,PUT_GROUND:10,HITCH:11,DETACH:12,UNLOAD:13,FIRE:15,REPAIR:16,REARM:17};
+const ORDER_CODES={GO:1,TURN:2,FACE_PILE:3,INSPECT:7,TAKE:8,PUT_CARGO:9,PUT_GROUND:10,HITCH:11,DETACH:12,UNLOAD:13,FIRE:15,REPAIR:16,REARM:17,DROP_CARGO:18,DISASSEMBLE:19};
 
 export function orderFrame(id,unit,order) {
     if(!order)return [33,id,unit];
@@ -231,7 +231,7 @@ export function orderFrame(id,unit,order) {
     const {type,target,pileId,headingRadians,targetUnitId,partIds}=order;
     const args=target?[target.x,target.y,target.z].filter(v=>v!=null).map(v=>Math.round(v*100)):
         headingRadians!=null?[Math.round(headingRadians*1000)]:pileId!=null?[pileId]:
-        targetUnitId?[targetUnitId,...(partIds??[])]:[];
+        targetUnitId?[targetUnitId,...(partIds??[])]:partIds??[];
     if(!ORDER_CODES[type])throw Error("Неизвестный приказ");
     return [32,id,unit,ORDER_CODES[type],args];
 }

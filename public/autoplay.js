@@ -1,7 +1,7 @@
 const SCAN_STEP_METERS = 20;
 // Interaction limits and serviceability come from the documented mission rules.
 const PILE_REACH_METERS = 3.2;
-const WORKSHOP_REACH_METERS = 7;
+const WORKSHOP_REACH_METERS = 6.5;
 const LEGACY_SERVICEABLE_CONDITION = 21;
 const TWO_PI = 2 * Math.PI;
 
@@ -240,7 +240,11 @@ export async function playMission(scenario, game) {
             throw new Error("В доступной куче не нашли нужных деталей");
         }
         game.progress("Автопрохождение · доставка деталей");
-        await approach(radio.position, WORKSHOP_REACH_METERS);
+        const shop=game.state().workshopPosition;
+        if(!shop) throw new Error("Не удалось получить координаты цеха.");
+        await approach(shop, WORKSHOP_REACH_METERS);
+        const exit=game.state().workshopExit;
+        if(exit && distance(collector(),exit)<3) await navigate("COLLECTOR",{x:shop.x+6,y:shop.y-6},collector);
         await action("UNLOAD");
     }
     game.progress("Автопрохождение · сборка дрона");

@@ -277,3 +277,12 @@
     [data-screen=field] .map-card #map-command-bar:not([hidden]) {align-content:end}
     [data-screen=field] .map-field {margin:0}
 }
+button.project {background:none;border:0;box-shadow:none;padding:0;cursor:pointer;color:inherit}
+#cargo-section {border-top:1px solid currentColor;padding-top:.45rem;margin-top:.5rem}
+#cargo-title {font-size:.82rem;margin:0 0 .35rem}
+#drop-cargo {margin:.3rem 0}
+#build-abilities {line-height:1.55;font-size:.88rem;margin:.5rem 0}
+#dock-actions:not([hidden]) {display:flex;flex-wrap:wrap;gap:.35rem}
+#confirm-action {max-width:min(26rem,94vw)}
+#confirm-title {font-size:1.1rem;overflow-wrap:anywhere}
+#confirm-detail {line-height:1.5;margin:0}

@@ -142,15 +142,17 @@ export async function playFfa(game) {
 
     async function unload(id) {
         if (!actor(id)?.cargo.length && !actor(id)?.tow.length) return;
-        const radius=arena().deliveryRadiusMeters-.55;
-        const within=position=>distance(position,home)<arena().deliveryRadiusMeters-.1;
-        const incoming=angle(home,actor(id).position);
+        const dock=arena().workshop.position ?? site(-11,0);
+        const radius=arena().deliveryRadiusMeters-.4;
+        const within=position=>distance(position,dock)<arena().deliveryRadiusMeters-.1;
+        const incoming=angle(dock,actor(id).position);
         for (const turn of [0,.38,-.38,.8,-.8,1.3,-1.3]) {
-            const pad=offset(home,incoming+turn,radius);
+            const pad=offset(dock,incoming+turn,radius);
+            if(arena().workshop.exit && distance(pad,arena().workshop.exit)<3)continue;
             if (!within(actor(id).position) && !await ground(id,pad,within)) continue;
             if ((await command(id,'UNLOAD')).outcome==='DONE') return;
         }
-        throw Error('Не удалось разгрузиться у главного центра.');
+        throw Error('Не удалось разгрузиться у цеха.');
     }
 
     async function findPile(id,cache) {
@@ -299,7 +301,7 @@ export async function playFfa(game) {
                 if (useful(reserve).length) break;
             }
         }
-        if (!useful(reserve).length || !await ground(tank,site(arena().deliveryRadiusMeters*.73,-1)) ||
+        if (!useful(reserve).length || !await ground(tank,site(8,-1)) ||
             (await command(tank,'REARM')).outcome!=='REARMED') throw Error('Не удалось пополнить боезапас танка.');
     };
     for (const enemy of enemySites.sort((a,b)=>distance(home,a.point)-distance(home,b.point))) {

@@ -5,24 +5,26 @@ const palette = {
     dust:  ["#53e4ba", "#58caff", "#b4a1ff", "#ffacd7"],
     pulse: ["#ffd35b", "#ff995e", "#ff638d", "#ce9eff"],
     orbit: ["#59e2df", "#70baff", "#b384ff", "#f495df"],
-    works: ["#9beb87", "#40d9b8", "#68c5ff", "#ffd277"]
+    works: ["#9beb87", "#40d9b8", "#68c5ff", "#ffd277"],
+    threat: ["#ff485a", "#ff8c43", "#ffcf70", "#ff527e"]
 };
 const daylight = {
     dust:  ["#008677", "#1668cf", "#7954dc", "#c43a8e"],
     pulse: ["#cb6a00", "#dd4c1b", "#d02560", "#8c3dcd"],
     orbit: ["#008b99", "#256ad6", "#7d48d4", "#bf338a"],
-    works: ["#40851c", "#008771", "#1774be", "#bf6c00"]
+    works: ["#40851c", "#008771", "#1774be", "#bf6c00"],
+    threat: ["#b41238", "#d34b09", "#a76400", "#bc1b63"]
 };
 const slots = 3000;
 const data = new Map();
 
-async function levelsFor(station) {
+async function levelsFor(station, count) {
     if (!data.has(station)) {
         const url = new URL("./waves-" + station + ".bin",import.meta.url);
         data.set(station,fetch(url).then(async response => {
             if (!response.ok) throw new Error("Missing level data");
             const bytes = new Uint8Array(await response.arrayBuffer());
-            if (bytes.length !== 42*slots) throw new Error("Unexpected level count");
+            if (bytes.length !== count*slots) throw new Error("Unexpected level count");
             return bytes;
         }).catch(() => {
             // The player works even when an older cache lacks the visual data.
@@ -108,7 +110,7 @@ function brush(ctx, colors, mini, light) {
     };
 }
 
-export function radioWaves(audio, panel, button) {
+export function radioWaves(audio, panel, button, stations) {
     const full = panel.querySelector(".music-waves").getContext("2d");
     const small = button.querySelector(".music-eq").getContext("2d");
     if (!full || !small) return () => {};
@@ -130,7 +132,7 @@ export function radioWaves(audio, panel, button) {
         const dt = last ? Math.min(.12,(now-last)/1000) : .04;
         last = now;
         const time = audio.currentTime;
-        const wave = station==="pulse" ? 4.65 : station==="orbit" ? 1.36 : 2.85;
+        const wave = station==="threat" ? 5.2 : station==="pulse" ? 4.65 : station==="orbit" ? 1.36 : 2.85;
         let settling = false;
         for (let k=0;k<4;k++) {
             const target = moving && bands ? level(bands,lanes[k],time-.046*k) : 0;
@@ -167,7 +169,7 @@ export function radioWaves(audio, panel, button) {
         }
         refresh();
         if (!active || bands) return;
-        const values = await levelsFor(style);
+        const values = await levelsFor(style, stations[style].length);
         if (values && station===style && number===index) {
             bands = values.subarray(index*slots,(index+1)*slots);
             refresh();

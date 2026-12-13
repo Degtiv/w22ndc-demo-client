@@ -109,7 +109,7 @@ export function selectionFacts(marker,actor,state,ownBase) {
         || actor?.orders?.includes?.("TAKE") || marker.unitId==="collector";
     if (canHandle || held || items?.length) {
         rows.unshift(["Манипулятор",held?describe(held):"Свободен"],
-            ["Кузов",items?.length?items.map(describe).join(", "):"Пуст"]);
+            ["Кузов",items?.length?items.length+" шт.":"Пуст"]);
         if (cargo?.capacityM2 != null) add("Занято",Number(cargo.areaM2.toFixed(2))+" / "+cargo.capacityM2+" м²");
         if(actor?.tow?.length)add("На буксире",actor.tow.map(describe).join(", "));
     }

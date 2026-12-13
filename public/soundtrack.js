@@ -1,7 +1,7 @@
 import {radioWaves} from "./radio-waves.js";
 
 const desktop = location.protocol === "http:" && ["localhost", "127.0.0.1"].includes(location.hostname);
-const base = desktop ? "/soundtrack/v4/" : "https://w22ndc.sknt.ru/soundtrack/v4/";
+const source = desktop ? "" : "https://w22ndc.sknt.ru";
 const storageKey = "w22ndc-radio-v1";
 
 const stations = {
@@ -40,7 +40,8 @@ const stations = {
         "Третий участок", "Смена масштаба", "Ночной цех", "Новая ветка", "Направляющие", "Размерная цепь",
         "Часовая передача", "Пусковой ток", "Поршень", "Контроль допуска", "Плоскость сечения", "Ось вращения",
         "Диспетчерская", "Сигнальная лампа", "Расширение", "Тихий конвейер", "Контрольная точка", "Пробный запуск"
-    ]
+    ],
+    threat: ["До сирены", "Красная зона", "Затмение"]
 };
 
 function loadSettings() {
@@ -60,7 +61,8 @@ const channelInfo = {
     dust: "Lo-fi с мягким битом, электропиано и джазовыми аккордами.",
     pulse: "Жёсткие биты для фристайла, скользящий 808-бас, ломаные ритмы и вокальные срезы.",
     orbit: "Тёмный постиндустриальный эмбиент. Стук прессов, обрывки радиосвязи и далёкий хор.",
-    works: "Короткие мелодии с длинным эхом. Среди шума ветра нарастают струнные и валторны."
+    works: "Короткие мелодии с длинным эхом. Среди шума ветра нарастают струнные и валторны.",
+    threat: "Тяжёлые гитарные риффы, низкий бас и ударные."
 };
 const saved = loadSettings();
 let station = Object.hasOwn(stations, saved.station) ? saved.station : "dust";
@@ -70,7 +72,7 @@ let active = false;
 let generation = 0;
 const audio = new Audio();
 audio.preload = "none";
-const drawWaves = radioWaves(audio, radio, button);
+const drawWaves = radioWaves(audio, radio, button, stations);
 volume.value = Number.isInteger(saved.volume) ? saved.volume : 34;
 audio.volume = Number(volume.value) / 100;
 audio.muted = saved.muted === true;
@@ -186,6 +188,7 @@ async function play() {
     const id = ++generation;
     active = true;
     display("Загрузка…");
+    const base=source+(station==="threat"?"/soundtrack/v6/":"/soundtrack/v5/");
     audio.src = base + station + "-" + String(index+1).padStart(2,"0") + ".ogg";
     if (offset > 0) audio.currentTime = offset;
     try {

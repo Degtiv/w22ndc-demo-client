@@ -124,6 +124,33 @@ export function putBeside(actor,objects=[],bounds) {
     return [command(actor,"TURN",{headingRadians:free}),command(actor,"PUT_GROUND"),command(actor,"TURN",{headingRadians:original})];
 }
 
+export function dockOrders(actor,building,state,type) {
+    const workshop=state.arena?.workshop;
+    const shop=workshop?.position??state.workshopPosition;
+    const exit=workshop?.exit??state.workshopExit;
+    const home=shop??building;
+    const range=state.arena?.deliveryRadiusMeters??6.5;
+    const orders=[];
+    if(distance(actor,home)>range || actor.altitude>2.5) {
+        let target=approach(actor,home,range-.35);
+        if(shop && !actor.airborne) {
+            // Keep the doorway clear and avoid cutting through the adjacent HQ.
+            const base=state.arena?.base.position??state.center?.position??state.workshop?.position;
+            const size=actor.hull==="l"?3.9:actor.hull==="m"||actor.kind==="collector"?2.24:1;
+            const clearance=2.5+size+.22;
+            const choices=Array.from({length:48},(_,i)=>point(home,i*Math.PI/24,range-.25))
+                .filter(p=>Math.max(Math.abs(p.x-home.x),Math.abs(p.y-home.y))>=Math.min(range-.25,clearance)
+                    && p.x>=size && p.y>=size && (!base||Math.max(Math.abs(p.x-base.x),Math.abs(p.y-base.y))>4+size)
+                    && (!exit||type==="DISASSEMBLE"||distance(p,exit)>size+1))
+                .sort((a,b)=>distance(a,actor)-distance(b,actor));
+            if(choices.length)target=go(actor,choices[0]);
+        }
+        orders.push(target);
+    }
+    orders.push(command(actor,type));
+    return orders;
+}
+
 export function objectActions(marker,selected,state,commandsFor) {
     const actions=[];
     const capable=type=>selected.filter(unit=>unit.unitId!==marker.unitId && commandsFor(unit).includes(type));
@@ -166,15 +193,11 @@ export function objectActions(marker,selected,state,commandsFor) {
         }
     }
     if(["center","workshop"].includes(marker.kind) && !marker.targetUnitId && (!state.competitive || marker.team===state.competitive.team)){
-        const home=state.arena?.base.position??state.center?.position??marker;
-        const range=state.arena?.deliveryRadiusMeters??7;
+        const shop=state.arena?.workshop?.position??state.workshopPosition;
         for(const actor of capable("UNLOAD")){
             const cargo=state.arena?.units.find(u=>u.id===actor.unitId)??state;
             if(!cargo.cargo?.length && !cargo.tow?.length && !cargo.wagons?.length)continue;
-            const orders=[];
-            if(distance(actor,home)>range || actor.altitude>2.5)orders.push(approach(actor,home,range-.45));
-            orders.push(command(actor,"UNLOAD"));
-            add("Разгрузить у базы","UNLOAD",orders,true);
+            add(shop?"Разгрузить у цеха":"Разгрузить у базы","UNLOAD",dockOrders(actor,marker,state,"UNLOAD"),true);
         }
     }
     if(!pile || !handler){

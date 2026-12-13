@@ -14,7 +14,7 @@ try {
         if (name && r.ok()) envelopes.push(name);
     });
     page.on("pageerror", error => errors.push(error.message));
-    page.on("request", r => { if (r.url().includes("/soundtrack/v4/")) requests.push(r.url()); });
+    page.on("request", r => { if (r.url().includes("/soundtrack/v")) requests.push(r.url()); });
     await page.addInitScript(() => {
         window.Audio = class extends Audio {
             constructor(...args) {
@@ -27,7 +27,7 @@ try {
     const toggle = page.locator("#music-toggle");
     const playing = name => page.waitForFunction(name => {
         const a = window.testTrack;
-        return a.currentSrc.endsWith(name) && !a.paused && a.currentTime > .1 && a.duration > 240;
+        return a.currentSrc.endsWith(name) && !a.paused && a.currentTime > .1 && a.duration > (name.startsWith("threat-") ? 180 : 240);
     }, name);
     await page.goto(client);
     await button.hover();
@@ -62,12 +62,12 @@ try {
     await toggle.click();
     await playing("dust-01.ogg");
     assert(await page.evaluate(() => window.testTrack.currentTime >= 94));
-    for (const style of ["pulse","works","orbit"]) {
+    for (const style of ["pulse","works","threat","orbit"]) {
         await page.locator('[name="music"][value="'+style+'"]').check();
         await playing(style+"-01.ogg");
         assert(await page.evaluate(() => window.testTrack.currentTime < 15));
     }
-    assert.deepEqual(envelopes.sort(), ["dust","orbit","pulse","works"]);
+    assert.deepEqual(envelopes.sort(), ["dust","orbit","pulse","threat","works"]);
     await page.locator("#music-next").click();
     await playing("orbit-02.ogg");
     await page.locator("#music-prev").click();

@@ -2,11 +2,11 @@ import {createMenu} from "./menu.js";
 import { installedParts, partKey, markerModel } from "./world-models.js";
 import { drawTacticalMap,drawOverview,portrait,legendSymbol } from "./tactical-map.js";
 import { MAP_SYMBOLS, TEAM_COLORS, footprintScreenBounds, unitMarker, unitSymbol } from "./tactical-symbols.js";
-import { mapOrders, withObservedObjects,markerKey,inSight,locatorCoverage } from "./tactical-scene.js";
+import { MapMotion,mapOrders, withObservedObjects,markerKey,inSight,locatorCoverage } from "./tactical-scene.js";
 import {createFieldPanel} from "./field-panel.js";
 import { partLoadout,selectionFacts } from "./selection-hud.js";
 import { ffaRules } from "./ffa-rules.js";
-import { afterQueue, plannedGrip, objectActions, onlyMove, OrderDispatcher, putBeside, routeApproach } from "./map-actions.js";
+import { afterQueue, dockOrders, plannedGrip, objectActions, onlyMove, OrderDispatcher, putBeside, routeApproach } from "./map-actions.js";
 import { android, requestOnAndroid } from "./android-transport.js";
 import { bindSteering, Speedlink, WaveOrders } from "./speedlink.js";
 import { CameraPanel, CAMERA_MISSION } from "./camera.js";
@@ -208,6 +208,8 @@ let session = null;
 let creation = null;
 let pendingRoomInvitation = null;
 let scene = EMPTY_SCENE;
+let displayedScene=scene,animation;
+const motion=new MapMotion();
 let projection = null;
 let mapCamera = null;
 let mapGesture = null;
@@ -487,7 +489,7 @@ function observation(state, scenario) {
         !m.stale && m.kind!=="reported" && (connected.has(m.unitId) ||
         inSight(m,coverage) && (optical.has(markerKey(m)) || (!m.objectId && opticalPositions.has(m.x+","+m.y)) || m.kind==="pad")));
     const terrain=session.layout;
-    const shop=terrain?.workshop;
+    const shop=state.arena?.workshop?.position??state.workshopPosition??terrain?.workshop;
     if (shop && (state.arena?.workshop || state.workshop)) {
         const team=state.competitive?.team ?? "BLUE";
         const id=state.competitive?"workshop:"+team:"workshop";
@@ -497,6 +499,9 @@ function observation(state, scenario) {
     }
     if (!terrain) return {...observed,markers,coverage};
     return {...observed,markers,coverage,walls:terrain.walls,
+        gate:state.arena?.workshop?.exit??state.workshopExit,workshop:shop,
+        gateBusy:state.arena?.workshop?.blocking?.length>0 || state.workshopExit &&
+            [state.collector,state.assembledDrone?.position].some(p=>p && Math.hypot(p.x-state.workshopExit.x,p.y-state.workshopExit.y)<=2.5),
         bounds:{left:0,top:0,right:terrain.width,bottom:terrain.height},
         // Unidentified spawn sites are part of the landscape. Never persist a contact or its loot.
         sites:terrain.piles.filter(p=>!inSight(p,coverage))};
@@ -510,7 +515,7 @@ function projectScene(state, scenario) {
         const carrier = state.artifact?.id.startsWith("artifact:unit:") ? state.artifact.id.slice("artifact:unit:".length) : null;
         const team = state.competitive.team;
         const markers = [{ kind:"center", team, ...arena.base.position, objectId:ffa ? "base:"+team : undefined,
-            depotRadius:arena.deliveryRadiusMeters, label:"Главный центр" }];
+            depotRadius:ffa?undefined:arena.deliveryRadiusMeters, label:"Главный центр" }];
         for (const drone of arena.units) markers.push({ kind:drone.role === "SCOUT" || drone.role === "COLLECTOR" ? drone.role.toLowerCase() : "built",
             ...drone.position, unitId:drone.id, artifact:drone.id === carrier || hasArtifact(drone),
             hull:drone.role === "COLLECTOR" || drone.role === "MEDIUM" ? "m" : drone.role === "LARGE" ? "l" : undefined,
@@ -597,6 +602,10 @@ function projectScene(state, scenario) {
 function drawMap() {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (!width || !height) return;
+    displayedScene=motion.frame(scene,performance.now());
+    if(motion.moving && !animation && !document.hidden) {
+        animation=requestAnimationFrame(()=>{animation=null;drawMap();});
+    }
     const ratio = window.devicePixelRatio || 1;
     const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
@@ -657,7 +666,7 @@ function drawMap() {
             top:Math.min(top,...(scene.coverage??[]).map(c=>c.y-c.radius)),
             bottom:Math.max(bottom,...(scene.coverage??[]).map(c=>c.y+c.radius))
         };
-        const rendered=drawOverview(overview,scene,bounds,{minX,minY,scale,width,height},mapSelection,inspectedKey);
+        const rendered=drawOverview(overview,displayedScene,bounds,{minX,minY,scale,width,height},mapSelection,inspectedKey);
         if (rendered) overviewView={...rendered,bounds};
     }
     const target = 66 / scale;
@@ -719,7 +728,7 @@ function drawMap() {
         for(const entry of [book.current,...book.queue]) if(entry)
             orders.push({...entry,unitId:id,active:entry===book.current});
     }
-    drawTacticalMap(context,scene,{xAt,yAt,scale,width,height},mapSelection,orders,inspectedKey);
+    drawTacticalMap(context,displayedScene,{xAt,yAt,scale,width,height},mapSelection,orders,inspectedKey);
     context.restore();
 
     if (mapDestination && performance.now() < mapDestination.expires) {
@@ -819,6 +828,7 @@ function updatePartChoices(container, parts, defaultChecked = false) {
 
 function renderState(state, scenario) {
     scene = state ? observation(state, scenario) : EMPTY_SCENE;
+    motion.update(scene,performance.now());
     if (fieldDialog.open) renderLegend();
     drawMap();
 }
@@ -1194,7 +1204,7 @@ function updateFfaControls(state) {
     cameraPanel.sync(current,null);
     if (state?.phase==="WAITING") updateFfaLobby(current,state);
     missionGoal.textContent=state?.phase==="ELIMINATED"?"Ваш центр уничтожен. Остальные стороны продолжают матч."
-        :running?"Уничтожьте главные центры соперников. Отвезите детали к центру и выберите цех сборки рядом с ним.":"";
+        :running?"Уничтожьте главные центры соперников. Отвезите детали к цеху и освободите выезд перед сборкой.":"";
     commandRow.hidden=true;
 
 }
@@ -1790,7 +1800,7 @@ const MATCH_OUTCOME = {
     CENTER_DESTROYED:"Главный центр противника уничтожен", UNIT_DESTROYED:"Юнит уничтожен",
     REARMED:"Магазин заменён", MAGAZINE_FULL:"Магазин полон", NO_TRACTION:"Не хватает тяги",
     NEEDS_TOW:"Деталь перевозится на буксире", PLACEMENT_BLOCKED:"Место занято", EMPTY_TOW:"Буксир пуст",
-    PAD_BLOCKED:"Освободите площадку у центра", ALREADY_ASSEMBLED:"Дрон уже собран",
+    PAD_BLOCKED:"Выезд из цеха занят. Отведите или разберите дрон, затем повторите сборку", ALREADY_ASSEMBLED:"Дрон уже собран",
     INSUFFICIENT_TRACTION:"Не хватает тяги",PILE_UNDISCOVERED:"Сначала выполните обзор локатором",
     PILE_BLOCKED:"Деталь закрыта",HITCH_BLOCKED:"Нет места для сцепки",TOW_REQUIRED:"Возьмите деталь на буксир",
     PARTS_MISSING:"В цехе нет полного комплекта", ASSEMBLED:"Дрон собран", INCOMPATIBLE_PARTS:"Детали несовместимы",
@@ -2153,7 +2163,10 @@ function mapObjects() {
     return scene.markers.concat(scene.walls.filter(w=>!scene.coverage || inSight(w,scene.coverage)).map(w=>({...w,kind:"wall",depth:w.height})));
 }
 function objectAt(point,view,objects=mapObjects()) {
-    return hitMarker(objects,point,view);
+    if(displayedScene===scene)return hitMarker(objects,point,view);
+    const displayed=new Map(displayedScene.markers.map(m=>[markerKey(m),m]));
+    const hit=hitMarker(objects.map(o=>displayed.get(markerKey(o))??o),point,view);
+    return hit && objects.find(o=>markerKey(o)===markerKey(hit));
 }
 function inspectedMarker() {
     return inspectedKey && mapObjects().find(m=>markerKey(m)===inspectedKey);
@@ -2220,7 +2233,7 @@ function loadInspections(markers) {
 }
 const ACTION_LABELS={GO:"Движение",TURN:"Разворот",FACE_PILE:"Повернуться к куче",INSPECT:"Сканировать кучу",
     TAKE:"Взять деталь",PUT_CARGO:"В кузов",PUT_GROUND:"На землю",BESIDE:"Положить рядом",HITCH:"Прицепить",DETACH:"Отцепить",UNLOAD:"Разгрузить",
-    FIRE:"Атака",REARM:"Сменить магазин",REPAIR:"Восстановить"};
+    DROP_CARGO:"Выложить из кузова",DISASSEMBLE:"Разобрать",FIRE:"Атака",REARM:"Сменить магазин",REPAIR:"Восстановить"};
 const targetActions=new Set(["FACE_PILE","INSPECT","TAKE","REPAIR","FIRE"]);
 function selectedActor(marker) {
     const id=droneId(marker),info=inspectedUnits.get(id);
@@ -2240,7 +2253,48 @@ function personalAction(actor,type) {
     if (type==="UNLOAD") return !!(cargo?.length || cargo?.parts?.length || actor?.tow?.length || cargo?.wagons?.length);
     return true;
 }
+function confirmAction(title,detail,accept) {
+    const dialog=document.getElementById("confirm-action");
+    document.getElementById("confirm-title").textContent=title;
+    const message=document.getElementById("confirm-detail");
+    message.hidden=!detail;
+    message.textContent=detail;
+    dialog.returnValue="";
+    dialog.onclose=()=>{if(dialog.returnValue==="yes")accept();};
+    dialog.showModal();
+}
+document.querySelector(".project").onclick=()=>confirmAction(
+    "вы действительно хотите перейти на сайт w22ndc.sknt.ru?","",()=>location.assign("https://w22ndc.sknt.ru/"));
+
+function ownWorkshop(){
+    return scene.markers.find(m=>m.kind==="workshop" && !m.targetUnitId && (!session.latest.competitive||m.team===session.latest.competitive.team));
+}
+function dismantle(id) {
+    const current=session;
+    confirmAction("Разобрать "+id+"?","Дрон вернётся к цеху. Детали и груз поступят на склад, остальные приказы дрона будут отменены.",()=>{
+        if(current!==session || !mapOrdersAvailable())return;
+        const actor=scene.markers.find(m=>m.unitId===id);
+        const shop=ownWorkshop();
+        if(!shop)return mapFeedback("Цех недоступен.","error");
+        if(actor && commandsFor(actor).includes("DISASSEMBLE")) {
+            void sendMapOrders(dockOrders(plannedUnit(actor),shop,current.latest,"DISASSEMBLE"),shop);
+        } else if((current.latest.arena?.workshop?.docked??current.latest.docked??[]).includes(id)) {
+            // The workshop can remove a disabled unit without a route to it.
+            gameRequest("/orders/"+encodeURIComponent(id),current,"POST",{type:"DISASSEMBLE"}).then(receipt=>{
+                if(current===session)void showCompetitiveResults(current,[receipt]);
+            }).catch(e=>{if(current===session)mapFeedback(e.message,"error");});
+        } else mapFeedback("Нет связи с дроном.","error");
+    });
+}
+
 const updateFieldPanel=createFieldPanel({
+    dismantle,
+    dropCargo(actor,id) {
+        const pose=plannedUnit(actor);
+        const drop={type:"DROP_CARGO",unitId:actor.unitId,partIds:[id]};
+        const side=commandsFor(actor).includes("TURN") && putBeside(pose,mapObjects(),scene.bounds);
+        return sendMapOrders(side?.length?[side[0],drop,side[2]]:[drop],actor);
+    },
     redraw:drawMap,refresh:renderSelectionHud,renderFacts:renderSelectionFacts,
     report:mapFeedback,request:gameRequest,actions:ACTION_LABELS,types:PART_NAME,
     clearGroup:stopSelected,clearPending:(current,id)=>current.dispatcher.clear(id),
@@ -2322,7 +2376,7 @@ function renderSelectionHud() {
         ["relay","pursuer"].includes(own) && [RECOVERY,CAMERA_MISSION,"wave-speedlink"].includes(session.scenario)));
     hud["map-optics"].hidden=!(own==="relay" && session.scenario===CAMERA_MISSION && state.camera);
     const extra=hud["map-cargo-actions"];
-    const types=Object.keys(ACTION_LABELS).filter(t=>available.has(t) && !["GO","TURN","FIRE"].includes(t));
+    const types=Object.keys(ACTION_LABELS).filter(t=>available.has(t) && !["GO","TURN","FIRE","DROP_CARGO"].includes(t) && (t!=="DISASSEMBLE"||chosen.length===1));
     if(available.has("TURN") && available.has("PUT_GROUND"))types.splice(types.indexOf("PUT_GROUND")+1,0,"BESIDE");
     if (extra.dataset.types!==types.join()) {
         extra.dataset.types=types.join();
@@ -2348,8 +2402,9 @@ function performHudAction(type) {
         if(!orders.length){mapFeedback("Нет свободного места сбоку.","error");return;}
         void sendMapOrders(orders,actors[0]);return;
     }
+    if(type==="DISASSEMBLE")return dismantle(markedUnits()[0].unitId);
     if(type==="UNLOAD"){
-        const home=scene.markers.find(m=>m.kind==="center" && !m.targetUnitId);
+        const home=ownWorkshop()??scene.markers.find(m=>m.kind==="center" && !m.targetUnitId);
         if(home){
             const orders=objectActions(home,markedUnits().map(plannedUnit),session.latest,commandsFor).filter(a=>a.type==="UNLOAD").flatMap(a=>a.orders);
             if(orders.length){void sendMapOrders(orders,home);return;}

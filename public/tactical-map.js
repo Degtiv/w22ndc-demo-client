@@ -439,6 +439,16 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
         }
     }
     drawFog(ctx,scene,view);
+    if(scene.gate && scene.workshop && view.scale>=4) {
+        const sign=Math.sign(scene.gate.x-scene.workshop.x);
+        ctx.save();
+        ctx.translate(xAt(scene.gate.x),yAt(scene.gate.y));
+        ctx.scale(sign,1);
+        ctx.strokeStyle=scene.gateBusy?"#ffac72":"#8df1dd";
+        ctx.lineWidth=2;
+        for(const x of [-5,1]) stroke(ctx,[[x-3,-5],[x+2,0],[x-3,5]],false);
+        ctx.restore();
+    }
     const visible = scene.markers;
     for (const marker of visible) drawFootprint(ctx,marker,view);
     const tail = visible.filter(m=>m.kind === "wagon" && m.coupledTo === "collector");

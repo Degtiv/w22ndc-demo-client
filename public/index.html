@@ -20,7 +20,7 @@
 <canvas aria-hidden="true" id="contours"></canvas>
 <main>
     <header class="page-header">
-        <div class="project"><img src="/chassis-mark.png" width="36" height="36" alt="">W22NDC</div>
+        <button class="project" type="button" aria-label="Сайт W22NDC" aria-haspopup="dialog"><img src="/chassis-mark.png" width="36" height="36" alt="">W22NDC</button>
         <nav id="battle-nav" aria-label="Игра" hidden>
             <button type="button" class="glass icon-button" id="open-room" title="Комната" aria-label="Комната" aria-haspopup="dialog"><svg class="glyph" aria-hidden="true"><use href="#ic-people"/></svg></button>
             <button type="button" class="glass icon-button" id="open-help" title="Цель и управление" aria-label="Цель и управление" aria-haspopup="dialog">?</button>
@@ -56,6 +56,7 @@
             <label><input type="radio" name="music" value="pulse"><span>Драйв</span></label>
             <label><input type="radio" name="music" value="orbit"><span>Эмбиент</span></label>
             <label><input type="radio" name="music" value="works"><span>Проектирование</span></label>
+            <label><input type="radio" name="music" value="threat"><span>Угроза</span></label>
         </div>
         <div class="music-controls">
             <button id="music-toggle" class="primary" type="button" aria-label="Играть">
@@ -305,6 +306,10 @@
                     <button id="map-center" type="button" class="tonal" title="Центрировать на выборе (Пробел)" aria-label="Центрировать на выборе" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></svg></button>
                 </div>
                 <div id="selection-equipment" class="equipment-strip" role="group" aria-label="Установленные детали"></div>
+                <div id="cargo-section" hidden>
+                    <h4 id="cargo-title">Кузов</h4>
+                    <div id="cargo-equipment" class="equipment-strip" role="group" aria-labelledby="cargo-title"></div>
+                </div>
                 <div id="stock-list"></div>
                 <button id="map-multi" class="text-button" type="button" aria-pressed="false">Группа</button>
                 </div>
@@ -313,6 +318,7 @@
                 <button type="button" class="fold" aria-expanded="true" aria-controls="info-body" title="Свернуть · Сведения"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg><span>Сведения</span></button>
                 <div class="deck-body" id="info-body">
                     <div class="selection-heading"><h3 id="info-title">Сведения</h3><button type="button" id="part-back" hidden>К объекту</button></div>
+                    <button id="drop-cargo" type="button" hidden>Выложить на землю</button>
                     <p id="part-description"></p>
                     <dl id="selection-facts"></dl>
                     <div id="selection-details" hidden><dl id="selection-measurements"></dl></div>
@@ -331,6 +337,7 @@
                     <button id="map-scan" type="button">Сканировать <kbd>R</kbd></button>
                     <button class="primary" id="map-workshop" type="button">Собрать дрон</button>
                     <button id="deploy" type="button" hidden>Вызвать сборщика</button>
+                    <div id="dock-actions" hidden></div>
                     <button id="map-link" type="button" hidden>Пилотирование</button>
                     <button id="map-optics" type="button" hidden>Управление камерой</button>
                 </div>
@@ -480,8 +487,16 @@
         <div class="selection-heading"><h2 id="build-title">Сборка дрона</h2><button type="button" id="build-close" aria-label="Закрыть">×</button></div>
         <p id="build-help"></p>
         <div id="build-options"></div>
+        <p id="build-abilities" hidden></p>
         <p id="build-summary" role="status"></p>
         <div class="command-row"><button type="submit" class="primary" id="build-submit">Поставить в очередь</button></div>
+    </form>
+</dialog>
+<dialog id="confirm-action" class="sheet" aria-labelledby="confirm-title">
+    <form method="dialog" class="sheet-body">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-detail" hidden></p>
+        <footer><button value="no" autofocus>Нет</button><button class="primary" value="yes">Да</button></footer>
     </form>
 </dialog>
 <dialog id="forget-dialog" class="sheet" aria-labelledby="forget-title">

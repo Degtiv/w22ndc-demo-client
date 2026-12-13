@@ -14,7 +14,8 @@ const stockOf=state=>(state.arena?.workshop?.stock??state.stock??[]).map(record=
 const reservedIds=book=>new Set([book?.current,...(book?.queue??[])].flatMap(o=>o?.partIds??[]));
 const minHealth=state=>state.arena?.workshop?.requiredPartCondition??state.requiredPartCondition??1;
 
-export function createFieldPanel({redraw,refresh,renderFacts,request,send,report,actions,types,clearGroup,clearPending}) {
+export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCargo,dismantle,report,actions,types,clearGroup,clearPending}) {
+    const cargo=el("cargo-equipment"),drop=el("drop-cargo"),dock=el("dock-actions");
     const equipment=el("selection-equipment"), stock=el("stock-list"), list=el("order-list");
     const dialog=el("builder"), options=el("build-options"), submit=el("build-submit");
     let selection,partId,owner,book,job,activeSession;
@@ -32,21 +33,30 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
     function selectPart(id) {
         partId=partId===id?null:id;
         if (el("info-body").hidden) el("info-card").querySelector(".fold").click();
+        el("info-body").scrollTop=0;
         refresh();
     }
-    equipment.onclick=event=>{
+    equipment.onclick=cargo.onclick=event=>{
         const item=event.target.closest("[data-part]");
         if(item)selectPart(item.dataset.part);
     };
     el("part-back").onclick=()=>selectPart(null);
 
-    function showInfo({id,parts,rows,single,actor,shop,state,group,ownBase}) {
+    function showInfo({id,parts,rows,single,actor,shop,state,group,ownBase,can}) {
         if (selection!==id) {
             el("object-body").scrollTop=0;
             partId=null;selection=id;
             el("info-body").scrollTop=el("orders-body").scrollTop=0;
         }
         renderEquipment(equipment,parts,id);
+        const carried=single?.unitId ? (Array.isArray(actor?.cargo)?actor.cargo:actor?.cargo?.parts)??[] : [];
+        const cargoParts=carried.map(part=>({key:partKey(part)??"other",part,condition:part.condition}));
+        renderEquipment(cargo,cargoParts,id);
+        el("cargo-section").hidden=!carried.length;
+        setText("cargo-title","Кузов · "+carried.length);
+        const cargoItem=cargoParts.find(entry=>entry.part.id===partId);
+        drop.hidden=!(can && cargoItem && (actor?.orders?.available??actor?.orders??[]).includes?.("DROP_CARGO"));
+        drop.onclick=cargoItem?()=>dropCargo(single,cargoItem.part.id):null;
         const reserved=reservedIds(book);
         const available=shop?stockOf(state):[];
         const signature=JSON.stringify(available.map(p=>[p.id,p.condition,reserved.has(p.id)]));
@@ -62,22 +72,22 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
         }
         const item=available.find(p=>p.id===partId);
         const selected=item?{key:partKey(item)??"other",part:item,condition:item.condition}
-            :parts.find((record,i)=>(record.part?.id??String(i))===partId);
+            :cargoItem??parts.find((record,i)=>(record.part?.id??String(i))===partId);
         if (!selected) partId=null;
-        for (const node of [equipment,stock]) for(const b of node.children)
+        for (const node of [equipment,stock,cargo]) for(const b of node.children)
             b.setAttribute("aria-pressed",String(b.dataset.part===partId));
-        const detail=selected&&partFacts(selected,actor?.systems);
-        setText("info-title",detail?.name??(shop?"Склад цеха":single?"Характеристики":group?"Группа":"Как играть"));
+        const detail=selected&&partFacts(selected,cargoItem?null:actor?.systems);
+        setText("info-title",cargoItem?"Кузов · "+detail.name:detail?.name??(shop?"Склад цеха":single?"Характеристики":group?"Группа":"Как играть"));
         el("part-back").hidden=!detail;
         setText("part-back",shop?"К складу":"К дрону");
         let hint="";
         if (!single) hint=group?"Выберите одного дрона в группе, чтобы посмотреть его детали и очередь."
             :"Выберите дрон, здание или кучу на карте. Сиреневые стопки обозначают кучи деталей. Туман скрывает всё, что не видят локаторы.";
-        else if (shop) hint=available.length?"Выберите деталь для осмотра. Для сборки нужны детали от "+minHealth(state)+"%.":"Разгрузите кузов у главного центра, чтобы пополнить склад.";
+        else if (shop) hint=available.length?"Выберите деталь для осмотра. Для сборки нужны детали от "+minHealth(state)+"%.":"Разгрузите кузов у цеха, чтобы пополнить склад.";
         else if (ownBase) hint=state.arena?.workshop||state.workshop?"Для сборки выберите соседнее здание с зубчатой крышей.":"Центр поддерживает связь с дронами.";
         else if (single.kind==="pile") hint=state.competitive?.mode==="pvp"?"Сборщик может забрать из кучи артефакт.":rows.some(([k])=>k==="После сканирования")?"":"Чтобы увидеть все детали, просканируйте кучу локатором.";
         else if (parts.length) hint="Выберите деталь в панели дрона для осмотра.";
-        setText("part-description",detail?.description??hint);
+        setText("part-description",cargoItem?"Номер детали · "+cargoItem.part.id:detail?.description??hint);
         el("selection-details").hidden=!single;
         const data=detail?.rows??rows;
         el("info-body").classList.toggle("many",data.length>5);
@@ -155,7 +165,21 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
         }
         showInfo(args);
         const enabled=can && !!key;
-        el("deploy").hidden=!(can&&shop&&!args.state.arena&&!args.state.collector);
+        const workshop=args.state.arena?.workshop;
+        const nearby=can&&shop?(workshop?.docked??args.state.docked??[]):[];
+        const blocked=workshop?.blocking??nearby.filter(id=>{
+            const p=id==="collector"?args.state.collector:args.state.assembledDrone?.position;
+            const exit=args.state.workshopExit;
+            return !p||exit && Math.hypot(exit.x-p.x,exit.y-p.y)<=2.5;
+        });
+        const keyDock=JSON.stringify([nearby,blocked]);
+        if (dock.dataset.key!==keyDock) {
+            dock.dataset.key=keyDock;
+            dock.hidden=!nearby.length;
+            dock.replaceChildren(...nearby.map(id=>button((blocked.includes(id)?"Выход занят · ":"")+"Разобрать "+id,
+                "Вернуть детали и груз на склад",()=>dismantle(id))));
+        }
+        el("deploy").hidden=!(can&&shop&&!args.state.arena&&!args.state.collector&&!nearby.includes("collector"));
         el("order-tip").hidden=!!mode || !!key&&!shop;
         setText("order-tip",observer?"Доступен только просмотр":group?"Приказ получат все подходящие дроны":shop?"Выберите корпус и модули. Сборку можно отменить в очереди.":key?
             "Выберите приказ и укажите цель. Следующий приказ добавится в очередь.":"Выберите дрон или цех на карте.");
@@ -198,6 +222,9 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
             const hull=chosen.find(p=>p.type==="HULL");
             options.lastElementChild.disabled=!hull;
             const result=checkAssembly(state,chosen,types);
+            const abilities=assemblyAbilities(chosen);
+            el("build-abilities").hidden=!abilities.length;
+            setText("build-abilities","Способности · "+abilities.join(" · "));
             setText("build-summary",result.message);
             submit.disabled=!result.ok;
             return result;
@@ -225,6 +252,26 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
     return update;
 }
 
+export function assemblyAbilities(chosen) {
+    const active=chosen.filter(p=>p.condition>0);
+    const has=type=>active.some(p=>p.type===type);
+    const abilities=[];
+    if(has("FLIGHT_ENGINE")) abilities.push("Полёт");
+    if(["GROUND_ENGINE","LEFT_TRACK","RIGHT_TRACK"].every(has)) abilities.push("Наземный ход");
+    if(has("LOCATOR")) abilities.push("Обзор и ретрансляция");
+    if(has("WAVESPEEDLINK_MODULE")) abilities.push("WaveSpeedlink");
+    if(has("PHOTO_CAMERA")) abilities.push("Фото");
+    if(has("VIDEO_CAMERA")) abilities.push("Видео");
+    if(active.some(p=>p.type.endsWith("_GUN"))) abilities.push("Стрельба");
+    const arms=active.filter(p=>p.type==="MANIPULATOR").map(p=>p.condition).sort((a,b)=>b-a).slice(0,2);
+    if(arms.length) {
+        const ticks=Math.ceil(60*(arms.length===1?300:200)/arms.reduce((a,b)=>a+b));
+        abilities.push("Работа с кучами · "+(ticks/60).toLocaleString("ru-RU",{maximumFractionDigits:2})+" с на деталь");
+        abilities.push("Перевозка деталей");
+    }
+    return abilities;
+}
+
 export function checkAssembly(state,chosen,types) {
     const hull=chosen.find(p=>p.type==="HULL"),ffa=state.arena?.workshop;
     const error=message=>({ok:false,message});
@@ -239,11 +286,11 @@ export function checkAssembly(state,chosen,types) {
         return error("Улучшите цех или выберите корпус меньше.");
     const required=ffa?["PROCESSOR","POWER_CELL","WAVESPEEDLINK_MODULE"]:ground?["GROUND_ENGINE","POWER_CELL","PROCESSOR","WAVESPEEDLINK_MODULE","LEFT_TRACK","RIGHT_TRACK","MANIPULATOR"]:state.recipe;
     const missing=required.flatMap(t=>{
-        const need=(t==="MANIPULATOR"||hull.hullClass==="L"&&t.endsWith("_TRACK")?2:1)-count(t);
+        const need=(hull.hullClass==="L"&&t.endsWith("_TRACK")?2:1)-count(t);
         return need>0?[(types[t]??name({type:t}))+(need>1?" × "+need:"")]:[];
     });
     if(missing.length)return error(space+"Добавьте "+missing.join(", ").toLowerCase()+".");
-    if (ground && !state.collector)return error("Сначала вызовите сборщика к центру.");
+    if (ffa?.blocking?.length)return error("Освободите выход из цеха · "+ffa.blocking.join(", "));
     if (ground) {
         const needed=({XS:180,S:180,M:6400,L:25600})[hull.hullClass];
         const drive=chosen.reduce((n,p)=>n+(p.groundEngine?.shaftPowerWatts??0)*p.condition/80,0);
@@ -259,6 +306,6 @@ export function checkAssembly(state,chosen,types) {
     const mass=chosen.reduce((sum,p)=>sum+p.massKg,0);
     if(engine && mass*9.81>=Math.min(engine.maxThrustNewtons,engine.maxPowerWatts*engine.thrustNewtonsPerKilowatt/1000))
         return error(space+"Тяги двигателя не хватит для взлёта.");
-    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ground?"Сборщик должен быть разгружен и находиться у центра.":"Можно собирать."),
+    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ground && state.collector?"Разгрузите сборщика у цеха и освободите выход.":"Можно собирать."),
         order:{type:ground?"ASSEMBLE_COLLECTOR":"ASSEMBLE",partIds:chosen.map(p=>p.id)}};
 }

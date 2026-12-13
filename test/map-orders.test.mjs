@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {afterQueue,plannedGrip,objectActions,onlyMove,OrderDispatcher,putBeside,routeApproach} from "../public/map-actions.js";
+import {MapMotion} from "../public/tactical-scene.js";
+import {dockOrders,afterQueue,plannedGrip,objectActions,onlyMove,OrderDispatcher,putBeside,routeApproach} from "../public/map-actions.js";
 import {orderFrame,WaveOrders} from "../public/speedlink.js";
 import {selectionFacts} from "../public/selection-hud.js";
 
@@ -90,5 +91,28 @@ test("the top is always distinct from scanned layers and the two cargo locations
     assert.match(rows()["Слой 2"],/Локатор/);
     const cargo=Object.fromEntries(selectionFacts(collector,{cargo:[other],heldPart:top},{},false));
     assert.match(cargo["Манипулятор"],/WaveSpeedlink/);
-    assert.match(cargo["Кузов"],/Локатор/);
+    assert.equal(cargo["Кузов"],"1 шт.");
+});
+
+test("delivery approaches the workshop without occupying the exit",()=>{
+    const position={x:4,y:16}, exit={x:9,y:16};
+    const orders=dockOrders({...collector,x:42,y:16},position,{workshopPosition:position,workshopExit:exit,center:{position:{x:10,y:24}}},"UNLOAD");
+    const {x,y}=orders[0].target;
+    assert.ok(Math.hypot(x-4,y-16)<=6.5 && Math.hypot(x-9,y-16)>3);
+    assert.deepEqual(orderFrame(8,"collector",{type:"DROP_CARGO",partIds:["cell"]}),[32,8,"collector",18,["cell"]]);
+    assert.deepEqual(orderFrame(9,"collector",{type:"DISASSEMBLE"}),[32,9,"collector",19,[]]);
+});
+
+test("interpolation crosses the heading seam and forgets lost contacts immediately",()=>{
+    const motion=new MapMotion(),scene={markers:[{...collector,heading:3}]};
+    motion.update(scene,0);
+    scene.markers=[{...collector,x:14,heading:-3}];
+    motion.update(scene,100);
+    const m=motion.frame(scene,150).markers[0];
+    assert.equal(m.x,12);
+    assert.ok(Math.abs(m.heading-Math.PI)<1e-6);
+    assert.equal(scene.markers[0].x,14);
+    motion.update({markers:[]},160);
+    motion.update(scene,170);
+    assert.equal(motion.frame(scene,170).markers[0].x,14);
 });

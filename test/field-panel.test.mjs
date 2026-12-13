@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {checkAssembly} from "../public/field-panel.js";
+import {assemblyAbilities,checkAssembly} from "../public/field-panel.js";
 import {partFacts,partLoadout} from "../public/selection-hud.js";
 
 test("part data follows the selected instance and current battery reading",()=>{
@@ -29,4 +29,12 @@ test("construction sends exactly the selected components, checks space, tier and
     assert.equal(assemble(kit).ok,true);
     hull.mountAreaM2=.2;
     assert.equal(assemble(kit).ok,false);
+});
+
+test("salvage time reflects installed manipulators",()=>{
+    const arm={type:"MANIPULATOR",condition:100};
+    assert.match(assemblyAbilities([arm]).join(),/3 с/);
+    assert.match(assemblyAbilities([arm,arm]).join(),/1 с/);
+    assert.match(assemblyAbilities([{...arm,condition:50}]).join(),/6 с/);
+    assert.deepEqual(assemblyAbilities([{...arm,condition:0}]),[]);
 });

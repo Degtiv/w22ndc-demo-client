@@ -90,3 +90,45 @@ export function mapOrders(state, receipts, selection, now) {
     }
     return orders;
 }
+
+// Only interpolate poses. Contact membership, sensor readings and order targets
+// always come from the newest snapshot, including the first frame after a loss.
+export class MapMotion {
+    tracks=new Map();
+    update(scene,time) {
+        const previous=this.tracks;
+        this.tracks=new Map();
+        for(const m of scene.markers) {
+            if(m.stale || !(m.unitId || m.isDrone || m.kind==="wagon" || m.kind==="evader"))continue;
+            const key=markerKey(m), old=previous.get(key);
+            const to={x:m.x,y:m.y,heading:m.heading,course:m.course};
+            if(old && Object.keys(to).every(k=>to[k]===old.to[k])) {
+                this.tracks.set(key,old);
+                continue;
+            }
+            const dt=old?time-old.start:0;
+            const jump=!old || dt>500 || Math.hypot(m.x-old.to.x,m.y-old.to.y)>10;
+            const duration=jump?0:Math.min(180,Math.max(34,dt));
+            this.tracks.set(key,{from:jump?to:this.pose(old,time),to,start:time,duration});
+        }
+    }
+    pose({from,to,start,duration},time) {
+        if(!duration || time>=start+duration)return to;
+        const t=Math.max(0,(time-start)/duration);
+        const turn=k=>{
+            const d=to[k]-from[k];
+            return Number.isFinite(d)?from[k]+Math.atan2(Math.sin(d),Math.cos(d))*t:to[k];
+        };
+        return {x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,heading:turn("heading"),course:turn("course")};
+    }
+    frame(scene,time) {
+        this.moving=false;
+        const markers=scene.markers.map(m=>{
+            const track=this.tracks.get(markerKey(m));
+            if(!track || time>=track.start+track.duration)return m;
+            this.moving=true;
+            return {...m,...this.pose(track,time)};
+        });
+        return this.moving?{...scene,markers}:scene;
+    }
+}
