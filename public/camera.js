@@ -92,10 +92,10 @@ export class CameraPanel {
         ].join(" · ");
         this.root.querySelector(".camera-actions").hidden = !!this.connection.observe || this.spectatorUi;
         const running = this.state.phase === "RUNNING" && !!this.state.relay && !this.connection.demo && !this.connection.observe;
-        const radio = running && this.state.radioLinked !== false;
+        const linked = running && !!this.state.speedlinkLinked;
         const wave = running && this.state.speedlinkLinked !== false;
-        this.aimButtons.forEach(button => { button.disabled = !radio || this.aimBusy || !camera.photoCondition && !camera.videoCondition; });
-        this.captureButton.disabled = !radio || this.photoBusy || !camera.photoCondition;
+        this.aimButtons.forEach(button => { button.disabled = !linked || this.aimBusy || !camera.photoCondition && !camera.videoCondition; });
+        this.captureButton.disabled = !linked || this.photoBusy || !camera.photoCondition;
         this.broadcastButton.disabled = !wave || !this.socket && !camera.videoFps;
         this.broadcastButton.textContent = this.socket ? "Остановить трансляцию" : "Начать трансляцию";
     }

@@ -24,10 +24,10 @@ export function unitSymbol(marker) {
     const hull = parts.find(part => part.startsWith("hull-"))?.slice(5)
         ?? marker.hull ?? (marker.xsHull ? "xs" : "s");
     const tracked = parts.some(part => /^(left|right)-/.test(part));
-    const knownFlyer = parts.includes("jet") || ["scout","pursuer","relay"].includes(marker.kind);
-    const air = marker.airborne ?? (tracked || marker.kind === "collector" ? false : knownFlyer ? true : undefined);
+    const knownFlyer = parts.includes("jet") || !parts.length && ["scout","pursuer","relay"].includes(marker.kind);
+    const air = marker.airborne ?? (tracked || !parts.length && marker.kind === "collector" ? false : knownFlyer ? true : undefined);
     return {
-        hull, air, grip:parts.includes("manipulator") || marker.kind === "collector",
+        hull, air, grip:parts.includes("manipulator") || !parts.length && marker.kind === "collector",
         locator:parts.includes("locator") || marker.locator === true,
         wave:parts.includes("wave") || marker.wave === true,
         weapon:parts.some(part => attachedWeapon.test(part)) || marker.weapon === true

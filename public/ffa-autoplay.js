@@ -1,3 +1,4 @@
+import { groundRoute } from './map-actions.js';
 import { ffaRules } from './ffa-rules.js';
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -11,49 +12,6 @@ const stageCaches = {
 const empty = record => Object.values(record).every(value => value<=0);
 const unitSizes = {COLLECTOR:Math.hypot(4,2)/2,MEDIUM:2.4,LARGE:4.2};
 const tiers = ['SMALL','MEDIUM','LARGE'];
-
-function crosses(a,b,r) {
-    let start=.001, end=.999;
-    for (const [k,min,max] of [['x',r.left,r.right],['y',r.top,r.bottom]]) {
-        const velocity=b[k]-a[k];
-        if (Math.abs(velocity)<1e-8) {
-            if (a[k]<=min || a[k]>=max) return false;
-        } else {
-            const first=(min-a[k])/velocity,last=(max-a[k])/velocity;
-            start=Math.max(start,Math.min(first,last));
-            end=Math.min(end,Math.max(first,last));
-            if (start>=end) return false;
-        }
-    }
-    return true;
-}
-
-function groundRoute(start,goal,obstacles) {
-    const direct=(a,b)=>obstacles.every(block=>!crosses(a,b,block));
-    if (direct(start,goal)) return [goal];
-    const points=[start,goal,...obstacles.flatMap(r=>
-        [r.left-.35,r.right+.35].flatMap(x=>[r.top-.35,r.bottom+.35].map(y=>({x,y}))))];
-    const best=Array(points.length).fill(Infinity), previous=Array(points.length).fill(-1), pending=new Set(points.keys());
-    best[0]=0;
-    while (pending.size) {
-        let current=-1;
-        for (const index of pending) if (current<0 || best[index]<best[current]) current=index;
-        if (!Number.isFinite(best[current])) break;
-        if (current===1) {
-            const path=[];
-            for(let at=1;at>0;at=previous[at]) path.unshift(points[at]);
-            return path;
-        }
-        pending.delete(current);
-        for (const next of pending) {
-            const length=best[current]+distance(points[current],points[next]);
-            if (length>=best[next] || !direct(points[current],points[next])) continue;
-            best[next]=length;
-            previous[next]=current;
-        }
-    }
-    return [goal];
-}
 
 export async function playFfa(game) {
     const arena=()=>game.state().arena;
@@ -353,7 +311,7 @@ export async function playFfa(game) {
                 const position=actor(id)?.position;
                 if (!position || distance(position,home)<base.radioRadius-50) continue;
                 const safe=offset(home,angle(home,position),base.radioRadius*.84);
-                if (!(id===scout?await fly(id,safe):await ground(id,safe))) throw Error('Не удалось вернуть юнит в прямую радиосвязь.');
+                if (!(id===scout?await fly(id,safe):await ground(id,safe))) throw Error('Не удалось вернуть юнит в зону связи центра.');
             }
             if (!relay || !await fly(relay,offset(home,direction,base.radioRadius*.67))) throw Error('Не удалось развернуть ретранслятор.');
         }

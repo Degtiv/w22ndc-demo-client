@@ -8,7 +8,6 @@ const equipment = {
     track:["M5 7h14l3 5-3 5H5l-3-5z M6 10h12l1 2-1 2H6l-1-2z","Передаёт тягу двигателя на грунт. Нужна для движения и разворота наземного шасси."],
     cell:["M3 7h16v11H3z M19 10h3v5h-3 M12 8l-4 5h5l-2 4","Питает двигатель и оборудование. Износ уменьшает доступную ёмкость."],
     cpu:["M6 6h12v12H6z M9 9h6v6H9z M9 3v3m6-3v3m-6 12v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3","Исполняет приказы владельца процессора. При повреждении может пропускать приказы."],
-    radio:["M12 9v12m-4 0h8M8 5a6 6 0 0 0 0 9m8-9a6 6 0 0 1 0 9M5 2a10 10 0 0 0 0 15m14-15a10 10 0 0 1 0 15","Принимает обычные приказы по радиосети базы и связанных локаторов."],
     wave:["M2 13h4l3-7 5 13 3-8h5","Передаёт управление и телеметрию в реальном времени по WaveSpeedlink."],
     locator:["M20 12a8 8 0 1 1-8-8m0 8 8-8m-8 3a5 5 0 1 0 5 5","Обнаруживает объекты в радиусе обзора. Связанные локаторы расширяют сеть игрока."],
     photo:["M3 8h4l2-3h6l2 3h4v11H3z M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0","Снимает кадр с управляемой камеры. Состояние влияет на качество снимка."],
@@ -91,7 +90,6 @@ export function selectionFacts(marker,actor,state,ownBase) {
     const charge=systems?.chargeWh ?? cells?.reduce((sum,c)=>sum+c.chargeWh,0);
     const capacity=systems?.capacityWh ?? cells?.reduce((sum,c)=>sum+c.capacityWh,0);
     if (Number.isFinite(charge) && Number.isFinite(capacity)) add("Энергия",Math.round(charge)+" / "+Math.round(capacity)+" Вт·ч");
-    if (actor?.radioLinked != null) add("Радио",actor.radioLinked ? "На связи" : "Вне связи");
     metric("Скорость до",systems?.maxSpeedMps,"м/с");
     metric("Потребление",systems?.powerWatts,"Вт");
     metric("Запас полёта",systems?.estimatedHoverMinutes,"мин");
@@ -100,18 +98,34 @@ export function selectionFacts(marker,actor,state,ownBase) {
     if (systems?.mobile===false) add("Состояние","Обездвижен");
     if (actor?.massKg==null && systems?.massKg==null && actor?.installedParts?.length)
         metric("Масса",actor.installedParts.reduce((sum,p)=>sum+p.massKg,0),"кг");
+    const describe = part => {
+        const p=part.part??part;
+        return (partNames[part.kind??partKey(p)]??"Деталь")+(p.condition!=null?" · "+p.condition+"%":"");
+    };
     const cargo = actor?.cargo;
-    if (Array.isArray(cargo)) add("В кузове",cargo.length+" шт.");
-    else if (cargo?.capacityM2 != null) add("Кузов",Number(cargo.areaM2.toFixed(2))+" / "+cargo.capacityM2+" м²");
+    const items = Array.isArray(cargo)?cargo:cargo?.parts;
     const held = actor?.heldPart ?? cargo?.heldPart;
-    if (held) add("В захвате",partNames[partKey(held)] ?? "Деталь");
+    const canHandle = marker.parts?.includes("manipulator") || actor?.orders?.available?.includes("TAKE")
+        || actor?.orders?.includes?.("TAKE") || marker.unitId==="collector";
+    if (canHandle || held || items?.length) {
+        rows.unshift(["Манипулятор",held?describe(held):"Свободен"],
+            ["Кузов",items?.length?items.map(describe).join(", "):"Пуст"]);
+        if (cargo?.capacityM2 != null) add("Занято",Number(cargo.areaM2.toFixed(2))+" / "+cargo.capacityM2+" м²");
+        if(actor?.tow?.length)add("На буксире",actor.tow.map(describe).join(", "));
+    }
     const pile = marker.pileId == null ? null : state.piles?.find(p=>p.id === marker.pileId);
-    if (pile?.count != null) add("В куче",pile.count+" шт.");
-    if (pile?.inspectedTop) add("Верхняя деталь",partNames[partKey(pile.inspectedTop)] ?? "Деталь");
+    if (pile?.contents?.length) {
+        rows.unshift(["После сканирования",pile.contents.length+" шт."],
+            ...pile.contents.map((p,i)=>[i===0?"Сверху":"Слой "+(i+1),describe(p)]));
+    } else if (pile?.top || pile?.inspectedTop) rows.unshift(["Верхняя деталь",describe(pile.top??pile.inspectedTop)]);
     if (ownBase && marker.kind==="workshop") {
         const stock = state.arena?.workshop?.stock ?? state.stock;
         if (stock) add("На складе",stock.length+" шт.");
-        add("Уровень цеха",state.arena?.workshop?.tier);
+        const shop=state.arena?.workshop;
+        add("Макс. корпус",({SMALL:"S",MEDIUM:"M",LARGE:"L"})[shop?.tier]);
+        add("Состояние деталей","от "+(shop?.requiredPartCondition??state.requiredPartCondition??1)+"%");
+        if (!shop) add("Время сборки","5 с");
+        if (shop?.building) add("В работе","Сборка дрона");
     }
     return rows;
 }

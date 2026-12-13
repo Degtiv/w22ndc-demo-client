@@ -12,7 +12,6 @@ const endpoints = new Map(Object.entries({
     "/field": "/field",
     "/slots": "/rooms/slots",
     "/observations": "/locators/observations",
-    "/radio-observations": "/locators/observations?channel=RADIO",
     "/room-team": "/rooms/team",
     "/room-membership": "/rooms/membership",
     "/locators": "/locators",

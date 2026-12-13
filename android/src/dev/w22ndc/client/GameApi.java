@@ -139,8 +139,8 @@ final class GameApi {
                 return error(400, "INVALID_CONNECTION");
             } else if ("/state".equals(operation)) {
                 path = "/session";
-            } else if ("GET".equals(method) && ("/observations".equals(operation) || "/radio-observations".equals(operation))) {
-                path="/locators/observations"+("/radio-observations".equals(operation)?"?channel=RADIO":"");
+            } else if ("GET".equals(method) && "/observations".equals(operation)) {
+                path="/locators/observations";
             } else if ("/field".equals(operation)) {
                 path = "/field";
             } else if ("/slots".equals(operation)) {

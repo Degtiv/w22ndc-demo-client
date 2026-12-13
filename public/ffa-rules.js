@@ -11,7 +11,7 @@ export const ffaRules = {
         "jet": 1,
         "cell": 2,
         "cpu": 2,
-        "radio": 2,
+        "wave": 2,
         "locator": 1,
         "hull-s": 1,
         "motor-light": 1,
@@ -41,7 +41,7 @@ export const ffaRules = {
         "jet": 1,
         "cell": 1,
         "cpu": 1,
-        "radio": 1,
+        "wave": 1,
         "locator": 1,
         "gun-light": 1
       }
@@ -88,7 +88,7 @@ export const ffaRules = {
         "motor-heavy": 4,
         "traction-cell": 1,
         "cpu": 1,
-        "radio": 1,
+        "wave": 1,
         "locator": 1
       }
     },
@@ -137,7 +137,7 @@ export const ffaRules = {
       "guaranteed": {
         "cell": 1,
         "cpu": 1,
-        "radio": 1
+        "wave": 1
       }
     },
     {
@@ -147,7 +147,7 @@ export const ffaRules = {
       "zone": "local",
       "guaranteed": {
         "locator": 1,
-        "radio": 1
+        "wave": 1
       }
     },
     {
@@ -167,7 +167,7 @@ export const ffaRules = {
       "guaranteed": {
         "traction-cell": 1,
         "cpu": 1,
-        "radio": 1,
+        "wave": 1,
         "locator": 1,
         "manipulator": 2
       }
@@ -179,7 +179,7 @@ export const ffaRules = {
       "zone": "middle",
       "guaranteed": {
         "ammo-medium": 1,
-        "radio": 1
+        "wave": 1
       }
     },
     {

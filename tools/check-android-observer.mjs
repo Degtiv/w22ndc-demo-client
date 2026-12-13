@@ -94,7 +94,7 @@ async function mobile() {
     await page.goto(origin);
     return {page,calls,sockets,errors};
 }
-const nav=(page,name)=>page.locator('#battle-nav button[data-screen="'+name+'"]');
+
 function onlyObservations(sockets) {
     return sockets.every(([route,data])=>{
         if (route!=="/api/v2/speedlink" || typeof data!=="string") return false;
@@ -169,7 +169,7 @@ try {
         await part.tap();
         assert((await page.locator("#part-description").innerText()).length>12);
         await pick(page,async()=>/Куча/.test(await page.locator("#selection-title").textContent()));
-        assert.match(await page.locator("#info-body").innerText(),/В куче/);
+        assert.match(await page.locator("#info-body").innerText(),/Верхняя деталь/);
         assert.match(await page.locator("#info-body").innerText(),/Позиция/);
         if (process.env.SHOTS && spectator) await page.screenshot({path:path.join(process.env.SHOTS,"ffa-pile.png")});
         await checkGestures(page);
@@ -184,12 +184,13 @@ try {
         for (const key of ["m","r","x","a","ArrowUp"]) await page.keyboard.press(key);
         await page.locator("#map").click({button:"right",position:{x:12,y:12}});
         await page.locator("#map-fit").tap();
-        await nav(page,"systems").tap();
+        await page.locator("#open-camera").tap();
         assert(await page.locator("#debug-video").isVisible());
         assert(await page.locator("[data-debug-fly]").first().isHidden());
         assert(await page.locator("[data-debug-aim]").first().isHidden());
         assert(await page.locator("#debug-focus").isHidden());
-        await nav(page,"room").tap();
+        await page.locator("#dialog-close").tap();
+        await page.locator("#open-room").tap();
         assert.equal(await page.locator("#demo-mission,#ffa-autoplay,#stop-demo").count(),0);
         await page.locator("#crew-rows .access").tap();
         assert.equal((await page.locator("#invite-key").innerText()).trim(),host.observationCode);
@@ -211,7 +212,7 @@ try {
     const viewer=await api("/rooms/join","POST",{roomCode:camera.observationCode,requestId:crypto.randomUUID()});
     const watching=await mobile();
     await join(watching.page,camera.controlCode);
-    await nav(watching.page,"systems").tap();
+    await watching.page.locator("#open-camera").tap();
     assert(await watching.page.locator("#take-photo").isHidden());
     await watching.page.locator("#watch-photo").tap();
     assert(watching.calls.some(([method,op])=>method==="GET" && op==="/camera-photo"));

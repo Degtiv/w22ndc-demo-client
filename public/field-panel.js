@@ -14,7 +14,7 @@ const stockOf=state=>(state.arena?.workshop?.stock??state.stock??[]).map(record=
 const reservedIds=book=>new Set([book?.current,...(book?.queue??[])].flatMap(o=>o?.partIds??[]));
 const minHealth=state=>state.arena?.workshop?.requiredPartCondition??state.requiredPartCondition??1;
 
-export function createFieldPanel({redraw,refresh,renderFacts,request,send,report,actions,types}) {
+export function createFieldPanel({redraw,refresh,renderFacts,request,send,report,actions,types,clearGroup,clearPending}) {
     const equipment=el("selection-equipment"), stock=el("stock-list"), list=el("order-list");
     const dialog=el("builder"), options=el("build-options"), submit=el("build-submit");
     let selection,partId,owner,book,job,activeSession;
@@ -73,9 +73,9 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
         let hint="";
         if (!single) hint=group?"Выберите одного дрона в группе, чтобы посмотреть его детали и очередь."
             :"Выберите дрон, здание или кучу на карте. Сиреневые стопки обозначают кучи деталей. Туман скрывает всё, что не видят локаторы.";
-        else if (shop) hint=available.length?"Выберите деталь для осмотра. Для сборки нужны детали от "+minHealth(state)+"%.":"Склад пуст. Привезите детали сборщиком и разгрузите его у главного центра.";
+        else if (shop) hint=available.length?"Выберите деталь для осмотра. Для сборки нужны детали от "+minHealth(state)+"%.":"Разгрузите кузов у главного центра, чтобы пополнить склад.";
         else if (ownBase) hint=state.arena?.workshop||state.workshop?"Для сборки выберите соседнее здание с зубчатой крышей.":"Центр поддерживает связь с дронами.";
-        else if (single.kind==="pile") hint=state.competitive?.mode==="pvp"?"Сборщик может забрать из кучи артефакт.":rows.some(([k])=>k==="Верхняя деталь")?"":"Подведите сборщика, разверните к куче и осмотрите верхнюю деталь.";
+        else if (single.kind==="pile") hint=state.competitive?.mode==="pvp"?"Сборщик может забрать из кучи артефакт.":rows.some(([k])=>k==="После сканирования")?"":"Чтобы увидеть все детали, просканируйте кучу локатором.";
         else if (parts.length) hint="Выберите деталь в панели дрона для осмотра.";
         setText("part-description",detail?.description??hint);
         el("selection-details").hidden=!single;
@@ -87,10 +87,10 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
 
     function showQueue(orders,canEdit) {
         const all=[orders?.current,...(orders?.queue??[])].filter(Boolean);
-        const key=JSON.stringify([owner,all,canEdit]);
+        const key=JSON.stringify([owner,all,canEdit,!!orders]);
         if (list.dataset.key===key) return;
         list.dataset.key=key;
-        el("queue-clear").hidden=!canEdit||!all.length;
+        el("queue-clear").hidden=!canEdit||(!all.length && !!owner);
         setText("queue-title","Очередь"+(all.length?" · "+all.length:""));
         list.replaceChildren(...all.map((o,i)=>{
             const li=document.createElement("li"), current=orders.current?.id===o.id;
@@ -112,7 +112,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
             }
             return li;
         }));
-        if (!all.length) list.append(make("li",owner?orders?canEdit&&owner!=="workshop"?"Выберите приказ и цель. Следующий приказ добавится в очередь.":"Нет приказов":"Запрашиваем приказы…":"Выберите дрон или цех"));
+        if (!all.length) list.append(make("li",owner?orders?canEdit&&owner!=="workshop"?"ПКМ задаёт цель. Удерживайте ПКМ для выбора действия.":"Нет приказов":"Запрашиваем приказы…":"Выберите дрон или цех"));
     }
     function pending(busy) {
         const card=el("orders-body");
@@ -126,6 +126,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
     async function edit(change) {
         const key=owner,session=activeSession;
         if (!key||session.sending) return;
+        if (change.action==="CLEAR") clearPending(session,key);
         session.sending=true;
         pending(true);
         report("Обновляем очередь…");
@@ -142,7 +143,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
             if(session===activeSession) {job=null;book=null;refresh();}
         }
     }
-    el("queue-clear").onclick=()=>edit({action:"CLEAR"});
+    el("queue-clear").onclick=()=>owner?edit({action:"CLEAR"}):clearGroup();
     function update(args) {
         const {session,single,actor,shop,can,group,mode,observer}=args;
         const key=shop?"workshop":single?.unitId;
@@ -157,7 +158,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
         el("deploy").hidden=!(can&&shop&&!args.state.arena&&!args.state.collector);
         el("order-tip").hidden=!!mode || !!key&&!shop;
         setText("order-tip",observer?"Доступен только просмотр":group?"Приказ получат все подходящие дроны":shop?"Выберите корпус и модули. Сборку можно отменить в очереди.":key?
-            "Выберите приказ и укажите цель. Следующий приказ добавится в очередь.":"Выберите своего дрона на карте или в списке слева.");
+            "Выберите приказ и укажите цель. Следующий приказ добавится в очередь.":"Выберите дрон или цех на карте.");
         if (actor?.orders && !Array.isArray(actor.orders)) book=actor.orders;
         else if (key && session.latest.phase==="RUNNING" && (!job||job.next<Date.now())) {
             const turn=job={next:Infinity};
@@ -167,7 +168,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,report
                 if(turn===job){book=null;list.dataset.key="";showQueue(null,false);list.textContent="Очередь недоступна";}
             }).finally(()=>{turn.next=Date.now()+550;});
         }
-        showQueue(book,enabled);
+        showQueue(book,enabled || can && group);
         pending(session.sending);
     }
 
@@ -236,7 +237,7 @@ export function checkAssembly(state,chosen,types) {
         !count("FLIGHT_ENGINE") && stockOf(state).some(p=>p.type==="GROUND_ENGINE") && !stockOf(state).some(p=>p.type==="FLIGHT_ENGINE"));
     if(ffa && (hull.hullClass==="L"&&ffa.tier!=="LARGE"||hull.hullClass==="M"&&ffa.tier==="SMALL"))
         return error("Улучшите цех или выберите корпус меньше.");
-    const required=ffa?["PROCESSOR","POWER_CELL"]:ground?["GROUND_ENGINE","POWER_CELL","PROCESSOR","BASIC_RADIO","LEFT_TRACK","RIGHT_TRACK","MANIPULATOR"]:state.recipe;
+    const required=ffa?["PROCESSOR","POWER_CELL","WAVESPEEDLINK_MODULE"]:ground?["GROUND_ENGINE","POWER_CELL","PROCESSOR","WAVESPEEDLINK_MODULE","LEFT_TRACK","RIGHT_TRACK","MANIPULATOR"]:state.recipe;
     const missing=required.flatMap(t=>{
         const need=(t==="MANIPULATOR"||hull.hullClass==="L"&&t.endsWith("_TRACK")?2:1)-count(t);
         return need>0?[(types[t]??name({type:t}))+(need>1?" × "+need:"")]:[];
@@ -258,6 +259,6 @@ export function checkAssembly(state,chosen,types) {
     const mass=chosen.reduce((sum,p)=>sum+p.massKg,0);
     if(engine && mass*9.81>=Math.min(engine.maxThrustNewtons,engine.maxPowerWatts*engine.thrustNewtonsPerKilowatt/1000))
         return error(space+"Тяги двигателя не хватит для взлёта.");
-    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ground?"Сборщик должен быть разгружен и находиться у центра.":ffa&&!count("BASIC_RADIO")&&!count("WAVESPEEDLINK_MODULE")?"Без модуля связи дрон не получит приказы.":"Можно собирать."),
+    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ground?"Сборщик должен быть разгружен и находиться у центра.":"Можно собирать."),
         order:{type:ground?"ASSEMBLE_COLLECTOR":"ASSEMBLE",partIds:chosen.map(p=>p.id)}};
 }

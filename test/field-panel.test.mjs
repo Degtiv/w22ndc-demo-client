@@ -17,12 +17,12 @@ test("construction sends exactly the selected components, checks space, tier and
     const state={arena:{workshop:{tier:"SMALL"}}};
     const module=type=>({type,id:type.toLowerCase(),condition:100,massKg:1,mountAreaM2:.1});
     const hull={...module("HULL"),hullClass:"S",mountAreaM2:.6};
-    const kit=[hull,module("POWER_CELL"),module("PROCESSOR"),module("BASIC_RADIO")];
+    const kit=[hull,module("POWER_CELL"),module("PROCESSOR"),module("WAVESPEEDLINK_MODULE")];
     const assemble=parts=>checkAssembly(state,parts,{});
     assert.equal(assemble([]).ok,false);
     assert.equal(assemble([hull]).ok,false);
     assert.equal(assemble([...kit,module("PROCESSOR")]).ok,false);
-    assert.deepEqual(assemble(kit).order,{type:"ASSEMBLE",partIds:["hull","power_cell","processor","basic_radio"]});
+    assert.deepEqual(assemble(kit).order,{type:"ASSEMBLE",partIds:["hull","power_cell","processor","wavespeedlink_module"]});
     hull.hullClass="M";
     assert.equal(assemble(kit).ok,false);
     state.arena.workshop.tier="MEDIUM";

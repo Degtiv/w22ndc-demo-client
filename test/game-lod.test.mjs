@@ -15,7 +15,7 @@ const local={...three,GLTFLoader:LocalLoader};
 
 test("Every part and field model loads at both distances with the same envelope",async()=>{
     const names=[...Object.keys(partNames),...Object.keys(worldNames)];
-    assert.equal(names.length,46);
+    assert.equal(names.length,45);
     let near=0,far=0;
     for(const id of names){
         let size,previous;
@@ -48,13 +48,13 @@ test("Every part and field model loads at both distances with the same envelope"
 
 test("FFA layouts place repeated components independently of packet order",async()=>{
     const kits=[
-        ["hull-xs","jet","cell","cpu","radio","locator"],
-        ["hull-s","motor-light","left-light","right-light","cell","cpu","radio","manipulator","manipulator"],
-        ["hull-s","jet","cell","cpu","radio","locator","gun-light","ammo-light"],
-        ["hull-m","motor-heavy","motor-heavy","left-medium","right-medium","traction-cell","cpu","radio",
+        ["hull-xs","jet","cell","cpu","wave","locator"],
+        ["hull-s","motor-light","left-light","right-light","cell","cpu","wave","manipulator","manipulator"],
+        ["hull-s","jet","cell","cpu","wave","locator","gun-light","ammo-light"],
+        ["hull-m","motor-heavy","motor-heavy","left-medium","right-medium","traction-cell","cpu","wave",
             "locator","gun-medium","ammo-medium","manipulator","manipulator"],
         ["hull-l",...Array(8).fill("motor-heavy"),"left-large","left-large","right-large","right-large",
-            "traction-cell","traction-cell","cpu","radio","locator","gun-heavy","ammo-heavy"]
+            "traction-cell","traction-cell","cpu","wave","locator","gun-heavy","ammo-heavy"]
     ];
     for(const parts of kits){
         const reversed=parts.slice().reverse();

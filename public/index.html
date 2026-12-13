@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-view="lobby" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#11151d">
     <title>W22NDC · Управление</title>
     <link rel="icon" href="/chassis-mark.png" type="image/png">
+    <script src="/theme.js"></script>
+    <link rel="preload" href="/GolosText.ttf" as="font" type="font/ttf" crossorigin>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/menu.css">
     <link rel="stylesheet" href="/soundtrack.css">
@@ -20,9 +22,9 @@
     <header class="page-header">
         <div class="project"><img src="/chassis-mark.png" width="36" height="36" alt="">W22NDC</div>
         <nav id="battle-nav" aria-label="Игра" hidden>
-            <button type="button" data-screen="field" aria-current="page">Поле</button>
-            <button type="button" data-screen="systems">Системы</button>
-            <button type="button" data-screen="room">Комната</button>
+            <button type="button" class="glass icon-button" id="open-room" title="Комната" aria-label="Комната" aria-haspopup="dialog"><svg class="glyph" aria-hidden="true"><use href="#ic-people"/></svg></button>
+            <button type="button" class="glass icon-button" id="open-help" title="Цель и управление" aria-label="Цель и управление" aria-haspopup="dialog">?</button>
+            <button type="button" class="glass icon-button" id="open-camera" title="Камера" aria-label="Камера" aria-haspopup="dialog" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h12v12H3z M15 10l6-3v10l-6-3z"/></svg></button>
         </nav>
         <div class="page-actions">
             <div class="network">
@@ -97,7 +99,7 @@
     </section>
     <form id="connection" method="post" autocomplete="off">
         <section id="room-list" class="glass" aria-labelledby="rooms-title">
-            <header><h2 id="rooms-title">Открытые комнаты</h2><span id="total"></span><button type="button" class="glass icon-button" id="find-rooms" aria-label="Обновить список" title="Обновить список"><svg class="glyph" aria-hidden="true"><use href="#ic-refresh"/></svg></button></header>
+            <header><h2 id="rooms-title">Открытые комнаты</h2><span id="total">—</span><button type="button" class="glass icon-button" id="find-rooms" aria-label="Обновить список" title="Обновить список"><svg class="glyph" aria-hidden="true"><use href="#ic-refresh"/></svg></button></header>
             <div class="room-grid columns"><span><svg class="glyph" aria-hidden="true"><use href="#ic-people"/></svg><span class="visually-hidden">Игроки</span></span><span>Название</span><span>Режим</span><span>Сценарий</span><span>Владелец</span></div>
             <div id="room-options" role="group" aria-label="Выбор комнаты"></div>
             <div id="vacant"><div class="radar" aria-hidden="true"><i></i></div><strong id="room-feedback" role="status">Ищем комнаты…</strong><span id="empty-hint"></span></div>
@@ -177,6 +179,11 @@
             <span id="settings-hint" class="notice"></span>
             <footer><button type="button" data-cancel>Отмена</button><button type="submit" class="primary">Сохранить</button></footer>
         </form>
+    </dialog>
+    <section id="map-object-actions" class="map-object-actions" aria-label="Действия с объектом" hidden></section>
+    <dialog class="sheet game-dialog" id="field-dialog" aria-labelledby="dialog-title">
+        <header><h2 id="dialog-title"></h2><button type="button" class="icon-button" id="dialog-close" aria-label="Закрыть" title="Закрыть (Esc)">×</button></header>
+        <div id="field-content"></div>
     </dialog>
     <section id="room-tools" class="room-staging" aria-labelledby="room-heading" hidden>
         <header class="room-title"><h2 id="room-heading">Игровая комната</h2><span id="room-mode"></span></header>
@@ -267,6 +274,8 @@
                 <button id="pvp-cargo" class="primary" type="button" hidden></button>
             </div>
             <div class="map-field">
+                <svg id="hold-ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="13" pathLength="1"/></svg>
+                <div id="map-tip" hidden></div>
                 <div class="map-overview">
                     <button id="overview-toggle" type="button" title="Мини-карта" aria-label="Мини-карта" aria-controls="overview" aria-expanded="true"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg></button>
                     <canvas id="overview" tabindex="0" aria-label="Мини-карта. Нажмите или перетащите для перемещения камеры. Можно использовать клавиши со стрелками."></canvas>
@@ -282,21 +291,22 @@
                 </div>
                 <canvas id="map" tabindex="0" aria-label="Тактическая карта" aria-describedby="map-hint"></canvas>
                 <p id="map-empty">Подключите миссию, чтобы увидеть карту.</p>
-                <section id="map-object-actions" class="map-object-actions" aria-label="Действия с объектом" hidden></section>
+
             </div>
             <section id="map-command-bar" class="map-command-bar" aria-label="Тактическое управление" hidden>
+                <p id="selection-prompt" class="glass">Выберите объект на карте</p>
                 <section class="deck glass" id="object-card">
                 <button type="button" class="fold" aria-expanded="true" aria-controls="object-body" title="Свернуть · Выбор"><svg class="glyph" aria-hidden="true"><use href="#ic-down"/></svg><span>Выбор</span></button>
                 <div class="deck-body" id="object-body">
                 <div class="selection-readout">
                     <div class="selection-heading"><h3 id="selection-title">Выберите объект</h3><span id="selection-side"></span></div>
                     <div id="selection-icons" class="selection-icons" role="group" aria-label="Выбранные юниты"></div>
-                    <button id="map-inspect-model" class="tonal" type="button" aria-controls="drone-model-panel" hidden>Осмотреть 3D</button>
+                    <button id="map-inspect-model" class="tonal" type="button" aria-controls="drone-model-panel" title="Осмотреть 3D" aria-label="Осмотреть 3D" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5m-9 5v10"/></svg></button>
+                    <button id="map-center" type="button" class="tonal" title="Центрировать на выборе (Пробел)" aria-label="Центрировать на выборе" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></svg></button>
                 </div>
                 <div id="selection-equipment" class="equipment-strip" role="group" aria-label="Установленные детали"></div>
                 <div id="stock-list"></div>
-                <div class="roster-line"><span>Дроны</span><div id="map-units" class="command-row map-units" role="group" aria-label="Свои юниты"></div>
-                    <button id="map-multi" class="text-button" type="button" aria-pressed="false">Группа</button></div>
+                <button id="map-multi" class="text-button" type="button" aria-pressed="false">Группа</button>
                 </div>
                 </section>
                 <section class="deck glass" id="info-card">
@@ -317,13 +327,11 @@
                 <div id="tactical-actions" class="command-row">
                     <button type="button" id="map-touch-order" class="tonal" aria-pressed="false">Движение <kbd>M</kbd></button>
                     <button type="button" id="map-turn" class="tonal" aria-pressed="false" hidden>Разворот <kbd>T</kbd></button>
-                    <button id="map-center" type="button" title="Центрировать на выборе (Пробел)">В центр</button>
                     <button id="map-attack" type="button" aria-pressed="false">Атака <kbd>A</kbd></button>
-                    <button id="map-scan" type="button">Обзор <kbd>R</kbd></button>
-                    <button id="map-stop" type="button" title="Отменить приказы выбранных дронов">Стоп <kbd>X</kbd></button>
+                    <button id="map-scan" type="button">Сканировать <kbd>R</kbd></button>
                     <button class="primary" id="map-workshop" type="button">Собрать дрон</button>
                     <button id="deploy" type="button" hidden>Вызвать сборщика</button>
-                    <button id="map-link" type="button" hidden>WaveSpeedlink</button>
+                    <button id="map-link" type="button" hidden>Пилотирование</button>
                     <button id="map-optics" type="button" hidden>Управление камерой</button>
                 </div>
                 <div id="map-cargo-actions" class="command-row"></div>
@@ -335,7 +343,7 @@
                     </div>
                 </div>
                 </div>
-                <div class="queue-heading"><strong id="queue-title">Очередь</strong><button id="queue-clear" type="button" hidden>Очистить</button></div>
+                <div class="queue-heading"><strong id="queue-title">Очередь</strong><button id="queue-clear" type="button" aria-label="Очистить очередь приказов" title="Очистить очередь приказов (X)" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button></div>
                 <ol id="order-list" aria-labelledby="queue-title"></ol>
                 </div></section>
             </section>
@@ -377,8 +385,8 @@
                 <summary>Управление и обозначения</summary>
                 <p id="map-hint" class="notice"></p>
                 <p class="notice">Shift меняет состав выбора. Ctrl + 1–9 запоминает группу, цифра выбирает её, двойное нажатие центрирует карту. Ctrl + A выбирает всех своих дронов. Пробел центрирует выбор, Esc отменяет указание цели или снимает выделение.</p>
-                <p class="notice">Контуры дронов масштабируются по измеренным габаритам. При отдалении дроны остаются различимыми.</p>
-                <p class="notice">Тёмная область находится вне обзора локаторов. Туда можно отправить дрон на разведку.</p>
+                <p class="notice">Цвет контура показывает команду. Круг обозначает летающий дрон, прямоугольник — наземный. Вырез спереди показывает манипуляторы, плюс — локатор.</p>
+                <p class="notice">Туман скрывает объекты вне обзора. WaveSpeedlink передаёт приказы через связанные локаторы. Если связи с центром нет, летающий локатор набирает высоту до восстановления сигнала или предела высоты.</p>
                 <ul id="legend" class="legend" aria-label="Условные обозначения"></ul>
             </details>
 
@@ -460,11 +468,6 @@
                 <header class="section-header"><h2 id="campaign-title">Прогресс кампании</h2></header>
                 <dl id="campaign-stats" class="campaign-stats"></dl>
             </section>
-            <details id="telemetry-panel" class="card state-card" hidden>
-                <summary class="section-header">Телеметрия и диагностика</summary>
-                <div id="state-details"></div>
-                <details id="raw-details" hidden><summary>Ответ API</summary><pre id="raw-state"></pre></details>
-            </details>
         </div>
     </div>
 

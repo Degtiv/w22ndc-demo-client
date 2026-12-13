@@ -47,6 +47,12 @@ button.glass:hover:enabled {background:var(--panel-high);border-color:var(--acce
 :is([data-view=lobby],[data-screen=room]) button:active:enabled {border-radius:12px}
 [data-theme=light] #theme-toggle svg:first-child,[data-theme=dark] #theme-toggle svg:last-child {display:none}
 .network {position:relative}
+/* Reserve stable space while the connection, list and version data arrive. */
+#empty-hint {min-height:1.5em}
+@media(min-width:741px) {
+    [data-view=lobby] #net {min-width:164px;justify-content:center}
+    .versions b {display:inline-block;min-width:10ch}
+}
 #net {font-weight:550;font-size:.84rem;gap:9px;min-height:42px;padding:0 15px}
 #net .glyph {stroke-width:3;color:var(--error);width:17px}
 #net[data-live=true] .glyph,.confirmed {color:var(--live)}

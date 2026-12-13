@@ -1,52 +1,213 @@
-function distanceTo(a,b) { return Math.hypot(a.x-b.x,a.y-b.y); }
+const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+const bearing = (a,b) => Math.atan2(b.y-a.y,b.x-a.x);
+const angle = radians => Math.atan2(Math.sin(radians),Math.cos(radians));
+const point = (center,heading,radius) => ({x:center.x+radius*Math.cos(heading),y:center.y+radius*Math.sin(heading)});
+const radius = marker => marker.radius ?? Math.hypot(marker.width??0,marker.depth??0)/2;
+const command = (actor,type,fields={}) => ({unitId:actor.unitId,type,...fields});
+const go = (actor,target) => command(actor,"GO",{target});
 
-function near(marker, actor, buffer) {
-    const heading = Math.atan2(actor.y-marker.y,actor.x-marker.x);
-    const radius = marker.radius ?? Math.hypot(marker.width ?? 0,marker.depth ?? 0)/2;
-    return {x:marker.x+(radius+buffer)*Math.cos(heading),y:marker.y+(radius+buffer)*Math.sin(heading)};
+function crosses(a,b,r) {
+    let start=.001, end=.999;
+    for (const [k,min,max] of [['x',r.left,r.right],['y',r.top,r.bottom]]) {
+        const velocity=b[k]-a[k];
+        if (Math.abs(velocity)<1e-8) {
+            if (a[k]<=min || a[k]>=max) return false;
+        } else {
+            const first=(min-a[k])/velocity,last=(max-a[k])/velocity;
+            start=Math.max(start,Math.min(first,last));
+            end=Math.min(end,Math.max(first,last));
+            if (start>=end) return false;
+        }
+    }
+    return true;
 }
 
-export function objectActions(marker, selected, state, commandsFor) {
-    const actions = [];
-    const capable = (type) => selected.filter(unit=>commandsFor(unit).includes(type));
-    const add = (label,type,actors,fields={}) => {
-        if (actors.length) actions.push({label,orders:actors.map(({unitId})=>({type,unitId,...fields}))});
+export function groundRoute(start,goal,obstacles,bounds) {
+    const direct=(a,b)=>obstacles.every(block=>!crosses(a,b,block));
+    if (direct(start,goal)) return [goal];
+    const points=[start,goal,...obstacles.flatMap(r=>
+        [r.left-.35,r.right+.35].flatMap(x=>[r.top-.35,r.bottom+.35].map(y=>({x,y}))))
+        .filter(p=>!bounds || p.x>=bounds.left && p.x<=bounds.right && p.y>=bounds.top && p.y<=bounds.bottom)];
+    const best=Array(points.length).fill(Infinity), previous=Array(points.length).fill(-1), pending=new Set(points.keys());
+    best[0]=0;
+    while (pending.size) {
+        let current=-1;
+        for (const index of pending) if (current<0 || best[index]<best[current]) current=index;
+        if (!Number.isFinite(best[current])) break;
+        if (current===1) {
+            const path=[];
+            for(let at=1;at>0;at=previous[at]) path.unshift(points[at]);
+            return path;
+        }
+        pending.delete(current);
+        for (const next of pending) {
+            const length=best[current]+distance(points[current],points[next]);
+            if (length>=best[next] || !direct(points[current],points[next])) continue;
+            best[next]=length;
+            previous[next]=current;
+        }
+    }
+    return [goal];
+}
+
+// Route the approach in a compound order around the known static obstacles.
+// Do not modify a standalone GO or send extra waypoints on a clear path.
+export function routeApproach(orders,actor,scene,from=actor) {
+    if (!actor || actor.airborne || orders.length<2 || orders[0].type!=="GO") return orders;
+    const goal=orders[0].target;
+    const padding=Math.max(radius(actor),({m:2.24,l:4.2,s:1.35})[actor.hull]??1.2)+.4;
+    const boxes=[...scene.walls,...scene.markers.filter(m=>["center","workshop","pile"].includes(m.kind))].flatMap(m=>{
+        const w=(m.width/2 || m.radius || 0)+padding, h=((m.depth??m.height)/2 || m.radius || 0)+padding;
+        const inside=p=>Math.abs(p.x-m.x)<=w && Math.abs(p.y-m.y)<=h;
+        if(inside(from) || inside(goal))return [];
+        return [{left:m.x-w,right:m.x+w,top:m.y-h,bottom:m.y+h}];
+    });
+    const b=scene.bounds;
+    const limits=b && {left:b.left+padding,right:b.right-padding,top:b.top+padding,bottom:b.bottom-padding};
+    return [...groundRoute(from,goal,boxes,limits).map(p=>go(actor,p)),...orders.slice(1)];
+}
+
+function approach(actor,marker,range) {
+    const target=point(marker,bearing(marker,actor),range);
+    if(actor.airborne)target.z=1;
+    return go(actor,target);
+}
+
+export function plannedGrip(held,book,piles=[]) {
+    for(const order of [book?.current,...(book?.queue??[])]) {
+        if(order?.type==="TAKE")held=piles.find(p=>p.id===order.pileId)?.top??{};
+        else if(["PUT_CARGO","PUT_GROUND","HITCH"].includes(order?.type))held=null;
+    }
+    return held;
+}
+
+// Plan a compound action from the last known waypoint and orientation. Keep
+// the actual position for rendering and for the server's interaction checks.
+export function afterQueue(actor,book,piles=[]) {
+    let pose=actor;
+    for (const order of [book?.current,...(book?.queue??[])]) {
+        if(order?.type==="GO" && order.target) {
+            const {x,y,z}=order.target;
+            pose={...pose,x,y,altitude:z??pose.altitude,plannedMove:true,heading:bearing(pose,{x,y})};
+        } else if(order?.type==="TURN") {
+            pose={...pose,heading:order.headingRadians};
+        } else if(order?.type==="FACE_PILE") {
+            const pile=piles.find(p=>p.id===order.pileId);
+            if(pile?.position)pose={...pose,heading:bearing(pose,pile.position)};
+        }
+    }
+    return pose;
+}
+
+function atPile(actor,marker,pile) {
+    const offset=actor.airborne?1.35:actor.hull==="m"?3:actor.hull==="l"?4.7:2.1;
+    const reachable=(actor.plannedMove || pile.canReach) &&
+        distance(actor,marker)<=(pile.radiusMeters??radius(marker))+offset+(actor.plannedMove ? .25 : 1.6);
+    const facing=reachable && !actor.plannedMove && pile.canInteract && Math.abs(angle(bearing(actor,marker)-(actor.heading??0)))<.65;
+    const orders=[];
+    if(!reachable)orders.push(approach(actor,marker,(pile.radiusMeters??radius(marker))+offset));
+    if(!facing)orders.push(command(actor,"FACE_PILE",{pileId:pile.id}));
+    return orders;
+}
+
+// All three commands are normal unit orders. Keep the original direction even if
+// the HTTP snapshot changes between the two turns.
+export function putBeside(actor,objects=[],bounds) {
+    const original=actor.heading??0;
+    const side=[1,-1].map(s=>angle(original+s*Math.PI/2));
+    const free=side.find(heading=>{
+        const target=point(actor,heading,3.2);
+        if(bounds && (target.x<bounds.left+.6 || target.x>bounds.right-.6 || target.y<bounds.top+.6 || target.y>bounds.bottom-.6))return false;
+        return objects.every(m=>m.unitId===actor.unitId || distance(m,target)>radius(m)+.65);
+    });
+    if(free==null)return [];
+    return [command(actor,"TURN",{headingRadians:free}),command(actor,"PUT_GROUND"),command(actor,"TURN",{headingRadians:original})];
+}
+
+export function objectActions(marker,selected,state,commandsFor) {
+    const actions=[];
+    const capable=type=>selected.filter(unit=>unit.unitId!==marker.unitId && commandsFor(unit).includes(type));
+    const add=(label,type,orders,primary=false)=>{
+        if(orders.length)actions.push({label,type,orders,primary});
     };
-    const mobile = capable("GO");
-    const handler = selected.find(unit=>commandsFor(unit).includes("TAKE"));
-    const pile = state.piles?.find(item=>item.id===marker.pileId);
-    const cargo = handler && (state.arena?.units.find(unit=>unit.id===handler.unitId) ?? state);
-    if (pile && handler) {
-        if (pile.canReach) add("Развернуть к куче","FACE_PILE",capable("FACE_PILE").includes(handler)?[handler]:[],{pileId:pile.id});
-        if (pile.canInteract) {
-            add("Осмотреть верхнюю деталь","INSPECT",capable("INSPECT").includes(handler)?[handler]:[],{pileId:pile.id});
-            if (!cargo?.heldPart) add("Взять верхнюю деталь","TAKE",[handler],{pileId:pile.id});
+    const handler=capable("TAKE").sort((a,b)=>distance(a,marker)-distance(b,marker))[0];
+    const pile=marker.pileId==null?null:state.piles?.find(item=>item.id===marker.pileId);
+    if(pile && handler){
+        const cargo=state.arena?.units.find(u=>u.id===handler.unitId)??state;
+        const held=plannedGrip(cargo.heldPart,handler.orderBook,state.piles);
+        const setup=atPile(handler,marker,pile);
+        const pileId=pile.id;
+        const approachOnly=setup.some(order=>order.type==="GO");
+        add(approachOnly?"Подъехать и развернуться":"Повернуться к куче","FACE_PILE",setup,approachOnly || !!held);
+        if(!held)add("Взять верхнюю деталь","TAKE",[...setup,command(handler,"TAKE",{pileId})],!approachOnly);
+        else if(commandsFor(handler).includes("PUT_CARGO") && !held.towOnly)
+            add("Переложить в кузов","PUT_CARGO",[command(handler,"PUT_CARGO")],!setup.length);
+        else if(commandsFor(handler).includes("HITCH"))
+            add("Прицепить деталь","HITCH",[command(handler,"HITCH")],!setup.length);
+        if(commandsFor(handler).includes("INSPECT"))
+            add("Сканировать кучу","INSPECT",[...setup,command(handler,"INSPECT",{pileId})],!actions.length);
+    }
+    if(marker.targetUnitId || marker.kind==="target" && state.range?.target?.integrity>0){
+        add("Атаковать","FIRE",capable("FIRE").map(actor=>command(actor,"FIRE",marker.targetUnitId?{targetUnitId:marker.targetUnitId}:{})),true);
+    }
+    const repairTarget=marker.kind==="wreck"?marker.objectId:marker.kind==="recovered"?"recovered":null;
+    if(repairTarget){
+        for(const actor of capable("REPAIR")){
+            const cpu=state.arena?.units.find(u=>u.id===actor.unitId)?.cargo?.find(part=>part.type==="PROCESSOR" && part.condition>0);
+            const partIds=state.competitive?(cpu?[cpu.id]:[]):(state.spares??[]).map(part=>part.id);
+            if(!partIds.length)continue;
+            const orders=[];
+            const range=state.repairRangeMeters??(radius(marker)+radius(actor)+2.5);
+            if(distance(actor,marker)>range)orders.push(approach(actor,marker,Math.max(2,range-.75)));
+            if(commandsFor(actor).includes("TURN"))orders.push(command(actor,"TURN",{headingRadians:bearing(actor,marker)}));
+            orders.push(command(actor,"REPAIR",{partIds,targetUnitId:repairTarget}));
+            add("Восстановить дрон","REPAIR",orders,true);
+            break;
         }
     }
-    if (marker.targetUnitId || marker.kind === "target" && state.range?.target?.integrity > 0) {
-        add("Атаковать","FIRE",capable("FIRE"),marker.targetUnitId ? {targetUnitId:marker.targetUnitId} : {});
-    }
-    const repairTarget = marker.kind === "wreck" ? marker.objectId : marker.kind === "recovered" ? marker.unitId : null;
-    if (repairTarget) {
-        for (const actor of capable("REPAIR")) {
-            const processor = state.arena?.units.find(unit=>unit.id===actor.unitId)?.cargo.find(part=>
-                part.type === "PROCESSOR" && part.condition > 0);
-            const partIds = state.competitive ? (processor ? [processor.id] : [])
-                : state.canRepair ? state.spares.map(part=>part.id) : [];
-            if (partIds.length) add("Восстановить дрон","REPAIR",[actor],{targetUnitId:repairTarget,partIds});
+    if(["center","workshop"].includes(marker.kind) && !marker.targetUnitId && (!state.competitive || marker.team===state.competitive.team)){
+        const home=state.arena?.base.position??state.center?.position??marker;
+        const range=state.arena?.deliveryRadiusMeters??7;
+        for(const actor of capable("UNLOAD")){
+            const cargo=state.arena?.units.find(u=>u.id===actor.unitId)??state;
+            if(!cargo.cargo?.length && !cargo.tow?.length && !cargo.wagons?.length)continue;
+            const orders=[];
+            if(distance(actor,home)>range || actor.altitude>2.5)orders.push(approach(actor,home,range-.45));
+            orders.push(command(actor,"UNLOAD"));
+            add("Разгрузить у базы","UNLOAD",orders,true);
         }
     }
-    const depot = ["workshop","center"].includes(marker.kind) && !marker.targetUnitId;
-    if (depot) {
-        const radius = state.arena?.deliveryRadiusMeters ?? 7;
-        const loaded = capable("UNLOAD").filter(unit=>distanceTo(unit,marker)<=radius);
-        add("Разгрузить у базы","UNLOAD",loaded);
-    }
-    if (mobile.length) {
-        actions.push({label:marker.kind==="pad" ? "На площадку" : "Подойти",orders:mobile.map(unit=>({
-            type:"GO",unitId:unit.unitId,target:marker.kind==="pad" ? {x:marker.x,y:marker.y} :
-                near(marker,unit,marker.pileId!=null ? (unit.hull==="m" ? 3 : 2.4) : 1.5)
-        }))});
+    if(!pile || !handler){
+        const orders=capable("GO").map(actor=>marker.kind==="pad"?go(actor,{x:marker.x,y:marker.y}):
+            go(actor,point(marker,bearing(marker,actor),radius(marker)+Math.max(1.5,radius(actor)+.3))));
+        add(marker.kind==="pad"?"На площадку":"Подойти","GO",orders,!actions.some(a=>a.primary));
     }
     return actions;
+}
+
+export function onlyMove(book) {
+    const all=[book?.current,...(book?.queue??[])].filter(Boolean);
+    return all.length===1 && all[0].type==="GO"?all[0]:null;
+}
+
+// A separate chain per unit serializes taps and multi-step actions. Never let a
+// rejected order poison the next chain, or an old session dispatch into a new one.
+export class OrderDispatcher {
+    chains=new Map();
+    enqueue(id,task) {
+        const previous=this.chains.get(id);
+        const signal=previous?.signal??new AbortController();
+        const job={signal};
+        job.promise=(previous?.promise??Promise.resolve()).catch(()=>{}).then(()=>{
+            signal.signal.throwIfAborted();
+            return task(signal.signal);
+        }).finally(()=>{if(this.chains.get(id)===job)this.chains.delete(id);});
+        this.chains.set(id,job);
+        return job.promise;
+    }
+    clear(id) {
+        const job=this.chains.get(id);
+        job?.signal.abort();
+        this.chains.delete(id);
+    }
 }

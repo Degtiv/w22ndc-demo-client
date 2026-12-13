@@ -755,14 +755,14 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 [data-view=game] .page-header { display:flex; flex-wrap:wrap; gap:4px 12px; }
 [data-view=game] .page-actions { display:flex; gap:5px; }
 [data-view=game] .project { margin-right:auto; }
-[data-view=game]:not([data-screen=room]) :is(.intro,#room-tools,#mcp-connection,#disconnect,#theme-toggle,#mobile-privacy),
+[data-view=game]:not([data-screen=room]) :is(.intro,#mobile-privacy),
 [data-view=game]:not([data-screen=field]) :is(.map-card,#mission-result),
-[data-view=game]:not([data-screen=systems]) .workbench,
+[data-view=game][data-screen=field] main > #room-tools,
+[data-view=game] .workbench,
 [data-view=game][data-screen=room] .dashboard { display:none; }
 [data-view=game] .game-title { display:none; }
 [data-view=game] .intro { justify-content:flex-end; border:0; }
-[data-screen=room] main,[data-screen=systems] main { align-content:start; }
-[data-screen=systems] .workbench { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); align-items:start; }
+[data-screen=room] main { align-content:start; }
 .workbench > :is(#debug-camera,#camera-panel,#drone-model-panel) { grid-column:1/-1; }
 .workbench > :is(#drone-model-panel,.map-key) { margin:0; padding:8px 12px; background:var(--panel); border-radius:12px; }
 #operation-status:empty, #operation-status:has(:only-child:empty) { display:none; }
@@ -817,8 +817,6 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 #map-touch-order { border-color:var(--outline); }
 .roster-line { grid-column:1/-1; display:flex; min-width:0; flex-wrap:nowrap; padding-top:4px; }
 .roster-line>span { white-space:nowrap; }
-.roster-line .map-units { flex:1 1 0; overflow-x:auto; flex-wrap:nowrap; gap:3px; }
-.map-units button { flex:none; }
 .roster-line button { min-height:29px; }
 #map-command-status { font-size:.82rem; line-height:1.3; }
 [data-screen=field] #mission-result:not([hidden]) { max-height:46dvh; overflow:auto; flex-shrink:0; }
@@ -853,7 +851,7 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 }
 
 #battle-nav [aria-current=page] { background:var(--tonal); }
-[data-view=game] [data-screen=field],[data-view=game] [data-screen=systems],[data-view=game] [data-screen=room] { transition:flex-grow var(--spring-layout),background-color var(--effects),border-color var(--effects); }
+[data-view=game] [data-screen=field],[data-view=game] [data-screen=room] { transition:flex-grow var(--spring-layout),background-color var(--effects),border-color var(--effects); }
 #equipment-strip:empty, #selection-measurements:empty { display:none; }
 @media (max-width:380px) {
     [data-view=game] .project { font-size:0; gap:0; }
@@ -861,7 +859,7 @@ pre { overflow: auto; max-height: 260px; margin: 8px 0 0; font: .75rem/1.45 var(
 
 .android-client :is(#resign-match,#pvp-cargo,#pvp-ammo,
     #mission-goal,.command-console,.roster-line,#map-object-actions,
-    #play-controls,.map-key,#telemetry-panel,.campaign-card,
+    #play-controls,.map-key,.campaign-card,
     #debug-focus,#debug-camera .button-group,#camera-panel .camera-actions) { display:none; }
 .android-client #connection { grid-template-columns:minmax(0,1fr); }
 .android-client #map-command-bar { display:block; }

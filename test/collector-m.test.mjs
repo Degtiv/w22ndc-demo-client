@@ -5,11 +5,11 @@ import * as three from "../public/drone-three.js";
 import {makeAsset} from "../public/world-models.js";
 
 const starter=["hull-m","motor-heavy","motor-heavy","left-medium","right-medium",
-    "cell","cpu","radio","manipulator","manipulator"];
+    "cell","cpu","wave","manipulator","manipulator"];
 const dimensions={
     "hull-m":[4,1.28,2],"left-medium":[3.6,1.1,.56],"right-medium":[3.6,1.1,.56],
     "motor-heavy":[.7,.56,.48],cell:[.33,.155,.147],cpu:[.19,.044,.152],
-    radio:[.25,.127,.151],locator:[.27,.304,.333],manipulator:[3.05,.98,.51]
+    wave:[.36,.223,.21],locator:[.27,.304,.333],manipulator:[3.05,.98,.51]
 };
 
 // Exercise the client's GLTFLoader, material replacement, caching and assembly without a server.

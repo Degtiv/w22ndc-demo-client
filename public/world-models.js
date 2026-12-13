@@ -3,7 +3,7 @@ import {modelMounts,obstacleKind,starter,worldNames} from "./model-layout.js";
 export const partNames = {
     "hull-xs":"Корпус XS","hull-s":"Корпус S","hull-m":"Корпус M","hull-l":"Корпус L",
     jet:"Полётный двигатель","motor-light":"Лёгкий электродвигатель","motor-heavy":"Мощный электродвигатель",
-    cell:"Аккумулятор","traction-cell":"Тяговый аккумулятор",cpu:"Процессор",radio:"Радиомодуль",
+    cell:"Аккумулятор","traction-cell":"Тяговый аккумулятор",cpu:"Процессор",
     wave:"WaveSpeedlink",locator:"Локатор","camera-photo":"Фотокамера","camera-video":"Видеокамера",
     manipulator:"Манипулятор","training-gun":"Учебный излучатель","ammo-training":"Учебный магазин",
     "gun-light":"Лёгкий модуль","gun-medium":"Средний модуль","gun-heavy":"Тяжёлый модуль",
@@ -48,7 +48,7 @@ export function cameraModel(shape,model) {
 const colors={BLUE:"#3798ff", RED:"#ff344e", GREEN:"#30de80", AMBER:"#ffb935"};
 const templates=new Map();
 const types={FLIGHT_ENGINE:"jet",PROCESSOR:"cpu",LOCATOR:"locator",PHOTO_CAMERA:"camera-photo",VIDEO_CAMERA:"camera-video",
-    BASIC_RADIO:"radio",WAVESPEEDLINK_MODULE:"wave",MANIPULATOR:"manipulator",TRAINING_GUN:"training-gun",AMMO_MAGAZINE:"ammo-training",
+    WAVESPEEDLINK_MODULE:"wave",MANIPULATOR:"manipulator",TRAINING_GUN:"training-gun",AMMO_MAGAZINE:"ammo-training",
     LIGHT_GUN:"gun-light",MEDIUM_GUN:"gun-medium",HEAVY_GUN:"gun-heavy",LIGHT_AMMO:"ammo-light",MEDIUM_AMMO:"ammo-medium",
     HEAVY_AMMO:"ammo-heavy",CONVEYOR_COMPONENTS:"conveyor-components",BRIDGE_CRANE:"bridge-crane",SCRAP:"scrap",ARTIFACT:"artifact"};
 export function partKey(part) {

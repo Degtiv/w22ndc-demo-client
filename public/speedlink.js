@@ -222,3 +222,62 @@ export function bindSteering(panel, current) {
         if (document.hidden) current()?.release();
     });
 }
+
+const ORDER_CODES={GO:1,TURN:2,FACE_PILE:3,INSPECT:7,TAKE:8,PUT_CARGO:9,PUT_GROUND:10,HITCH:11,DETACH:12,UNLOAD:13,FIRE:15,REPAIR:16,REARM:17};
+
+export function orderFrame(id,unit,order) {
+    if(!order)return [33,id,unit];
+    if(order.type==="SCAN")return [67,id,unit];
+    const {type,target,pileId,headingRadians,targetUnitId,partIds}=order;
+    const args=target?[target.x,target.y,target.z].filter(v=>v!=null).map(v=>Math.round(v*100)):
+        headingRadians!=null?[Math.round(headingRadians*1000)]:pileId!=null?[pileId]:
+        targetUnitId?[targetUnitId,...(partIds??[])]:[];
+    if(!ORDER_CODES[type])throw Error("Неизвестный приказ");
+    return [32,id,unit,ORDER_CODES[type],args];
+}
+
+// Share the authenticated side feed. Retry only an explicit pacing rejection,
+// never an ambiguous timeout (a second TAKE could pick up another part).
+export class WaveOrders {
+    pending=new Map();
+    sequence=2;
+    ready=false;
+    constructor(socket) {
+        this.socket=socket;
+        socket.addEventListener("close",()=>{
+            this.ready=false;
+            for(const job of this.pending.values())job.fail(Error("Связь прервана. Проверьте очередь."));
+            this.pending.clear();
+        });
+    }
+    receive([op,id,value,detail]) {
+        if(op===2)this.ready=true;
+        const job=this.pending.get(id);
+        if(!job || ![34,68,127].includes(op))return false;
+        this.pending.delete(id);
+        if(op===127){
+            const error=Error(ERRORS[value]??(value===6?"Недопустимый приказ":"Не удалось передать приказ"));
+            if(value===11)error.retryAfterMs=detail;
+            job.fail(error);
+        } else job.done(op===68?{tick:value,objects:detail}:{orderId:value});
+        return true;
+    }
+    async send(unit,order,signal) {
+        const id=++this.sequence;
+        const data=JSON.stringify(orderFrame(id,unit,order));
+        for(;;){
+            signal.throwIfAborted();
+            if(!this.ready || this.socket.readyState!==1)throw Error("Связь прервана");
+            try {
+                return await new Promise((resolve,reject)=>{
+                    const timer=setTimeout(()=>{this.pending.delete(id);reject(Error("Нет ответа. Проверьте очередь."));},5000);
+                    this.pending.set(id,{done:r=>{clearTimeout(timer);resolve(r);},fail:e=>{clearTimeout(timer);reject(e);}});
+                    this.socket.send(data);
+                });
+            }catch(error){
+                if(!Number.isFinite(error.retryAfterMs))throw error;
+                await new Promise(resolve=>setTimeout(resolve,Math.max(1,error.retryAfterMs)+5));
+            }
+        }
+    }
+}

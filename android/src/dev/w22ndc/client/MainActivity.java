@@ -324,12 +324,12 @@ public final class MainActivity extends Activity {
             String file = path == null || path.isEmpty() || "/".equals(path) ? "index.html" : path.substring(1);
             String type = switch (file) {
                 case "index.html" -> "text/html";
-                case "styles.css", "menu.css", "soundtrack.css" -> "text/css";
+                case "styles.css", "field.css", "menu.css", "soundtrack.css" -> "text/css";
                 case "waves-dust.bin", "waves-pulse.bin", "waves-orbit.bin", "waves-works.bin" -> "application/octet-stream";
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
-                case "client.js", "menu.js", "soundtrack.js", "radio-waves.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
+                case "client.js", "theme.js", "field-panel.js", "menu.js", "soundtrack.js", "radio-waves.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
                      "locator-view.js", "map-controls.js", "map-actions.js", "selection-hud.js", "tactical-map.js", "tactical-symbols.js", "tactical-scene.js",
                      "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "model-layout.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
                 default -> file.matches("models/(game|distant|world)/[a-z0-9-]+[.]glb") ? "model/gltf-binary" : null;
