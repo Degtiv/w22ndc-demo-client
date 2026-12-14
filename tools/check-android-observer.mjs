@@ -10,10 +10,11 @@ const assets=process.env.ASSET_DIR || fileURLToPath(new URL("../public/",import.
 const server=process.env.ROOM_BACKEND || "http://127.0.0.1:18198";
 const proxy=process.env.MAP_CLIENT || "http://127.0.0.1:18194";
 const origin="https://w22ndc.local";
+const version=(await readFile(new URL("../DemoClient.java",import.meta.url),"utf8")).match(/String VERSION = "([^"]+)"/)[1];
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 const seats=[];
 async function api(route,method,data,seat) {
-    const r=await fetch(server+"/api/v2"+route,{method,headers:{"Content-Type":"application/json","User-Agent":"W22NDC/0.0.30-03",
+    const r=await fetch(server+"/api/v2"+route,{method,headers:{"Content-Type":"application/json","User-Agent":"W22NDC/"+version,
         ...(seat?{"X-Game-Id":seat.gameId,Authorization:"Bearer "+seat.token}:{})},body:data && JSON.stringify(data)});
     assert(r.ok,route+" "+r.status);
     return r.status===204?null:r.json();
@@ -23,13 +24,13 @@ async function room(settings) {
     seats.push(seat);
     return seat;
 }
-async function mobile() {
-    const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:393,height:852}});
+async function mobile(options={}) {
+    const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:393,height:852},...options});
     const errors=[],calls=[],sockets=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.route(origin+"/**",async route=>{
         const name=new URL(route.request().url()).pathname.slice(1) || "index.html";
-        const type={".html":"text/html",".css":"text/css",".js":"text/javascript",".ttf":"font/ttf",".png":"image/png"};
+        const type={".html":"text/html",".css":"text/css",".js":"text/javascript",".ttf":"font/ttf",".png":"image/png",".webp":"image/webp"};
         await route.fulfill({contentType:type[path.extname(name)] || "application/octet-stream",body:await readFile(path.join(assets,name))});
     });
     await page.routeWebSocket(/.*/,socket=>{
@@ -48,7 +49,8 @@ async function mobile() {
         } else socket.onMessage(message=>sockets.push([route,message]));
     });
     await page.exposeFunction("bridge",async(op,mission,id,token,method,body)=>{
-        const query=new URLSearchParams({server,mission});
+        const query=new URLSearchParams({server});
+        if (mission) query.set("mission",mission);
         if (id) query.set("id",id);
         calls.push([method,op]);
         const r=await fetch(proxy+op+"?"+query,{method,headers:{Origin:proxy,...(token?{Authorization:"Bearer "+token}:{}),
@@ -57,8 +59,8 @@ async function mobile() {
         if (r.ok && op==="/missions") seats.push(JSON.parse(data));
         return [r.status,data];
     });
-    await page.addInitScript(()=>{
-        window.W22ndcAndroid={ready(){},clientVersion(){return "test";},setLightTheme(){},
+    await page.addInitScript(version=>{
+        window.W22ndcAndroid={ready(){},clientVersion(){return version;},setLightTheme(){},
             request(seq,op,server,mission,id,token,method,body){
                 window.bridge(op,mission,id,token,method,body).then(([status,text])=>window.w22ndcAndroidResponse(seq,status,text));
             }};
@@ -90,8 +92,15 @@ async function mobile() {
                 window.symbols?.push([x,y]);
             return translate.call(this,x,y);
         };
-    });
+    },version);
     await page.goto(origin);
+    await page.evaluate(async () => {
+        await Promise.all([".chassis-photo img",".project img"].map(selector=>document.querySelector(selector).decode()));
+        await document.fonts.ready;
+    });
+    assert.equal(await page.locator(".project img").evaluate(el=>el.naturalWidth),192);
+    assert(await page.locator(".chassis-art").isVisible());
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     return {page,calls,sockets,errors};
 }
 
@@ -154,6 +163,20 @@ async function checkOverview(page) {
     await cdp.detach();
 }
 try {
+    if (process.env.SHOTS) {
+        const {page,errors}=await mobile({viewport:{width:432,height:768},deviceScaleFactor:2.5});
+        await page.locator('#net[data-live=true]').waitFor();
+        await page.waitForFunction(()=>!document.querySelector("#find-rooms").disabled);
+        await page.waitForTimeout(650);
+        await page.screenshot({path:path.join(process.env.SHOTS,"lobby.png")});
+        await page.locator("#theme-toggle").tap();
+        await page.locator("#open-create").tap();
+        await page.locator('input[value="pvp"]').tap();
+        await page.waitForTimeout(650);
+        await page.screenshot({path:path.join(process.env.SHOTS,"new-room.png")});
+        assert.deepEqual(errors,[]);
+        await page.close();
+    }
     const host=await room({mode:"ffa",publicRoom:false,debug:true});
     const rival=await api("/rooms/join","POST",{roomCode:host.roomCode,requestId:crypto.randomUUID()});
     seats.push(rival);

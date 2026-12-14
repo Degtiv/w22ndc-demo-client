@@ -260,7 +260,7 @@
 #hold-ring circle+circle {stroke:#82eeff;stroke-width:3px;stroke-dasharray:1;animation:hold var(--hold-time) linear both}
 @keyframes hold {from {stroke-dashoffset:1}to {stroke-dashoffset:0}}
 [data-theme=light] :is(button,.sheet button,.game-dialog button):not(.primary):not([aria-pressed=true]):not(.danger):not(:disabled):not(#overview-toggle):not(#map-actions button) {color:var(--on-tonal)}
-[data-theme=light] button.primary:enabled,[data-theme=light] button[aria-pressed=true] {background:var(--primary);color:var(--on-primary)}
+[data-theme=light] button.primary:enabled,[data-theme=light] button[aria-pressed=true]:not(.room-grid) {background:var(--primary);color:var(--on-primary)}
 [data-theme=light] button.danger {color:var(--error)}
 [data-theme=light] #selection-equipment button[data-condition=good] small {color:#006149}
 [data-theme=light] #selection-equipment button[data-condition=worn] small {color:#804400}

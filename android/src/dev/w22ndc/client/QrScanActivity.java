@@ -56,18 +56,18 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         int guideSize = dp(204);
         var guide = new View(this);
         var guideBounds = surface(Color.TRANSPARENT, 28);
-        guideBounds.setStroke(dp(2), 0xffb7c8ff);
+        guideBounds.setStroke(dp(2), 0xff72e4ff);
         guide.setBackground(guideBounds);
         guide.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         frame.addView(guide, new FrameLayout.LayoutParams(guideSize, guideSize, Gravity.CENTER));
 
         hint = new TextView(this);
         hint.setText("Наведите камеру на QR-код комнаты W22NDC");
-        hint.setTextColor(0xffedf1fa);
+        hint.setTextColor(0xfff8fcff);
         hint.setTextSize(15);
         hint.setGravity(Gravity.CENTER);
         int padding = dp(16);
-        hint.setBackground(surface(0xff1b212d, 22));
+        hint.setBackground(surface(0xff12346c, 22));
         hint.setPadding(padding, dp(11), padding, dp(11));
         var banner = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         banner.setMargins(padding, padding, padding, 0);
@@ -76,12 +76,12 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
         var cancel = new Button(this);
         cancel.setText("Отмена");
         cancel.setAllCaps(false);
-        cancel.setTextColor(0xffe2eaff);
+        cancel.setTextColor(0xffe2f5ff);
         cancel.setMinHeight(dp(48));
         cancel.setMinWidth(dp(112));
         cancel.setPadding(dp(24), 0, dp(24), 0);
-        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33e2eaff),
-            surface(0xff334365, 25), null));
+        cancel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3372e4ff),
+            surface(0xff194882, 25), null));
         cancel.setOnClickListener(v -> finish());
         var button = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         button.bottomMargin = padding;

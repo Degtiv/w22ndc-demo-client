@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.34-00";
+    public static final String VERSION = "0.0.34-01";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -64,6 +64,7 @@ public class DemoClient {
         assets = Map.ofEntries(
             Map.entry("/", asset("index.html", "text/html; charset=utf-8")),
             Map.entry("/theme.js", asset("theme.js", "text/javascript; charset=utf-8")),
+            Map.entry("/chassis.js", asset("chassis.js", "text/javascript; charset=utf-8")),
             Map.entry("/menu.js", asset("menu.js", "text/javascript; charset=utf-8")),
             Map.entry("/radio-waves.js", asset("radio-waves.js", "text/javascript; charset=utf-8")),
             Map.entry("/waves-dust.bin", asset("waves-dust.bin", "application/octet-stream")),
@@ -75,6 +76,7 @@ public class DemoClient {
             Map.entry("/soundtrack.css", asset("soundtrack.css", "text/css; charset=utf-8")),
             Map.entry("/field.css", asset("field.css", "text/css; charset=utf-8")),
             Map.entry("/field-panel.js", asset("field-panel.js", "text/javascript; charset=utf-8")),
+            Map.entry("/chassis.css", asset("chassis.css", "text/css; charset=utf-8")),
             Map.entry("/menu.css", asset("menu.css", "text/css; charset=utf-8")),
             Map.entry("/client.js", asset("client.js", "text/javascript; charset=utf-8")),
             Map.entry("/camera.js", asset("camera.js", "text/javascript; charset=utf-8")),
@@ -102,6 +104,7 @@ public class DemoClient {
             Map.entry("/w22ndc-xs-hull.glb", asset("w22ndc-xs-hull.glb", "model/gltf-binary")),
             Map.entry("/w22ndc-battery.glb", asset("w22ndc-battery.glb", "model/gltf-binary")),
             Map.entry("/styles.css", asset("styles.css", "text/css; charset=utf-8")),
+            Map.entry("/rts-hero.webp", asset("rts-hero.webp", "image/webp")),
             Map.entry("/chassis-mark.png", asset("chassis-mark.png", "image/png")),
             Map.entry("/GolosText.ttf", asset("GolosText.ttf", "font/ttf")),
             Map.entry("/IBMPlexMono-Regular.ttf", asset("IBMPlexMono-Regular.ttf", "font/ttf")),

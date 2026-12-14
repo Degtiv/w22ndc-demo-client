@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#11151d">
+    <meta name="theme-color" content="#0a2454">
     <title>W22NDC · Управление</title>
     <link rel="icon" href="/chassis-mark.png" type="image/png">
     <script src="/theme.js"></script>
@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/soundtrack.css">
     <script src="/soundtrack.js" type="module"></script>
     <link rel="stylesheet" href="/field.css">
+    <link rel="stylesheet" href="/chassis.css">
     <script src="/client.js" type="module"></script>
 </head>
 <body>
@@ -43,7 +44,7 @@
         <strong>Музыка · Радио W22NDC</strong>
         <span id="music-now"></span>
         <span>Откройте плеер, чтобы включить музыку, выбрать стиль, переключить трек или настроить громкость.</span>
-        <span>По 42 трека в каждом стиле. При прослушивании расходуется около 22 МБ в час.</span>
+        <span>Пять станций и 171 трек. При прослушивании расходуется около 22 МБ в час.</span>
     </div>
     <section id="soundtrack" hidden role="dialog" aria-labelledby="music-heading">
         <div class="music-head">
@@ -89,6 +90,7 @@
         <div id="music-hint"></div>
     </section>
     <div id="connection-status" class="status" role="status"></div>
+    <div class="lobby-scene">
     <section class="intro" aria-labelledby="page-title">
         <h1 id="page-title">Игровое лобби</h1>
         <div class="glass" id="resume-box" hidden>
@@ -172,6 +174,14 @@
         <input type="hidden" id="server" name="server" value="https://w22ndc.sknt.ru">
         <input type="hidden" name="playerName">
     </form>
+        <figure class="chassis-art" aria-hidden="true">
+            <div class="chassis-frame">
+                <div class="chassis-photo"><img src="/rts-hero.webp" alt="" decoding="async"></div>
+                <svg class="track-trace" viewBox="0 0 820 600" fill="none" stroke="currentColor"><rect x="17" y="61" width="786" height="478" rx="239" stroke-width="1.4"/><rect x="3" y="47" width="814" height="506" rx="253" opacity=".5" stroke-dasharray="1 9" stroke-width="7"/><path d="M225 63q-96 12-155 87m498 389q116 1 184-92" stroke-width="7"/><path d="M337 48h117m-98-5v10" stroke-width="2"/></svg>
+                <figcaption><span>М–01</span> Сборщик M</figcaption>
+            </div>
+        </figure>
+    </div>
     <dialog class="sheet" id="lobby-settings" aria-labelledby="settings-title">
         <form class="sheet-body" id="settings-form">
             <h2 id="settings-title">Настройки</h2>

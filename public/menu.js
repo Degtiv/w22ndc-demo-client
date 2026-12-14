@@ -1,3 +1,4 @@
+import {enableChassis} from "./chassis.js";
 import {teamColor} from "./drone-models.js";
 
 const $=id=>document.getElementById(id);
@@ -225,6 +226,7 @@ export function createMenu({session,request,join,changeTeam,teamNames,serverOrig
         fields.mission.value=draft;fields.mission.dispatchEvent(new Event("change"));
         choose.close();
     };
+    const traceSelection=enableChassis();
     function selectRoom(id){
         pick=id;
         for(const row of directory.children) selected(row,row.dataset.id===pick);
@@ -236,7 +238,10 @@ export function createMenu({session,request,join,changeTeam,teamNames,serverOrig
         const name=make("span",room.title,"listing-name");
         const mode=make("span",room.mode==="campaign"?"Кампания":"PvP","mode");
         node.append(make("span",room.players+"/"+room.capacity,"occupancy"),name,mode,make("span",label(room.mission)),make("span",room.owner??"—","owner"));
-        node.onclick=()=>selectRoom(room.id);
+        node.onclick=()=>{
+            if (pick!==room.id) traceSelection();
+            selectRoom(room.id);
+        };
         node.ondblclick=()=>connect.click();
         return node;
     }

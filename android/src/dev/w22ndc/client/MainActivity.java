@@ -31,7 +31,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String HOST = "w22ndc.local";
     private static final String BRIDGE_NAME = "W22ndcAndroid";
-    private static final int BACKGROUND = 0xff11151d;
+    private static final int BACKGROUND = 0xff0a2454;
     private static final String CSP = "default-src 'self'; img-src 'self' blob:; connect-src 'self' blob: ws: wss:; media-src 'self' https://w22ndc.sknt.ru/soundtrack/v5/ https://w22ndc.sknt.ru/soundtrack/v6/; frame-src 'none'; object-src 'none'; "
         + "base-uri 'none'; form-action 'none'";
 
@@ -229,7 +229,7 @@ public final class MainActivity extends Activity {
         public void setLightTheme(boolean light) {
             runOnUiThread(() -> {
                 if (viewer == null) return;
-                int background = light ? 0xfff5f7fc : BACKGROUND;
+                int background = light ? 0xffe6f3ff : BACKGROUND;
                 viewer.setBackgroundColor(background);
                 container.setBackgroundColor(background);
                 var window = getWindow();
@@ -324,12 +324,13 @@ public final class MainActivity extends Activity {
             String file = path == null || path.isEmpty() || "/".equals(path) ? "index.html" : path.substring(1);
             String type = switch (file) {
                 case "index.html" -> "text/html";
-                case "styles.css", "field.css", "menu.css", "soundtrack.css" -> "text/css";
+                case "styles.css", "chassis.css", "field.css", "menu.css", "soundtrack.css" -> "text/css";
                 case "waves-dust.bin", "waves-pulse.bin", "waves-orbit.bin", "waves-works.bin", "waves-threat.bin" -> "application/octet-stream";
+                case "rts-hero.webp" -> "image/webp";
                 case "chassis-mark.png" -> "image/png";
                 case "GolosText.ttf", "IBMPlexMono-Regular.ttf" -> "font/ttf";
                 case "w22ndc-xs-hull.glb", "w22ndc-battery.glb" -> "model/gltf-binary";
-                case "client.js", "theme.js", "field-panel.js", "menu.js", "soundtrack.js", "radio-waves.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
+                case "client.js", "chassis.js", "theme.js", "field-panel.js", "menu.js", "soundtrack.js", "radio-waves.js", "autoplay.js", "android-transport.js", "speedlink.js", "speedlink-codec.js", "camera.js", "debug-camera.js",
                      "locator-view.js", "map-controls.js", "map-actions.js", "selection-hud.js", "tactical-map.js", "tactical-symbols.js", "tactical-scene.js",
                      "ffa-autoplay.js", "ffa-rules.js", "ffa-terrain.js", "model-layout.js", "world-models.js", "drone-models.js", "drone-three.js", "room-qr.js" -> "text/javascript";
                 default -> file.matches("models/(game|distant|world)/[a-z0-9-]+[.]glb") ? "model/gltf-binary" : null;

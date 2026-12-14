@@ -127,7 +127,7 @@ let lightTheme = root.dataset.theme==="light";
 function applyTheme(light) {
     const label = light ? "Тёмная тема" : "Светлая тема";
     root.dataset.theme = light ? "light" : "dark";
-    themeColor.content = light ? "#f5f7fc" : "#11151d";
+    themeColor.content = light ? "#e6f3ff" : "#0a2454";
     themeToggle.setAttribute("aria-label", label);
     themeToggle.title = label;
     android?.setLightTheme?.(light);

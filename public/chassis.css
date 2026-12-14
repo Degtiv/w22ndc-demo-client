@@ -1,0 +1,153 @@
+/* W22NDC · Шасси. Only the lobby uses the full photographic frame. */
+[data-view=game] .lobby-scene {display:none}
+[data-view=lobby] main {max-width:1640px}
+[data-view=lobby] .page-header {
+    padding-bottom:clamp(12px,2.4vh,24px);
+    border-bottom:1px solid var(--line);
+}
+[data-view=lobby] .versions {border-top:1px solid var(--line);padding-top:14px}
+.lobby-scene {
+    flex:auto;
+    display:grid;
+    grid-template-columns:minmax(0, .92fr) minmax(0, 1.08fr);
+    grid-template-areas:"title art" "list art";
+    align-content:center;
+    column-gap:clamp(25px,5vw,86px);
+    padding-block:clamp(26px,5vh,80px);
+}
+[data-view=lobby] .intro {grid-area:title;padding:0 0 clamp(16px,3vh,30px)}
+[data-view=lobby] h1 {font-size:clamp(2rem,4.52vw,4.75rem);letter-spacing:-.046em}
+[data-view=lobby] #connection {grid-area:list;min-width:0}
+[data-view=lobby] #room-list:not([hidden]) {min-height:clamp(246px,32vh,374px)}
+[data-view=lobby] #room-options {max-height:clamp(224px,38vh,476px)}
+[data-view=lobby] #open-create {margin-top:clamp(16px,2.6vh,30px)}
+[data-view=lobby] .lobby-actions button {min-height:48px}
+[data-view=lobby] #room-list #find-rooms {width:44px;height:44px}
+.chassis-art {
+    position:relative;
+    display:grid;
+    grid-area:art;
+    align-content:center;
+    margin:0;
+    pointer-events:none;
+    user-select:none;
+}
+.chassis-frame {position:relative;width:100%;aspect-ratio:82/60}
+.chassis-photo,.track-trace {transform:rotate(-12deg)}
+.chassis-photo {
+    position:absolute;
+    inset:12.3% 3.2%;
+    border-radius:999px;
+    background:var(--tonal);
+    overflow:hidden;
+}
+.chassis-photo img {width:100%;height:100%;object-fit:cover;display:block;transform:rotate(12deg) scale(1.22)}
+.track-trace {position:absolute;inset:0;width:100%;height:100%;color:var(--accent);overflow:visible}
+.track-trace path:last-child {stroke:#ff6571;stroke-width:3}
+[data-theme=light] .track-trace path:last-child {stroke:#e01f3a}
+.chassis-art figcaption {
+    position:absolute;
+    bottom:8%;right:9%;
+    display:flex;align-items:center;gap:12px;
+    padding:11px 18px;
+    background:var(--surface);
+    border:1px solid var(--outline);
+    box-shadow:var(--glint);
+    font-weight:600;
+    font-size:.92rem;
+    border-radius:28px;
+    white-space:nowrap;
+}
+.chassis-art figcaption::before {content:"+";font:1.2rem/1 var(--mono);color:var(--accent)}
+.chassis-art figcaption span {font: .76rem/1 var(--mono);color:var(--muted)}
+.chassis-art.unavailable {display:none}
+.lobby-scene:has(.unavailable) {grid-template-columns:minmax(0,760px);justify-content:center;grid-template-areas:"title" "list"}
+
+#room-options button.room-grid[aria-pressed=true] {color:var(--ink);background:var(--focus-wash)}
+#room-options button.room-grid[aria-pressed=false]:not(:hover,:focus-visible) {opacity:.94}
+
+/* The five data fields stay visible even when the list shares space with the image. */
+@media(min-width:761px) {
+    .room-grid {grid-template-columns:52px minmax(0,1fr) minmax(70px,auto);gap:3px 14px;padding-inline:22px}
+    .room-grid.columns {display:none}
+    button.room-grid {padding-block:12px}
+    .room-grid .occupancy {grid-row:1 / span 2}
+    .room-grid .occupancy::after {display:none}
+    .room-grid .owner {grid-column:3;max-width:100px;justify-self:end}
+    .room-grid .mode {justify-self:end}
+    .room-grid span:nth-child(4) {grid-column:2}
+    .room-grid :is(.owner,span:nth-child(4)) {color:var(--muted);font-size:.82rem}
+    #room-list header {border-bottom:1px solid var(--line);padding-block:12px}
+    #room-options .room-grid .listing-name {transform-origin:left center}
+}
+@media(min-width:901px) and (max-width:1060px) {
+    .lobby-actions button {padding-inline:13px;font-size:.88rem}
+    .room-grid {padding-inline:14px;gap:3px 10px}
+}
+@media(max-width:900px) {
+    .lobby-scene {grid-template-columns:minmax(0,1fr) minmax(0,35%);grid-template-areas:"title art" "list list";gap:16px;padding-block:20px}
+    [data-view=lobby] .intro {align-content:center;padding:0;gap:6px}
+    [data-view=lobby] h1 {font-size:clamp(1.75rem,6.35vw,3.55rem)}
+    .chassis-art figcaption {display:none}
+    .chassis-frame {max-width:226px;justify-self:end}
+    [data-view=lobby] .page-header {padding-bottom:12px}
+    [data-view=lobby] .versions {padding-top:12px}
+    [data-view=lobby] #room-list:not([hidden]) {min-height:clamp(250px,33vh,390px)}
+    [data-view=lobby] #room-list header {padding-block:8px}
+    [data-view=lobby] #room-options {max-height:clamp(221px,34vh,408px)}
+    [data-view=lobby] #open-create {min-height:52px;margin-top:12px}
+    [data-view=lobby] .lobby-actions {margin-top:12px}
+}
+@media(max-width:560px) and (min-height:735px) {
+    .lobby-scene {grid-template-columns:minmax(0,1fr);grid-template-areas:"title" "art" "list";gap:12px;padding-block:16px}
+    [data-view=lobby] h1 {font-size:clamp(1.78rem,8.4vw,2.55rem)}
+    .chassis-frame {max-width:min(86%,36vh);justify-self:center}
+    .chassis-photo,.track-trace {transform:rotate(-8deg)}
+    .chassis-photo img {transform:rotate(8deg) scale(1.16)}
+    [data-view=lobby] #room-list:not([hidden]) {min-height:218px}
+    [data-view=lobby] #room-options {max-height:226px}
+    #vacant {padding:8px 10px 12px}
+    .radar {width:64px;height:64px;margin-bottom:8px}
+    #resume-box:not([hidden]) {margin-top:4px}
+    .lobby-scene:has(#resume-box:not([hidden])) .chassis-frame {max-width:27vh}
+}
+@media(max-width:374px) {
+    [data-view=lobby] #rooms-title {font-size:1rem}
+    [data-view=lobby] #room-list header {gap:6px;padding-inline:12px}
+    .room-grid {padding-inline:10px;gap:3px 7px}
+    .room-grid .owner {max-width:65px}
+    [data-view=lobby] .page-actions {gap:3px}
+    [data-view=lobby] .project {font-size:.9rem;gap:4px}
+    [data-view=lobby] .project img {width:26px;height:26px}
+}
+@media(max-height:570px) {
+    .lobby-scene {gap:10px;padding-block:12px}
+    [data-view=lobby] .page-header {padding-bottom:6px}
+    [data-view=lobby] #room-list:not([hidden]) {min-height:165px}
+    [data-view=lobby] #room-options {max-height:150px}
+    [data-view=lobby] #open-create {min-height:44px}
+    [data-view=lobby] #room-list header {padding-block:5px}
+    [data-view=lobby] h1 {font-size:1.65rem}
+    .chassis-frame {max-width:min(100%,65vh);justify-self:center}
+}
+@media(max-height:570px) and (max-width:900px) {
+    .lobby-scene {grid-template-columns:minmax(0,1fr);grid-template-areas:"title" "list"}
+    .chassis-art {display:none}
+}
+@media(forced-colors:active) {
+    .chassis-photo {forced-color-adjust:none}
+    button.room-grid[aria-pressed=true] {outline:2px solid Highlight;outline-offset:-3px}
+}
+
+/* One pixel along the edge, never a tint over the text. */
+:is(button.glass,button.room-grid,#open-create,#resume-box,.crew-card,#room-preview,#room-list,.code-strip) {position:relative}
+@supports ((mask-composite:exclude) or (-webkit-mask-composite:xor)) {
+    [data-rim]::after {
+        content:"";position:absolute;inset:0;z-index:2;padding:1px;
+        border-radius:inherit;pointer-events:none;
+        background:radial-gradient(circle var(--rim-size) at var(--rim-x) var(--rim-y),var(--accent) 7%,transparent);
+        -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+        mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+        -webkit-mask-composite:xor;mask-composite:exclude;
+    }
+}
