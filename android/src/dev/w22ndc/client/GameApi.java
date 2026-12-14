@@ -140,7 +140,7 @@ final class GameApi {
             } else if ("/state".equals(operation)) {
                 path = "/session";
             } else if ("GET".equals(method) && "/observations".equals(operation)) {
-                path="/locators/observations";
+                path="/locators/observations?compact=true";
             } else if ("/field".equals(operation)) {
                 path = "/field";
             } else if ("/slots".equals(operation)) {

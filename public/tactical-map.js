@@ -1,3 +1,4 @@
+import {drawSystems} from "./ffa-systems.js";
 import { terrain } from "./ffa-terrain.js";
 import {markerKey} from "./tactical-scene.js";
 import { MAP_SYMBOLS, TEAM_COLORS, markerHeading, symbolScreenBounds, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
@@ -38,7 +39,7 @@ export function drawOverview(canvas, scene, bounds, viewport, selected, inspecte
         const x=xAt(m.x), y=yAt(m.y);
         const base=m.kind==="center" || m.kind==="workshop";
         const size=base?5:3;
-        ctx.fillStyle=TEAM_COLORS[m.team] ?? (m.unitId?"#a5cbff":m.kind==="pile"?MAP_SYMBOLS.pile[1]:INK);
+        ctx.fillStyle=TEAM_COLORS[m.paint??m.team] ?? (m.unitId?"#a5cbff":m.kind==="pile"?MAP_SYMBOLS.pile[1]:INK);
         ctx.fillRect(x-size/2,y-size/2,size,size);
         if (selected.has(m.unitId) || markerKey(m)===inspected) {
             ctx.strokeStyle=INK;
@@ -257,7 +258,7 @@ function drawMarker(ctx, marker, view, selected) {
     const size = symbolSize(marker,view.scale);
     ctx.save();
     ctx.translate(view.xAt(marker.x),view.yAt(marker.y));
-    ctx.strokeStyle = TEAM_COLORS[marker.team] ?? MAP_SYMBOLS[marker.kind]?.[1] ?? "#a9bed6";
+    ctx.strokeStyle = TEAM_COLORS[marker.paint??marker.team] ?? MAP_SYMBOLS[marker.kind]?.[1] ?? "#a9bed6";
     ctx.fillStyle = FILL;
     ctx.lineWidth = 2;
     ctx.lineJoin = "round";
@@ -464,4 +465,5 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
     })
         .sort((a,b) => Number(unitMarker(a))-Number(unitMarker(b)));
     for (const marker of markers) drawMarker(ctx,marker,view,selection.has(marker.unitId) || markerKey(marker)===inspected);
+    drawSystems(ctx,scene,view,markers,selection);
 }

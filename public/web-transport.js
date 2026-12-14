@@ -11,7 +11,7 @@ const endpoints = new Map(Object.entries({
     "/state": "/session",
     "/field": "/field",
     "/slots": "/rooms/slots",
-    "/observations": "/locators/observations",
+    "/observations": "/locators/observations?compact=true",
     "/room-team": "/rooms/team",
     "/room-membership": "/rooms/membership",
     "/locators": "/locators",
@@ -30,6 +30,7 @@ function endpoint(path, gameId) {
         case "locator-view": return "/locators/" + id;
         case "drone-info": return "/locators/" + id + "/drones/query";
         case "locator-scan": return "/locators/" + id + "/report";
+        case "workshop-cancel": return "/workshop/actions/" + id;
         case "order-result": return "/orders/" + id;
         default: throw new Error("Неизвестный запрос клиента");
     }

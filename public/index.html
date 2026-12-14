@@ -346,6 +346,7 @@
                     <button id="map-attack" type="button" aria-pressed="false">Атака <kbd>A</kbd></button>
                     <button id="map-scan" type="button">Сканировать <kbd>R</kbd></button>
                     <button class="primary" id="map-workshop" type="button">Собрать дрон</button>
+                    <button id="ffa-shop" type="button" class="tonal" hidden>Цех и склад</button>
                     <button id="deploy" type="button" hidden>Вызвать сборщика</button>
                     <div id="dock-actions" hidden></div>
                     <button id="map-link" type="button" hidden>Пилотирование</button>
@@ -492,10 +493,22 @@
     <div class="versions"><span>Клиент <b id="client-version">—</b></span><span>Сервер <b id="server-version">—</b></span></div>
     <footer id="mobile-privacy" hidden><a href="https://w22ndc.sknt.ru/privacy/" rel="noreferrer">Конфиденциальность</a></footer>
 </main>
+<dialog id="ffa-order" class="glass" aria-labelledby="ffa-title">
+    <form id="ffa-command-form">
+        <div class="selection-heading"><h2 id="ffa-title">Цех и склад</h2><button type="button" id="ffa-close" aria-label="Закрыть">×</button></div>
+        <p id="ffa-ledger"></p>
+        <div id="ffa-lines"></div>
+        <label id="ffa-action-wrap">Действие<select id="ffa-action"></select></label>
+        <div id="ffa-options"></div>
+        <p id="ffa-preview" role="status"></p>
+        <div class="command-row"><button type="submit" class="primary" id="ffa-confirm">Выполнить</button></div>
+    </form>
+</dialog>
 <dialog id="builder" class="glass" aria-labelledby="build-title">
     <form id="build-form">
         <div class="selection-heading"><h2 id="build-title">Сборка дрона</h2><button type="button" id="build-close" aria-label="Закрыть">×</button></div>
         <p id="build-help"></p>
+        <input type="search" id="build-filter" aria-label="Поиск по названию или ID" placeholder="Найти по названию или ID" hidden>
         <div id="build-options"></div>
         <p id="build-abilities" hidden></p>
         <p id="build-summary" role="status"></p>

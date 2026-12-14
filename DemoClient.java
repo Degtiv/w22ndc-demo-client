@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.34-01";
+    public static final String VERSION = "0.0.35-00";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -33,14 +33,14 @@ public class DemoClient {
         "part-condition", CAMERA_MISSION, "recovery", PVP, FFA);
     private static final Pattern BEARER = Pattern.compile("Bearer [A-Za-z0-9._~+/=-]{1,512}");
     private static final Pattern UNIT_PATH = Pattern.compile("/(orders|queue|locator-scan|locator-view|drone-info)/([a-z][a-z0-9-]{0,63})");
-    private static final Pattern RESULT_PATH = Pattern.compile("/order-result/([1-9][0-9]{0,18})");
+    private static final Pattern RESULT_PATH = Pattern.compile("/(?:order-result|workshop-cancel)/([1-9][0-9]{0,18})");
 
     private record Asset(String contentType, byte[] data) {}
     private record Route(URI endpoint, String mission, String gameId, boolean debug) {}
 
     private enum Operation {
         FIELD("GET"), QUEUE("GET, POST"), STATE("GET"), SLOTS("GET"), MAPS("GET"), SETUP("POST"), ALL_SENSORS("GET"), LOCATORS("GET"), LOCATOR_VIEW("GET"), RESULT("GET"), CREATE("POST"), JOIN("POST"), JOIN_CODE("POST"), HANDOFF("POST"), START("POST"), ADVANCE("POST"), ROOMS("GET"), TEAM("POST"), LEAVE("DELETE"),
-        ORDERS("POST, DELETE"), SCAN("POST"), INSPECT("POST"), WORKSHOP("POST"), RESIGN("DELETE"),
+        ORDERS("POST, DELETE"), SCAN("POST"), INSPECT("POST"), WORKSHOP("POST"), CANCEL_WORKSHOP("DELETE"), RESIGN("DELETE"),
         VERSION_INFO("GET"), AIM("POST"), PHOTO("POST"), LAST_PHOTO("GET");
 
         private final String methods;
@@ -75,6 +75,8 @@ public class DemoClient {
             Map.entry("/soundtrack.js", asset("soundtrack.js", "text/javascript; charset=utf-8")),
             Map.entry("/soundtrack.css", asset("soundtrack.css", "text/css; charset=utf-8")),
             Map.entry("/field.css", asset("field.css", "text/css; charset=utf-8")),
+            Map.entry("/ffa-production.js", asset("ffa-production.js", "text/javascript; charset=utf-8")),
+            Map.entry("/ffa-systems.js", asset("ffa-systems.js", "text/javascript; charset=utf-8")),
             Map.entry("/field-panel.js", asset("field-panel.js", "text/javascript; charset=utf-8")),
             Map.entry("/chassis.css", asset("chassis.css", "text/css; charset=utf-8")),
             Map.entry("/menu.css", asset("menu.css", "text/css; charset=utf-8")),
@@ -168,7 +170,7 @@ public class DemoClient {
                     case "locator-scan" -> Operation.SCAN;
                     case "drone-info" -> Operation.INSPECT;
                     default -> Operation.LOCATOR_VIEW;
-                } : resultAddress ? Operation.RESULT : null;
+                } : resultAddress ? (path.startsWith("/workshop-cancel/") ? Operation.CANCEL_WORKSHOP : Operation.RESULT) : null;
             };
             if (operation != null) {
                 forwardGameRequest(exchange, host, operation, unitAddress ? unitPath.group(2) : resultAddress ? resultPath.group(1) : null);
@@ -312,7 +314,7 @@ public class DemoClient {
                 && (query.size() == 2 || query.size() == 3 && debug);
             case JOIN, RESIGN, TEAM -> query.size() == 3 && (PVP.equals(scenario) || FFA.equals(scenario)) && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case SETUP, START -> query.size() == 3 && MISSIONS.contains(scenario) && UUID.fromString(id).toString().equalsIgnoreCase(id);
-            case HANDOFF, ADVANCE, FIELD, QUEUE, STATE, SLOTS, ALL_SENSORS, LOCATORS, LOCATOR_VIEW, INSPECT, RESULT, ORDERS, SCAN, WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
+            case HANDOFF, ADVANCE, FIELD, QUEUE, STATE, SLOTS, ALL_SENSORS, LOCATORS, LOCATOR_VIEW, INSPECT, RESULT, ORDERS, SCAN, WORKSHOP, CANCEL_WORKSHOP, LEAVE -> query.size() == 3 && MISSIONS.contains(scenario)
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
             case AIM, PHOTO, LAST_PHOTO -> query.size() == 3 && (CAMERA_MISSION.equals(scenario) || operation==Operation.AIM && FFA.equals(scenario))
                 && UUID.fromString(id).toString().equalsIgnoreCase(id);
@@ -340,7 +342,7 @@ public class DemoClient {
             case FIELD -> "/field";
             case QUEUE -> "/units/" + unitId + "/queue";
             case SLOTS -> "/rooms/slots";
-            case ALL_SENSORS -> "/locators/observations";
+            case ALL_SENSORS -> "/locators/observations?compact=true";
             case TEAM -> "/rooms/team";
             case LEAVE -> "/rooms/membership";
             case LOCATORS -> "/locators";
@@ -350,6 +352,7 @@ public class DemoClient {
             case ORDERS -> "/units/" + unitId + "/orders";
             case SCAN -> "/locators/" + unitId + "/report";
             case WORKSHOP -> "/workshop/actions";
+            case CANCEL_WORKSHOP -> "/workshop/actions/" + unitId;
             case AIM -> "/camera/aim";
             case PHOTO, LAST_PHOTO -> "/camera/photo";
         };

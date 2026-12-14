@@ -286,3 +286,40 @@ button.project {background:none;border:0;box-shadow:none;padding:0;cursor:pointe
 #confirm-action {max-width:min(26rem,94vw)}
 #confirm-title {font-size:1.1rem;overflow-wrap:anywhere}
 #confirm-detail {line-height:1.5;margin:0}
+
+/* FFA production uses existing workshop inventory and the same part ID labels as the map. */
+#ffa-order {box-sizing:border-box;width:min(600px,95vw);max-height:92dvh;background:var(--surface);color:var(--ink);border:1px solid var(--outline);border-radius:24px;padding:clamp(12px,3vw,23px);overscroll-behavior:contain}
+#ffa-order::backdrop {background:#000e3580;backdrop-filter:blur(8px)}
+#ffa-order h2 {margin:0;font-size:1.26rem;overflow-wrap:anywhere}
+#ffa-order label {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;font-size:.81rem;font-weight:600;overflow-wrap:anywhere}
+#ffa-order p {margin:10px 0;font-size:.92rem;line-height:1.44;white-space:pre-line;overflow-wrap:anywhere}
+#ffa-order :is(input,select) {min-width:0;width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--outline);padding:8px 11px;background:var(--scene);color:var(--ink);min-height:36px;font-size:.87rem}
+#ffa-options {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));margin-top:8px}
+#ffa-options .wide {grid-column:1/-1}
+#ffa-lines {display:grid;gap:4px;margin-bottom:12px}
+#ffa-lines>div {display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--focus-wash);border-radius:12px;padding:6px 9px;font-size:.85rem;overflow-wrap:anywhere}
+#ffa-lines button {font-size:.77rem;min-height:30px;padding:4px 8px}
+#ffa-close {margin-left:auto;font-size:1.35rem;min-width:36px;min-height:36px;padding:0}
+#ffa-confirm {margin-left:auto}
+#ffa-preview {padding:10px 12px;border-radius:14px;background:var(--tonal)}
+#ffa-preview[data-issue=true] {color:var(--error)}
+#build-options small {overflow-wrap:anywhere}
+#build-filter {width:100%;min-height:32px;margin:2px 0 6px}
+#build-options label[hidden],#ffa-order [hidden] {display:none!important}
+#ffa-action-wrap select {font-size:.96rem}
+
+#orders-body>.command-console{align-self:stretch;max-width:100%;min-width:0}
+#orders-body .command-row{min-width:0}
+@media (max-width:740px){
+    #orders-body{overflow-x:hidden}
+    #orders-body>.command-console{display:flex;align-items:center;width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding:2px 0}
+    #orders-body .command-console .command-row{flex:none}
+    #orders-card #map-command-status{min-width:0}
+    #orders-body .command-row button{min-height:44px}
+    #ffa-order{max-height:94dvh;padding:14px}
+    #ffa-order label{font-size:.77rem;gap:2px}
+    #ffa-order #ffa-options{gap:4px}
+    #ffa-order p{font-size:.84rem;margin:6px 0}
+    #ffa-order #ffa-options select{height:34px;min-height:34px;padding:4px 8px}
+    #ffa-order #ffa-confirm{min-height:44px}
+}

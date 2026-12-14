@@ -65,6 +65,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
             stock.replaceChildren(...available.map(p=>{
                 const b=button(name(p)+" · "+p.condition+"%",name(p)+" · состояние "+p.condition+"%",()=>selectPart(p.id));
                 b.dataset.part=p.id;
+                b.title=name(p)+" · "+p.id+" · "+p.condition+"%";
                 if(reserved.has(p.id))b.append(" · в сборке");
                 b.dataset.worn=String(p.condition<minHealth(state));
                 return b;
@@ -77,6 +78,8 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
         for (const node of [equipment,stock,cargo]) for(const b of node.children)
             b.setAttribute("aria-pressed",String(b.dataset.part===partId));
         const detail=selected&&partFacts(selected,cargoItem?null:actor?.systems);
+        const refund=item&&state.arena?.workshop?.stock.find(x=>x.part.id===item.id)?.recovery;
+        if(detail&&refund)detail.rows.push(["Разборка",refund.m+" мет. · "+refund.e+" эл."]);
         setText("info-title",cargoItem?"Кузов · "+detail.name:detail?.name??(shop?"Склад цеха":single?"Характеристики":group?"Группа":"Как играть"));
         el("part-back").hidden=!detail;
         setText("part-back",shop?"К складу":"К дрону");
@@ -122,7 +125,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
             }
             return li;
         }));
-        if (!all.length) list.append(make("li",owner?orders?canEdit&&owner!=="workshop"?"ПКМ задаёт цель. Удерживайте ПКМ для выбора действия.":"Нет приказов":"Запрашиваем приказы…":"Выберите дрон или цех"));
+        if (!all.length) list.append(make("li",owner?orders?canEdit&&owner!=="workshop"?(matchMedia("(any-pointer:coarse)").matches?"Выберите приказ и коснитесь цели на карте.":"ПКМ задаёт цель. Удерживайте ПКМ для выбора действия."):"Нет приказов":"Запрашиваем приказы…":"Выберите дрон или цех"));
     }
     function pending(busy) {
         const card=el("orders-body");
@@ -160,6 +163,9 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
         if (activeSession!==session || key!==owner) {
             owner=key;book=job=null;
             if (dialog.open)dialog.close();
+            el("orders-body").scrollLeft=0;
+            const strip=el("orders-body").querySelector(".command-console");
+            if(strip)strip.scrollLeft=0;
             if (activeSession!==session)selection=null;
             activeSession=session;
         }
@@ -203,6 +209,15 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
         const minimum=minHealth(state);
         const blocked=["ARTIFACT","BRIDGE_CRANE","CONVEYOR_COMPONENTS","SCRAP"];
         setText("build-help","Выберите корпус и модули в состоянии от "+minimum+"%."+(state.arena?"":" Сборка займёт 5 секунд. Её можно отменить в очереди."));
+        const search=el("build-filter");
+        search.hidden=!state.arena?.systems;
+        search.value="";
+        const byId=new Map(all.map(p=>[p.id,p]));
+        const filter=()=>{
+            const query=search.value.trim().toLocaleLowerCase();
+            for(const row of options.querySelectorAll("label"))row.hidden=!!query&&!row.firstChild.checked&&!row.textContent.toLocaleLowerCase().includes(query);
+        };
+        search.oninput=filter;
         options.replaceChildren();
         for(const hull of [true,false]){
             const group=make("fieldset","");
@@ -211,14 +226,15 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
                 const label=make("label",""),box=document.createElement("input");
                 box.type=hull?"radio":"checkbox";box.name=hull?"hull":"module";box.value=p.id;
                 box.disabled=p.condition<minimum||blocked.includes(p.type);
-                label.append(box,make("span",name(p)),make("small",p.condition+"% · "+Number(p.mountAreaM2.toFixed(3))+" м²"));
+                label.append(box,make("span",name(p)),make("small",p.condition+"% · "+Number(p.mountAreaM2.toFixed(3))+" м²"+
+                    (state.arena?.systems?" · "+p.id:"")));
                 group.append(label);
             }
             if(group.childElementCount===1)group.append(make("p",hull?"На складе нет корпусов":"На складе нет модулей"));
             options.append(group);
         }
         function check() {
-            const chosen=Array.from(options.querySelectorAll(":checked"),b=>all.find(p=>p.id===b.value));
+            const chosen=Array.from(options.querySelectorAll(":checked"),b=>byId.get(b.value));
             const hull=chosen.find(p=>p.type==="HULL");
             options.lastElementChild.disabled=!hull;
             const result=checkAssembly(state,chosen,types);
@@ -229,7 +245,7 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
             submit.disabled=!result.ok;
             return result;
         }
-        options.onchange=check;
+        options.onchange=()=>{check();filter();};
         el("build-form").onsubmit=async e=>{
             e.preventDefault();
             const kit=check();
@@ -252,12 +268,52 @@ export function createFieldPanel({redraw,refresh,renderFacts,request,send,dropCa
     return update;
 }
 
+export function walkingKit(kit){
+    return kit.some(p=>p.type==="HULL"&&p.hullClass==="XS")&&kit.some(p=>p.type==="MULTITOOL")&&
+        !kit.some(p=>["GROUND_ENGINE","FLIGHT_ENGINE","LEFT_TRACK","RIGHT_TRACK"].includes(p.type));
+}
+
+// A preview of public assembly rules. Stock, reservations, power and final fit are decided by the server.
+export function ffaConflict(state,kit){
+    const count=t=>kit.filter(p=>p.type===t).length;
+    const hull=kit.find(p=>p.type==="HULL")?.hullClass;
+    if(kit.some(p=>p.condition<minHealth(state)))return "Состояние детали ниже порога цеха.";
+    if(new Set(kit.map(p=>p.id)).size!==kit.length)return "Выберите разные ID деталей.";
+    const unique=["MULTITOOL","AA_GUN","CONTACT","DROP_CHARGE","ART_GUN","PRESS_HEAD","FLYWHEEL","REGULATOR","RING"];
+    if(unique.some(t=>count(t)>1))return "Этот модуль допускается в одном экземпляре.";
+    const air=count("FLIGHT_ENGINE")>0;
+    const guns=kit.filter(p=>p.type.endsWith("_GUN"));
+    const mags=kit.filter(p=>p.type.endsWith("_AMMO"));
+    const modules=guns.length+count("CONTACT")+count("DROP_CHARGE")+count("PRESS_HEAD");
+    if(modules>1)return "Выберите один боевой модуль.";
+    if(air&&(count("AA_GUN")||count("ART_GUN")||count("PRESS_HEAD")))return "Для модуля нужен наземный корпус.";
+    if(!air&&count("DROP_CHARGE"))return "Для сброса нужен полётный двигатель.";
+    if(count("ART_GUN")&&!["M","L"].includes(hull))return "Для артиллерии нужен корпус M или L.";
+    if(count("ARMOR")>({XS:0,S:0,M:2,L:4})[hull])return "Бронеплиты доступны на M до двух и L до четырёх.";
+    if(walkingKit(kit)&&modules)return "У шагающего XS нет места для боевого модуля.";
+    if(guns.length!==mags.length||guns[0]&&guns[0].type.replace(/_GUN$/,"_AMMO")!==mags[0]?.type)
+        return "Выберите модуль и один совместимый магазин.";
+    const mechanism=["PRESS_HEAD","FLYWHEEL","REGULATOR","RING"];
+    if(mechanism.some(t=>count(t)) && (hull!=="L" || !mechanism.every(t=>count(t))))
+        return "Нужны корпус L, пресс, маховик, регулятор и опорное кольцо.";
+    if(count("PRESS_HEAD")&&state.arena.systems?.shop.press)return "Сторона уже использовала свой пресс.";
+    return null;
+}
+
 export function assemblyAbilities(chosen) {
     const active=chosen.filter(p=>p.condition>0);
     const has=type=>active.some(p=>p.type===type);
     const abilities=[];
     if(has("FLIGHT_ENGINE")) abilities.push("Полёт");
     if(["GROUND_ENGINE","LEFT_TRACK","RIGHT_TRACK"].every(has)) abilities.push("Наземный ход");
+    if(has("ARMOR")) abilities.push("Бронеплит · "+active.filter(p=>p.type==="ARMOR").length);
+    if(has("MULTITOOL")) abilities.push("Полевой ремонт");
+    if(walkingKit(active))abilities.push("Шагающее шасси",active.filter(p=>p.type==="PROCESSOR").length===2?"Замена процессора":"Нет запасного процессора");
+    if(has("AA_GUN")) abilities.push("ПВО");
+    if(has("ART_GUN")) abilities.push("Удар по точке");
+    if(has("DROP_CHARGE")) abilities.push("Сброс");
+    if(has("CONTACT")) abilities.push("Контактный заряд");
+    if(has("PRESS_HEAD")) abilities.push("Ударный пресс");
     if(has("LOCATOR")) abilities.push("Обзор и ретрансляция");
     if(has("WAVESPEEDLINK_MODULE")) abilities.push("WaveSpeedlink");
     if(has("PHOTO_CAMERA")) abilities.push("Фото");
@@ -290,7 +346,7 @@ export function checkAssembly(state,chosen,types) {
         return need>0?[(types[t]??name({type:t}))+(need>1?" × "+need:"")]:[];
     });
     if(missing.length)return error(space+"Добавьте "+missing.join(", ").toLowerCase()+".");
-    if (ffa?.blocking?.length)return error("Освободите выход из цеха · "+ffa.blocking.join(", "));
+    if(ffa){const fault=ffaConflict(state,chosen);if(fault)return error(space+fault);}
     if (ground) {
         const needed=({XS:180,S:180,M:6400,L:25600})[hull.hullClass];
         const drive=chosen.reduce((n,p)=>n+(p.groundEngine?.shaftPowerWatts??0)*p.condition/80,0);
@@ -300,12 +356,13 @@ export function checkAssembly(state,chosen,types) {
     }
     if (!ffa && !ground && chosen.some(p=>!required.includes(p.type)&&p.type!=="WAVESPEEDLINK_MODULE"))
         return error("Оставьте модули, необходимые для этой миссии.");
-    if(chosen.some(p=>count(p.type)>1 && (["PROCESSOR","FLIGHT_ENGINE","HULL"].includes(p.type)||!ffa&&!ground&&p.type!=="POWER_CELL")))
+    if(count("PROCESSOR")>(ffa&&walkingKit(chosen)?2:1)||count("FLIGHT_ENGINE")>1||count("HULL")>1||
+        !ffa&&!ground&&chosen.some(p=>p.type!=="POWER_CELL"&&count(p.type)>1))
         return error("Снимите дублирующий модуль.");
     const engine=chosen.find(p=>p.engine)?.engine;
     const mass=chosen.reduce((sum,p)=>sum+p.massKg,0);
     if(engine && mass*9.81>=Math.min(engine.maxThrustNewtons,engine.maxPowerWatts*engine.thrustNewtonsPerKilowatt/1000))
         return error(space+"Тяги двигателя не хватит для взлёта.");
-    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ground && state.collector?"Разгрузите сборщика у цеха и освободите выход.":"Можно собирать."),
+    return {ok:true,message:space+Number(mass.toFixed(2))+" кг · "+(ffa?.blocking?.length?"Можно начать. До выпуска освободите выезд.":ground && state.collector?"Разгрузите сборщика у цеха и освободите выход.":"Можно собирать."),
         order:{type:ground?"ASSEMBLE_COLLECTOR":"ASSEMBLE",partIds:chosen.map(p=>p.id)}};
 }

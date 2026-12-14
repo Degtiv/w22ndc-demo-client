@@ -5,7 +5,8 @@ export function projectLocatorView(summary, observations, previous) {
         if (summary.phase !== "RUNNING" && previous?.arena) {
             return {...previous,phase:summary.phase,competitive:summary};
         }
-        const latest = observations.findLast(view => view.arena);
+        // The compact side feed has one complete inventory. A later sort may put it anywhere.
+        const latest = observations.findLast(view => view.arena?.systems) ?? observations.findLast(view => view.arena);
         const objects = [...new Map(observations.flatMap(view => view.objects.map(item => [item.id,item]))).values()];
         const piles = new Map();
         for (const view of observations) {
@@ -17,8 +18,9 @@ export function projectLocatorView(summary, observations, previous) {
         const contacts = [...new Map(observations.flatMap(view => (view.arena?.contacts ?? []).map(item => [item.id,item]))).values()];
         const arena = latest?.arena ?? null;
         const owns = new Set((arena?.units ?? []).map(unit => "unit:" + unit.id));
+        const visibleContacts = new Set(contacts.map(c=>c.id));
         const enemies = summary.mode === "ffa"
-            ? objects.filter(item => !owns.has(item.id) && contacts.some(contact => contact.id===item.id))
+            ? objects.filter(item => !owns.has(item.id) && visibleContacts.has(item.id))
             : objects.filter(item => item.kind === "DRONE" && !item.id.slice(5).startsWith(ownPrefix));
         return { phase:summary.phase, competitive:summary, tick:latest?.tick ?? previous?.tick ?? 0,
             arena,piles:[...piles.values()],objects,contacts,

@@ -7,7 +7,21 @@ export const partNames = {
     wave:"WaveSpeedlink",locator:"Локатор","camera-photo":"Фотокамера","camera-video":"Видеокамера",
     manipulator:"Манипулятор","training-gun":"Учебный излучатель","ammo-training":"Учебный магазин",
     "gun-light":"Лёгкий модуль","gun-medium":"Средний модуль","gun-heavy":"Тяжёлый модуль",
-    "ammo-light":"Лёгкая кассета","ammo-medium":"Средняя кассета","ammo-heavy":"Тяжёлая кассета",
+    "tool":"Мультитул",
+    "plate":"Бронеплита",
+    "anti-air":"Модуль ПВО",
+    "ammo-aa":"Магазин ПВО",
+    "contact":"Контактный заряд",
+    "drop":"Сбрасываемый заряд",
+    "art":"Артиллерийский модуль",
+    "ammo-art":"Артиллерийский магазин",
+    "press":"Ударный пресс",
+    "rotor":"Маховик",
+    "regulator":"Регулятор",
+    "bearing":"Опорное кольцо",
+    "ammo-light":"Магазин лёгкого модуля",
+    "ammo-medium":"Магазин среднего модуля",
+    "ammo-heavy":"Магазин тяжёлого модуля",
     "left-light":"Левая лёгкая гусеница","right-light":"Правая лёгкая гусеница",
     "left-medium":"Левая средняя гусеница","right-medium":"Правая средняя гусеница",
     "left-large":"Левая тяжёлая гусеница","right-large":"Правая тяжёлая гусеница",
@@ -47,7 +61,20 @@ export function cameraModel(shape,model) {
 }
 const colors={BLUE:"#3798ff", RED:"#ff344e", GREEN:"#30de80", AMBER:"#ffb935"};
 const templates=new Map();
-const types={FLIGHT_ENGINE:"jet",PROCESSOR:"cpu",LOCATOR:"locator",PHOTO_CAMERA:"camera-photo",VIDEO_CAMERA:"camera-video",
+const types={
+    "MULTITOOL":"tool",
+    "ARMOR":"plate",
+    "AA_GUN":"anti-air",
+    "AA_AMMO":"ammo-aa",
+    "CONTACT":"contact",
+    "DROP_CHARGE":"drop",
+    "ART_GUN":"art",
+    "ART_AMMO":"ammo-art",
+    "PRESS_HEAD":"press",
+    "FLYWHEEL":"rotor",
+    "REGULATOR":"regulator",
+    "RING":"bearing",
+    FLIGHT_ENGINE:"jet",PROCESSOR:"cpu",LOCATOR:"locator",PHOTO_CAMERA:"camera-photo",VIDEO_CAMERA:"camera-video",
     WAVESPEEDLINK_MODULE:"wave",MANIPULATOR:"manipulator",TRAINING_GUN:"training-gun",AMMO_MAGAZINE:"ammo-training",
     LIGHT_GUN:"gun-light",MEDIUM_GUN:"gun-medium",HEAVY_GUN:"gun-heavy",LIGHT_AMMO:"ammo-light",MEDIUM_AMMO:"ammo-medium",
     HEAVY_AMMO:"ammo-heavy",CONVEYOR_COMPONENTS:"conveyor-components",BRIDGE_CRANE:"bridge-crane",SCRAP:"scrap",ARTIFACT:"artifact"};
@@ -94,10 +121,33 @@ function matte(material, color) {
     }
     return m;
 }
+// Temporary silhouettes use the mounting dimensions of the actual parts.
+const schematic={
+    "tool":[0.4583,0.4583,0.3],
+    "plate":[1.4142,1.4142,0.3],
+    "anti-air":[0.4837,0.4837,0.3],
+    "ammo-aa":[0.3162,0.3162,0.3],
+    "contact":[0.469,0.469,0.3],
+    "drop":[0.5,0.5,0.3],
+    "art":[1.5492,1.5492,0.3],
+    "ammo-art":[0.8062,0.8062,0.3],
+    "press":[3.4641,3.4641,0.3],
+    "rotor":[1.0954,1.0954,0.3],
+    "regulator":[1.0954,1.0954,0.3],
+    "bearing":[1.0954,1.0954,0.3]
+};
 async function load(three,kind,tier) {
     const world=Object.hasOwn(worldNames,kind);
     if(!world&&!Object.hasOwn(partNames,kind))throw Error("Unknown model "+kind);
     const key=world?"world/"+kind+(tier==="distant"?"-far":""):tier+"/"+kind;
+    if (!templates.has(key) && Object.hasOwn(schematic,kind)) {
+        const [length,width,height]=schematic[kind];
+        const size=new three.Vector3(length,height,width);
+        const material=new three.MeshStandardMaterial({color:kind==="plate"?0x7897ad:0xd9a45b,roughness:.72});
+        const scene=new three.Mesh(new three.BoxGeometry(length,height,width),material);
+        scene.position.y=height/2;
+        templates.set(key,{scene,size,variants:new Map()});
+    }
     if (!templates.has(key)) {
         const url = new URL("./models/"+key+".glb", import.meta.url);
         const loading=new three.GLTFLoader().loadAsync(url.href).then(({scene})=>{
