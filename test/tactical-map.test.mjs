@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hitMarker } from "../public/map-controls.js";
-import { worldFootprint,footprintScreenBounds,symbolScreenBounds,symbolSize,unitSymbol } from "../public/tactical-symbols.js";
+import { worldFootprint,footprintScreenBounds,symbolScreenBounds,symbolSize,unitSymbol,walkingXS } from "../public/tactical-symbols.js";
 import { withObservedObjects,mapOrders } from "../public/tactical-scene.js";
 import { objectActions } from "../public/map-actions.js";
 
@@ -81,4 +81,25 @@ test("pile target offers intentional actions based on reach, facing and held car
     assert.deepEqual(actions().find(a=>a.type==="TAKE").orders.map(o=>o.type),["GO","FACE_PILE","TAKE"]);
     state.heldPart={type:"LOCATOR"};
     assert.ok(!actions().some(a=>a.type==="TAKE"));
+});
+
+test("spider silhouette comes only from the visible XS build and not the controller", () => {
+    const ffaParts=["hull-xs","wave","tool","cell","cpu"];
+    const own={kind:"built",unitId:"x",ffaParts,airborne:false,parts:ffaParts};
+    const observed={kind:"evader",targetUnitId:"unit:x",ffaParts};
+    assert.ok(walkingXS(own));
+    assert.ok(walkingXS({...observed,team:"RED",paint:"BLUE"}));
+    assert.equal(walkingXS({...observed,ffaParts:undefined}),false);
+    assert.equal(walkingXS({...own,airborne:true}),false);
+    assert.equal(walkingXS({...own,kind:"wreck"}),false);
+    for(const extra of ["jet","motor-light","left-light","right-light"])
+        assert.equal(walkingXS({...observed,ffaParts:[...ffaParts,extra]}),false);
+    assert.equal(walkingXS({...own,ffaParts:["hull-s","tool"]}),false);
+    const near={...own,width:.65,depth:.5};
+    assert.deepEqual(symbolSize(near,100),{width:65,height:65});
+    assert.deepEqual(symbolScreenBounds({...near,heading:.7},100),{x:32.5,y:32.5});
+    assert.ok(symbolSize(observed,1).width>=24);
+    const visible={...observed,x:2,y:2,heading:Math.PI/4};
+    const view={scale:10,minX:0,minY:0};
+    assert.equal(hitMarker([visible],{x:34,y:34},view),visible);
 });

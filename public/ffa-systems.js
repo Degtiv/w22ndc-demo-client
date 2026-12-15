@@ -1,3 +1,4 @@
+import {walkingXS} from "./tactical-symbols.js";
 // Only data legitimately visible to the selected player is present in this function.
 const paper='#081627',muted='#a4c2d8';
 const tints={BLUE:'#59e5f4',RED:'#ff776d',GREEN:'#9cea9e',AMBER:'#ffbd65'};
@@ -19,8 +20,6 @@ function glyph(c,form,x,y,r,color,fill=paper){
             frame('M-9 -5L0 -10L9 -5V5L0 10L-9 5Z');line('M-11 0H-3M3 0H11M0 -12V-3M0 3V12');break;
         case 'ap':
             frame('M-9 7L-1 -8L9 -8L1 7Z');line('M-7 11L7 -12');break;
-        case 'spider':
-            frame('M-5 -6H5V6H-5Z');line('M-5 -4L-10 -7V-11 M-5 0H-11 M-5 4L-10 7V11 M5 -4L10 -7V-11 M5 0H11 M5 4L10 7V11 M-2 0H2');break;
         case 'anti-air':
             frame('M-10 6 L0 -11 L10 6Z');line('M-12 0Q0 -17 12 0M-5 10H5');break;
         case 'art':
@@ -51,7 +50,6 @@ function glyph(c,form,x,y,r,color,fill=paper){
 const actions={SWAP_CPU:['ЗАМЕНА','cpu'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
 function symbol(parts,air){
     const has=k=>parts?.includes(k);
-    if(has('hull-xs')&&has('tool')&&!air&&!parts.some(k=>/^(motor-|left-|right-)/.test(k)))return 'spider';
     if(has('gun-precision'))return 'precision';
     if(has('ammo-ap'))return 'ap';
     for (const id of ['press','anti-air','art','contact','drop','tool','plate'])if(has(id))return id;
@@ -125,16 +123,15 @@ export function drawSystems(ctx, scene, view, markers, selection) {
         const u=data.units[m.unitId];
         const focused=selection.has(m.unitId);
         // The chassis and installed tool are observable. The controller does not know the rival's orders.
-        const observed=!u&&m.ffaParts?symbol(m.ffaParts,m.airborne):null;
-        const spider=observed==='spider'&&scale>=1.8;
-        if(!u && !spider && (!m.ffaParts||scale<6))continue;
+        const spider=walkingXS(m);
+        if(!u && (spider || !m.ffaParts || scale<6))continue;
         const alarm=u && (u.task || u.armed || u.flareUntil>now);
         const changed=u && m.team!==u.paint;
         if(!focused && !alarm && !changed && !spider && scale<5) continue;
         const r=focused?19:12;
-        const trait=actions[u?.task]?.[1]??symbol(m.ffaParts,m.airborne);
+        const trait=actions[u?.task]?.[1]??(spider?'':symbol(m.ffaParts,m.airborne));
         const tint=u?.armed?red:alarm?orange:
-            trait==='plate'||trait==='tool'?mint:trait==='spider'||trait==='anti-air'?violet:
+            trait==='plate'||trait==='tool'?mint:trait==='anti-air'?violet:
             trait==='press'?orange:trait==='flare'&&u&&!u.flare?muted:tints[m.team]??cyan;
         if(changed) {
             ctx.save();ctx.setLineDash([4,4]);arc(X,Y,r+4,tints[m.team]??cyan);ctx.restore();

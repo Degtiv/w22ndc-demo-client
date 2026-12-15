@@ -13,8 +13,36 @@ class LocalLoader extends three.GLTFLoader {
 }
 const local={...three,GLTFLoader:LocalLoader};
 
+// FFA modules have measured placeholder envelopes until final art is approved.
+// GLB compression and LOD reduction still apply to all 45 original models.
+const temporary=new Set(["gun-precision","ammo-ap","tool","plate","anti-air","ammo-aa",
+    "contact","drop","art","ammo-art","press","rotor","regulator","bearing"]);
+test("All 14 schematic modules have a nonempty stable envelope in both views",async()=>{
+    assert.equal(temporary.size,14);
+    for(const id of temporary) {
+        assert.ok(Object.hasOwn(partNames,id),id);
+        let reference;
+        for(const tier of ["game","distant"]) {
+            const root=await makeAsset(local,id,"BLUE","native",tier);
+            let faces=0;
+            root.traverse(node=>{
+                if(!node.isMesh)return;
+                const g=node.geometry;
+                assert.equal(g.getAttribute("normal").count,g.getAttribute("position").count,id);
+                assert.ok(g.index.count%3===0,id);
+                faces+=g.index.count/3;
+            });
+            assert.equal(faces,12,id);
+            const dims=new three.Box3().setFromObject(root,true).getSize(new three.Vector3());
+            assert.ok(dims.toArray().every(v=>v>0&&Number.isFinite(v)),id);
+            if(reference)assert.ok(reference.distanceTo(dims)<.0001,id);
+            reference=dims;
+        }
+    }
+});
+
 test("Every part and field model loads at both distances with the same envelope",async()=>{
-    const names=[...Object.keys(partNames),...Object.keys(worldNames)];
+    const names=[...Object.keys(partNames),...Object.keys(worldNames)].filter(k=>!temporary.has(k));
     assert.equal(names.length,45);
     let near=0,far=0;
     for(const id of names){

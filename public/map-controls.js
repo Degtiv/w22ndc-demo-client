@@ -1,4 +1,4 @@
-import { markerHeading, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
+import { markerHeading, symbolSize, unitMarker, unitSymbol, walkingXS, worldFootprint } from "./tactical-symbols.js";
 
 const CLICK_RADIUS = 12;
 export const DRAG_THRESHOLD = 5;
@@ -31,6 +31,7 @@ export function hitMarker(markers, point, projection) {
 function hitsSymbol(marker, dx, dy, scale) {
     if (unitMarker(marker)) {
         const {width,height} = symbolSize(marker,scale);
+        if (walkingXS(marker)) return Math.abs(dx)<=width/2 && Math.abs(dy)<=height/2;
         const heading = markerHeading(marker);
         const c = Math.cos(heading), s = Math.sin(heading);
         const x = 2*Math.abs(dx*c+dy*s)/width, y = 2*Math.abs(-dx*s+dy*c)/height;

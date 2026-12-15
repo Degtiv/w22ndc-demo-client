@@ -3,6 +3,7 @@ const HULL_SIZE = { xs:18, s:22, m:29, l:37 };
 export const TEAM_COLORS = { BLUE:"#85c1ff", RED:"#ff8f91", GREEN:"#84daa2", AMBER:"#f9c477" };
 
 export const MAP_SYMBOLS = {
+    spider:["Паук · шагающий XS","#85c1ff","✳"],
     center:["Главный центр","#afc6e2","▣"], workshop:["Цех сборки","#7bffdd","⚙"],
     pad:["Площадка","#9bb2cb","⌑"], air:["Летающий дрон","#85c1ff","○"],
     ground:["Наземный дрон","#85c1ff","▭"], grip:["Манипуляторы","#85c1ff","⊏"],
@@ -18,6 +19,14 @@ export const MAP_SYMBOLS = {
 };
 
 const attachedWeapon = /^(training-gun|gun-)/;
+
+// Do not infer the role from an id, a player or an order. Only observed parts count.
+export function walkingXS(marker) {
+    const parts=marker.ffaParts;
+    return Array.isArray(parts) && marker.kind!=="wreck" && marker.kind!=="recovered" &&
+        !marker.airborne && parts.includes("hull-xs") && parts.includes("tool") &&
+        !parts.some(k=>/^(jet$|motor-|left-|right-)/.test(k));
+}
 
 export function unitSymbol(marker) {
     const parts = marker.parts ?? [];
@@ -50,6 +59,10 @@ export function symbolSize(marker, scale) {
     const normal=HULL_SIZE[hull]??HULL_SIZE.s;
     const minimum=scale>=6?Math.max(normal,Math.min(33,scale*4)):normal;
     const shape = worldFootprint(marker);
+    if (walkingXS(marker)) {
+        const diameter=Math.max(24,minimum,Math.max(shape?.width??0,shape?.depth??0,2*(shape?.radius??0))*scale);
+        return {width:diameter,height:diameter};
+    }
     if (!shape) return {width:minimum,height:air === false ? minimum * .62 : minimum};
     if (shape.radius) {
         const diameter = Math.max(minimum, 2 * shape.radius * scale);
@@ -61,7 +74,7 @@ export function symbolSize(marker, scale) {
 
 export function symbolScreenBounds(marker, scale) {
     const {width,height} = symbolSize(marker,scale);
-    if (!unitMarker(marker)) return {x:width/2,y:height/2};
+    if (!unitMarker(marker) || walkingXS(marker)) return {x:width/2,y:height/2};
     const heading = markerHeading(marker);
     if (unitSymbol(marker).air === true) {
         const c = Math.cos(heading), s = Math.sin(heading);

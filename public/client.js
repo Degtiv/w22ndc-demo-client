@@ -2,7 +2,7 @@ import {createProduction,systemRows,extraOrders,supplies} from "./ffa-production
 import {createMenu} from "./menu.js";
 import { installedParts, partKey, markerModel } from "./world-models.js";
 import { drawTacticalMap,drawOverview,portrait,legendSymbol } from "./tactical-map.js";
-import { MAP_SYMBOLS, TEAM_COLORS, footprintScreenBounds, unitMarker, unitSymbol } from "./tactical-symbols.js";
+import { MAP_SYMBOLS, TEAM_COLORS, footprintScreenBounds, unitMarker, unitSymbol, walkingXS } from "./tactical-symbols.js";
 import { MapMotion,mapOrders, withObservedObjects,markerKey,inSight,locatorCoverage } from "./tactical-scene.js";
 import {createFieldPanel} from "./field-panel.js";
 import { partLoadout,selectionFacts } from "./selection-hud.js";
@@ -780,6 +780,7 @@ function renderLegend() {
     for (const marker of scene.markers.filter(unitMarker)) {
         if (marker.stale) { keys.add("reported"); continue; }
         if (marker.kind === "wreck") { keys.add("wreck"); continue; }
+        if (walkingXS(marker)) { keys.add("spider"); continue; }
         const mods = unitSymbol(marker);
         keys.add(mods.air === true ? "air" : mods.air === false ? mods.grip ? "grip" : "ground" : "drone");
         for (const key of ["locator","wave","weapon"]) if (mods[key]) keys.add(key);

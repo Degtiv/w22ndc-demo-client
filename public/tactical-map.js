@@ -1,7 +1,7 @@
 import {drawSystems} from "./ffa-systems.js";
 import { terrain } from "./ffa-terrain.js";
 import {markerKey} from "./tactical-scene.js";
-import { MAP_SYMBOLS, TEAM_COLORS, markerHeading, symbolScreenBounds, symbolSize, unitMarker, unitSymbol, worldFootprint } from "./tactical-symbols.js";
+import { MAP_SYMBOLS, TEAM_COLORS, markerHeading, symbolScreenBounds, symbolSize, unitMarker, unitSymbol, walkingXS, worldFootprint } from "./tactical-symbols.js";
 
 const WORLD_STROKE = "#8195b4";
 const INK = "#e8f1ff";
@@ -183,7 +183,44 @@ function drawModuleMarks(ctx, mods, selected, size) {
     }
 }
 
+// The symbol depends on the visible build only. A capture does not change the paint.
+function drawWalkingXS(ctx,size) {
+    ctx.save();
+    const ink=ctx.strokeStyle;
+    const scale=Math.min(size.width,size.height)/32;
+    ctx.scale(scale,scale);
+    const legs=[
+        [[3,-4],[7,-9],[8,-14]],
+        [[4,-2],[11,-6],[15,-4]],
+        [[4,1],[12,2],[15,7]],
+        [[4,4],[9,9],[9,14]]
+    ];
+    ctx.beginPath();
+    for(const dir of [-1,1]) for(const [[a,b],[x,y],[p,q]] of legs) {
+        ctx.moveTo(dir*a,b);ctx.lineTo(dir*x,y);ctx.lineTo(dir*p,q);
+    }
+    ctx.lineWidth=4.4;ctx.strokeStyle="#081627";ctx.stroke();
+    ctx.lineWidth=2.55;ctx.strokeStyle=ink;ctx.stroke();
+    ctx.lineWidth=1.5;ctx.fillStyle=ink;ctx.strokeStyle="#081627";
+    ctx.beginPath();ctx.ellipse(0,4.7,5.9,7.3,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.ellipse(0,-4,5.2,5.2,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.fillStyle="#081627";
+    for(const x of [-1.95,1.95]) {ctx.beginPath();ctx.arc(x,-5,1.14,0,Math.PI*2);ctx.fill();}
+    if(size.width>=29)ctx.fillRect(-2,3.1,4,3.6);
+    ctx.restore();
+}
+
 function drawUnit(ctx, marker, size, selected) {
+    if (walkingXS(marker)) {
+        drawWalkingXS(ctx,size);
+        if (marker.heading!=null || marker.course!=null) {
+            ctx.save();ctx.rotate(markerHeading(marker));
+            const x=size.width/2+2;
+            stroke(ctx,[[x,-2.5],[x+3.5,0],[x,2.5]]);
+            ctx.restore();
+        }
+        return;
+    }
     const mods = unitSymbol(marker);
     const w = size.width/2, h = size.height/2;
     ctx.save();
@@ -351,6 +388,10 @@ function drawOrders(ctx, markers, view, orders) {
 }
 
 export function legendSymbol(canvas,key) {
+    if(key==="spider") {
+        portrait(canvas,{kind:"built",isDrone:true,team:"BLUE",ffaParts:["hull-xs","tool"]});
+        return;
+    }
     if (["wave","locator","weapon","order","selected"].includes(key)) {
         canvas.width=88;canvas.height=68;
         const ctx=canvas.getContext("2d");
