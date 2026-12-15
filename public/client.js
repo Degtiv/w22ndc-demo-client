@@ -555,12 +555,13 @@ function projectScene(state, scenario) {
         for (const pile of state.piles) {
             const revealed = state.artifact?.id === "artifact:pile:" + pile.id;
             markers.push({kind:"pile", ...pile.position, radius:pile.radiusMeters, artifact:revealed,
-                label:revealed ? "Артефакт" : "Куча "+pile.id, pileId:pile.id});
+                label:revealed ? "Артефакт" : "Куча "+pile.id, pileId:pile.id,frontRadians:pile.frontRadians});
         }
         const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
             ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
         }));
-        return { markers,walls,systems:arena.systems,hills:ffa && arena.units.some(u=>Array.isArray(u.model?.parts)),localFocus:ffa,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
+        const aims=ffa && state.phase==="RUNNING"?state.objects.filter(o=>o.kind==="AIM"):[];
+        return { markers,walls,systems:arena.systems,aims,hills:ffa && arena.units.some(u=>Array.isArray(u.model?.parts)),localFocus:ffa,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
     }
     if (scenario === RECOVERY) {
         const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position, "relay"],
@@ -1833,7 +1834,7 @@ const MATCH_OUTCOME = {
     NO_DECOY:"Ловушка израсходована",
     NO_PAYLOAD:"Сначала установите новый заряд",
     ORIGINAL_REQUIRED:"Для восстановления нужен редкий оригинал",
-    PATCHED:"Корпус отремонтирован",
+    PATCHED:"Ремонт завершён",
     PRESS_LIMIT:"На сторону разрешён один пресс",
     PRESS_SPENT:"Ресурс пресса исчерпан",
     RAW_MISSING:"Не хватает металла или электроники",
@@ -1849,6 +1850,10 @@ const MATCH_OUTCOME = {
     TOOL_REQUIRED:"Нужен исправный мультитул",
     TRANSFERRED:"Груз передан",
     UNKNOWN_PART:"Неизвестный тип детали",
+    BAD_DONOR:"Донор должен быть пригоден для разборки и иметь менее 75 % прочности. Для отказавшего узла нужен тот же вид с остатком 1–74 %.",
+    APPROACH_END:"Подъедьте к одному из отмеченных краёв завала",
+    LINK_FLOOR:"Локатор удержал высоту для связи. Подведите соседний ретранслятор и повторите снижение.",
+    AIM_UNAVAILABLE:"Компонент недоступен или нет точного модуля",
     UNIT_LIMIT:"Достигнут предел дронов стороны",
     MODULE_OFFLINE:"Модуль недоступен",
     NO_LINK:"Нет связи",
@@ -2455,7 +2460,10 @@ function renderSelectionHud() {
     hud["map-optics"].hidden=!(own==="relay" && session.scenario===CAMERA_MISSION && state.camera);
     const extra=hud["map-cargo-actions"];
     const types=Object.keys(ACTION_LABELS).filter(t=>available.has(t) && !["GO","TURN","FIRE","DROP_CARGO"].includes(t) && (t!=="DISASSEMBLE"||chosen.length===1));
-    if(available.has("TAKE") && state.arena?.systems && chosen.length===1)types.push("TAKE_ID");
+    if (state.arena?.systems && chosen.length===1) {
+        for(const t of ["TAKE","PATCH","REARM"])if(available.has(t))types.push(t+"_ID");
+        if(available.has("FIRE") && chosen[0].ffaParts?.includes("gun-precision"))types.push("FIRE_ID");
+    }
     if(available.has("TURN") && available.has("PUT_GROUND"))types.splice(types.indexOf("PUT_GROUND")+1,0,"BESIDE");
     if (extra.dataset.types!==types.join()) {
         extra.dataset.types=types.join();
@@ -2467,7 +2475,7 @@ function renderSelectionHud() {
     }
     for (const b of extra.children) {
         const type=b.dataset.command;
-        const action=type==="BESIDE"?"PUT_GROUND":type==="TAKE_ID"?"TAKE":type;
+        const action=type==="BESIDE"?"PUT_GROUND":type.endsWith("_ID")&&type!=="LOAD_ID"?type.slice(0,-3):type;
         b.hidden=!chosen.some(m=>commandsFor(m).includes(action) && personalAction(selectedActor(m),action));
         if(supplies.has(type) && chosen.length!==1)b.hidden=true;
         b.disabled=busy;

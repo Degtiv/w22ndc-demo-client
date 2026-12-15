@@ -309,6 +309,8 @@ export function assemblyAbilities(chosen) {
     if(has("ARMOR")) abilities.push("Бронеплит · "+active.filter(p=>p.type==="ARMOR").length);
     if(has("MULTITOOL")) abilities.push("Полевой ремонт");
     if(walkingKit(active))abilities.push("Шагающее шасси",active.filter(p=>p.type==="PROCESSOR").length===2?"Замена процессора":"Нет запасного процессора");
+    if(active.some(p=>partKey(p)==="gun-precision"))abilities.push("Выбор компонента");
+    if(active.some(p=>partKey(p)==="ammo-ap"))abilities.push("Бронебойный магазин");
     if(has("AA_GUN")) abilities.push("ПВО");
     if(has("ART_GUN")) abilities.push("Удар по точке");
     if(has("DROP_CHARGE")) abilities.push("Сброс");

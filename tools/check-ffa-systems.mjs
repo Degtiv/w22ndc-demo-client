@@ -47,7 +47,7 @@ try {
             assert(await page.locator('#ffa-confirm').isDisabled());
             await snap('install');
             await page.selectOption('#ffa-action','FABRICATE');
-            assert.equal(await page.locator('#ffa-part option').count(),39);
+            assert.equal(await page.locator('#ffa-part option').count(),41);
             await page.selectOption('#ffa-part','cpu');
             const rate=(await api('GET','/public/ffa/economy')).cpu;
             const preview=await page.locator('#ffa-preview').innerText();

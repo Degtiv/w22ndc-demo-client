@@ -11,6 +11,7 @@ export const partNames = {
     "plate":"Бронеплита",
     "anti-air":"Модуль ПВО",
     "ammo-aa":"Магазин ПВО",
+    "gun-precision":"Точный модуль","ammo-ap":"Бронебойный магазин",
     "contact":"Контактный заряд",
     "drop":"Сбрасываемый заряд",
     "art":"Артиллерийский модуль",
@@ -80,6 +81,9 @@ const types={
     HEAVY_AMMO:"ammo-heavy",CONVEYOR_COMPONENTS:"conveyor-components",BRIDGE_CRANE:"bridge-crane",SCRAP:"scrap",ARTIFACT:"artifact"};
 export function partKey(part) {
     if (!part) return null;
+    // Variants retain the same mount and compatibility as their medium counterparts.
+    if (part.type==="MEDIUM_GUN" && part.id?.startsWith("gun-precision-")) return "gun-precision";
+    if (part.type==="MEDIUM_AMMO" && part.id?.startsWith("ammo-ap-")) return "ammo-ap";
     if (part.type==="HULL") return "hull-"+(part.hullClass??"XS").toLowerCase();
     if (part.type==="GROUND_ENGINE") return (part.dimensions?.lengthMeters??0)>.58 ? "motor-heavy":"motor-light";
     if (part.type==="POWER_CELL") return (part.dimensions?.lengthMeters??0)>.4 ? "traction-cell":"cell";
@@ -123,6 +127,8 @@ function matte(material, color) {
 }
 // Temporary silhouettes use the mounting dimensions of the actual parts.
 const schematic={
+    "gun-precision":[1.36,.714,.842],
+    "ammo-ap":[.7,.47,.362],
     "tool":[0.4583,0.4583,0.3],
     "plate":[1.4142,1.4142,0.3],
     "anti-air":[0.4837,0.4837,0.3],

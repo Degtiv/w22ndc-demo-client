@@ -235,7 +235,8 @@ export function orderFrame(id,unit,order) {
     const args=target?[target.x,target.y,target.z].filter(v=>v!=null).map(v=>Math.round(v*100)):
         headingRadians!=null?[Math.round(headingRadians*1000)]:pileId!=null?[pileId,...(partIds??[])]:
         type==="LOAD_RAW"?[metal,electronics]:type==="PASS_RAW"?[targetUnitId,metal,electronics]:
-        type==="PATCH"?[targetUnitId,...(points==null?[]:[points])]:type==="CANCEL_WORKSHOP"?[order.orderId]:
+        type==="PATCH"?[targetUnitId,...(order.targetPartId?[points??null,partIds?.[0]??null,order.targetPartId]:
+            partIds?.length?[points??null,...partIds]:points==null?[]:[points])]:type==="CANCEL_WORKSHOP"?[order.orderId]:
         targetUnitId?[targetUnitId,...(partIds??[])]:partIds??[];
     if(!ORDER_CODES[type])throw Error("Неизвестный приказ");
     return [32,id,unit,ORDER_CODES[type],args];

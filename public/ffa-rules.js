@@ -383,7 +383,8 @@ export const ffaRules = {
         "cpu": 12,
         "wave": 10,
         "manipulator": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-02",
@@ -414,7 +415,8 @@ export const ffaRules = {
         "manipulator": 6,
         "cpu": 11,
         "wave": 12
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-03",
@@ -439,7 +441,8 @@ export const ffaRules = {
         "cpu": 13,
         "wave": 9,
         "manipulator": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-04",
@@ -469,7 +472,8 @@ export const ffaRules = {
         "cpu": 9,
         "wave": 11,
         "manipulator": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-05",
@@ -498,7 +502,8 @@ export const ffaRules = {
         "cpu": 10,
         "wave": 12,
         "manipulator": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-06",
@@ -526,7 +531,8 @@ export const ffaRules = {
         "manipulator": 2,
         "cpu": 12,
         "wave": 10
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-07",
@@ -555,7 +561,8 @@ export const ffaRules = {
         "manipulator": 5,
         "wave": 12,
         "cpu": 10
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-08",
@@ -582,7 +589,8 @@ export const ffaRules = {
         "cpu": 12,
         "wave": 11,
         "manipulator": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-09",
@@ -611,7 +619,8 @@ export const ffaRules = {
         "manipulator": 5,
         "wave": 10,
         "cpu": 11
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-10",
@@ -625,14 +634,15 @@ export const ffaRules = {
         "traction-cell": 2,
         "left-large": 1,
         "right-large": 1,
-        "gun-medium": 1,
+        "gun-precision": 1,
         "left-medium": 2,
         "right-medium": 2,
         "ammo-heavy": 1,
         "ammo-art": 2,
         "hull-s": 5,
         "motor-heavy": 5,
-        "ammo-medium": 2,
+        "ammo-ap": 1,
+        "ammo-medium": 1,
         "contact": 2,
         "tool": 1,
         "jet": 3,
@@ -646,7 +656,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-11",
@@ -667,7 +678,8 @@ export const ffaRules = {
         "hull-s": 4,
         "hull-xs": 3,
         "motor-heavy": 5,
-        "ammo-medium": 2,
+        "ammo-ap": 1,
+        "ammo-medium": 1,
         "drop": 1,
         "anti-air": 1,
         "contact": 1,
@@ -683,7 +695,8 @@ export const ffaRules = {
         "wave": 9,
         "cpu": 9,
         "right-light": 1
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-12",
@@ -701,7 +714,8 @@ export const ffaRules = {
         "hull-s": 8,
         "hull-xs": 2,
         "motor-heavy": 8,
-        "ammo-medium": 3,
+        "ammo-ap": 1,
+        "ammo-medium": 2,
         "drop": 1,
         "contact": 2,
         "tool": 1,
@@ -717,7 +731,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-13",
@@ -751,7 +766,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-14",
@@ -782,7 +798,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 7
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-15",
@@ -813,7 +830,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-16",
@@ -849,7 +867,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-17",
@@ -862,13 +881,14 @@ export const ffaRules = {
         "plate": 1,
         "traction-cell": 1,
         "right-large": 1,
-        "gun-medium": 2,
+        "gun-precision": 1,
+        "gun-medium": 1,
         "left-medium": 1,
         "right-medium": 1,
         "hull-s": 4,
         "hull-xs": 1,
         "motor-heavy": 4,
-        "ammo-medium": 1,
+        "ammo-ap": 1,
         "contact": 1,
         "tool": 1,
         "jet": 6,
@@ -883,7 +903,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-18",
@@ -905,7 +926,8 @@ export const ffaRules = {
         "hull-s": 4,
         "hull-xs": 1,
         "motor-heavy": 6,
-        "ammo-medium": 2,
+        "ammo-ap": 1,
+        "ammo-medium": 1,
         "anti-air": 1,
         "contact": 1,
         "tool": 1,
@@ -921,7 +943,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-19",
@@ -956,7 +979,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-20",
@@ -993,7 +1017,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-21",
@@ -1013,7 +1038,8 @@ export const ffaRules = {
         "hull-s": 4,
         "hull-xs": 1,
         "motor-heavy": 7,
-        "ammo-medium": 3,
+        "ammo-ap": 1,
+        "ammo-medium": 2,
         "drop": 1,
         "contact": 1,
         "tool": 1,
@@ -1029,7 +1055,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-22",
@@ -1061,7 +1088,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 10
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-23",
@@ -1074,13 +1102,14 @@ export const ffaRules = {
         "plate": 2,
         "traction-cell": 2,
         "left-large": 1,
-        "gun-medium": 1,
+        "gun-precision": 1,
         "right-medium": 2,
         "ammo-art": 2,
         "hull-s": 5,
         "hull-xs": 1,
         "motor-heavy": 6,
-        "ammo-medium": 3,
+        "ammo-ap": 1,
+        "ammo-medium": 2,
         "drop": 1,
         "contact": 1,
         "jet": 4,
@@ -1095,7 +1124,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-24",
@@ -1132,7 +1162,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-25",
@@ -1164,7 +1195,8 @@ export const ffaRules = {
         "wave": 9,
         "cpu": 9,
         "motor-light": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-26",
@@ -1176,7 +1208,7 @@ export const ffaRules = {
         "plate": 2,
         "traction-cell": 3,
         "right-large": 1,
-        "gun-medium": 1,
+        "gun-precision": 1,
         "left-medium": 2,
         "right-medium": 3,
         "ammo-heavy": 1,
@@ -1184,7 +1216,8 @@ export const ffaRules = {
         "hull-s": 4,
         "hull-xs": 1,
         "motor-heavy": 6,
-        "ammo-medium": 2,
+        "ammo-ap": 1,
+        "ammo-medium": 1,
         "drop": 1,
         "tool": 2,
         "jet": 3,
@@ -1197,7 +1230,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-27",
@@ -1228,7 +1262,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-28",
@@ -1263,7 +1298,8 @@ export const ffaRules = {
         "wave": 8,
         "cpu": 9,
         "left-light": 2
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-29",
@@ -1294,7 +1330,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-30",
@@ -1329,7 +1366,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-31",
@@ -1362,7 +1400,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-32",
@@ -1397,7 +1436,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-33",
@@ -1430,7 +1470,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-34",
@@ -1451,7 +1492,7 @@ export const ffaRules = {
         "hull-s": 3,
         "hull-xs": 1,
         "motor-heavy": 3,
-        "ammo-medium": 1,
+        "ammo-ap": 1,
         "tool": 1,
         "jet": 2,
         "motor-light": 2,
@@ -1465,7 +1506,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-35",
@@ -1498,7 +1540,8 @@ export const ffaRules = {
         "ammo-aa": 2,
         "manipulator": 2,
         "wave": 8
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-36",
@@ -1532,7 +1575,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-37",
@@ -1563,7 +1607,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-38",
@@ -1577,14 +1622,15 @@ export const ffaRules = {
         "traction-cell": 2,
         "left-large": 1,
         "right-large": 1,
-        "gun-medium": 2,
+        "gun-precision": 1,
+        "gun-medium": 1,
         "left-medium": 2,
         "right-medium": 2,
         "ammo-art": 1,
         "hull-s": 4,
         "hull-xs": 1,
         "motor-heavy": 5,
-        "ammo-medium": 1,
+        "ammo-ap": 1,
         "drop": 1,
         "tool": 1,
         "jet": 1,
@@ -1599,7 +1645,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-39",
@@ -1636,7 +1683,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-40",
@@ -1670,7 +1718,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-41",
@@ -1704,7 +1753,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-42",
@@ -1737,7 +1787,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-43",
@@ -1750,7 +1801,7 @@ export const ffaRules = {
         "plate": 1,
         "traction-cell": 2,
         "left-large": 1,
-        "gun-medium": 1,
+        "gun-precision": 1,
         "left-medium": 3,
         "right-medium": 2,
         "ammo-heavy": 1,
@@ -1758,7 +1809,8 @@ export const ffaRules = {
         "hull-s": 6,
         "hull-xs": 2,
         "motor-heavy": 6,
-        "ammo-medium": 2,
+        "ammo-ap": 1,
+        "ammo-medium": 1,
         "drop": 2,
         "contact": 1,
         "tool": 1,
@@ -1774,7 +1826,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-44",
@@ -1804,7 +1857,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-45",
@@ -1839,7 +1893,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-46",
@@ -1875,7 +1930,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-47",
@@ -1889,13 +1945,15 @@ export const ffaRules = {
         "traction-cell": 2,
         "left-large": 1,
         "right-large": 2,
-        "gun-medium": 2,
+        "gun-precision": 1,
+        "gun-medium": 1,
         "left-medium": 3,
         "right-medium": 2,
         "ammo-heavy": 1,
         "hull-s": 5,
         "motor-heavy": 5,
-        "ammo-medium": 2,
+        "ammo-ap": 1,
+        "ammo-medium": 1,
         "drop": 1,
         "contact": 1,
         "tool": 1,
@@ -1911,7 +1969,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-48",
@@ -1949,7 +2008,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 8,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-49",
@@ -1985,7 +2045,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-50",
@@ -2021,7 +2082,8 @@ export const ffaRules = {
         "manipulator": 2,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-51",
@@ -2054,7 +2116,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "yard-52",
@@ -2085,7 +2148,8 @@ export const ffaRules = {
         "manipulator": 3,
         "wave": 9,
         "cpu": 9
-      }
+      },
+      "twoEnded": true
     },
     {
       "id": "central",
@@ -2098,6 +2162,17 @@ export const ffaRules = {
       }
     }
   ],
+  "impact": {
+    "armorPercent": 90,
+    "apArmorPercent": 12,
+    "hullPercent": 75,
+    "focusPercent": 65,
+    "apFocusPercent": 85,
+    "precisionDamage": 32,
+    "precisionCycle": 2.3,
+    "apDamage": 20,
+    "apRounds": 7
+  },
   "economy": {
     "hull-xs": {
       "kg": 8.4,
@@ -2277,6 +2352,24 @@ export const ffaRules = {
       "cut": 49,
       "make": 401,
       "tier": 0,
+      "unique": false
+    },
+    "gun-precision": {
+      "kg": 68,
+      "m": 6510,
+      "e": 290,
+      "cut": 215,
+      "make": 810,
+      "tier": 1,
+      "unique": false
+    },
+    "ammo-ap": {
+      "kg": 16,
+      "m": 1472,
+      "e": 128,
+      "cut": 85,
+      "make": 590,
+      "tier": 1,
       "unique": false
     },
     "gun-medium": {

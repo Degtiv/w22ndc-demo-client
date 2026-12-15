@@ -13,9 +13,33 @@ export const extraOrders={
     LOAD_ID:'Взять со склада',LOAD_RAW:'Погрузить сырьё',HANDOFF:'Передать деталь',PASS_RAW:'Передать сырьё',
     PATCH:'Починить корпус',SWAP_CPU:'Заменить процессор',FLARE:'Ловушка',SERVICE:'Обслужить в цехе',
     TOUCH:'Контактный заряд',RELEASE:'Сбросить заряд',SALVO:'Указать точку',PULSE:'Запустить пресс',UNLOAD_RAW:'Сдать сырьё',
-    TAKE_ID:'Взять по ID',INTRUSION:'Меняют процессор'
+    TAKE_ID:'Взять по ID',PATCH_ID:'Ремонт по деталям',FIRE_ID:'Выбрать компонент',REARM_ID:'Выбрать магазин'
 };
-export const supplies=new Set(['TAKE_ID','LOAD_ID','LOAD_RAW','HANDOFF','PASS_RAW','SERVICE']);
+export const supplies=new Set(['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID','LOAD_ID','LOAD_RAW','HANDOFF','PASS_RAW','SERVICE']);
+const commandOf=k=>['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID'].includes(k)?k.slice(0,-3):k;
+export function pileAccess(p,position,index){
+    const fromA=index,fromB=p.count-index-1;
+    if(!Number.isFinite(p.frontRadians))return {depth:fromA,edge:null};
+    const x=position.x-p.position.x,y=position.y-p.position.y;
+    const dot=x*Math.cos(p.frontRadians)+y*Math.sin(p.frontRadians);
+    const edge=Math.abs(dot)<=.35*Math.hypot(x,y)?0:dot>0?1:-1;
+    return {edge,depth:edge>0?fromA:edge<0?fromB:null,fromA,fromB};
+}
+
+// Forecast for the currently observed positions only. Recompute locally if the roster moves.
+export function lostWithout(arena,removed) {
+    const pool=arena.units.filter(u=>u.id!==removed);
+    const radius=u=>u.locator?ffaRules.arena.sight+Math.max(0,u.altitudeMeters??0):0;
+    const queue=[{position:arena.base.position,range:arena.base.radioRadius??ffaRules.arena.sight}];
+    const missing=new Set(pool);
+    for(const eye of queue)for(const u of missing){
+        if(Math.hypot(eye.position.x-u.position.x,eye.position.y-u.position.y)>Math.max(eye.range,radius(u)))continue;
+        missing.delete(u);
+        if(u.locator)queue.push({position:u.position,range:radius(u)});
+    }
+    return [...missing].map(u=>u.id);
+}
+
 export function systemRows(state,marker,shop) {
     const data=state.arena?.systems, result=[];
     if(!data)return result;
@@ -30,6 +54,16 @@ export function systemRows(state,marker,shop) {
     const u=data.units[marker?.unitId];
     if(!u)return result;
     result.push(['Связь',marker.unitId]);
+    if(u.relay)result.push(['Снижение через',u.relay]);
+    if(u.linkFloor!=null)result.push(['Высота для связи',u.linkFloor.toFixed(1)+' м']);
+    if(marker.locator&&state.arena.base?.position&&state.arena.units){
+        const lost=lostWithout(state.arena,marker.unitId);
+        result.push(['При уходе вне сети',lost.length?lost.length+' · '+lost.slice(0,2).join(', ')+(lost.length>2?'…':''):'0']);
+    }
+    if(u.lastHit){
+        const hit=u.lastHit,tail=Object.entries(hit.wear).map(([id,n])=>id+' −'+n);
+        result.push(['Урон · '+sec(data.time-hit.tick)+' назад',['корпус −'+hit.hull,'броня −'+hit.armor,...tail].join(' · ')]);
+    }
     if(u.paint!==state.competitive.team)result.push(['Прежний цвет',u.paint]);
     if(u.maxArmor)result.push(['Броня',u.armor+' / '+u.maxArmor]);
     if(marker.airborne)result.push(['Ловушка',u.flareUntil>data.time?sec(u.flareUntil-data.time):u.flare?'Готова':'Нужен цех']);
@@ -66,6 +100,27 @@ function amount(title,id,max) {
 function issue(message){return {error:message};}
 const preview=(type,ids,message)=>({order:{type,partIds:ids},message});
 const noSelection=issue('Подходящего предмета или цели нет. Обновите склад или подойдите ближе.');
+// Same integer boundaries as PartEconomy. For a partially spent magazine the
+// client may not see the original round count, so its credit is only an estimate.
+export function patchQuote(key, hp, maximum, points, donor=null) {
+    const price=ffaRules.economy[key], taken=donor&&ffaRules.economy[partKey(donor)];
+    const limit=Math.min(Math.floor(maximum/5),Math.floor(maximum*4/5)-hp);
+    if(!price||!Number.isInteger(points)||points<1||points>limit||donor&&!taken)return null;
+    const percent=Math.ceil(100*points/maximum);
+    let m=Math.ceil(price.m*percent/200)+1, e=Math.ceil(price.e*65*percent/10000)+1;
+    if(taken){
+        const q=Math.max(0,Math.min(1000,Math.floor(1000*donor.massKg/taken.kg+1e-8)));
+        const credit=(n,f)=>Math.floor(Math.floor(n*q/1000)*f/10000);
+        m=Math.max(0,m-credit(taken.m,4000+35*donor.condition));
+        e=Math.max(0,e-credit(taken.e,1500+50*donor.condition));
+    }
+    return {m,e,ticks:120+15*percent+(taken?.cut??0),approximate:!!taken&&partKey(donor).startsWith('ammo-')};
+}
+
+const repairable=p=>p.condition<80 && !['ARMOR','HULL','DROP_CHARGE','CONTACT'].includes(p.type)
+    && !p.type.endsWith('_AMMO') && !['press','rotor','regulator','bearing'].includes(partKey(p))
+    && !!ffaRules.economy[partKey(p)];
+
 export function createProduction({active,send,cancel}) {
     const dialog=node('ffa-order'), action=node('ffa-action'), confirm=node('ffa-confirm');
     let session,unitId,read,linesKey,busy=false,lastFailure='';
@@ -161,6 +216,97 @@ export function createProduction({active,send,cancel}) {
                 }
                 return why?issue(summary+'\n'+why):preview(type,[part.value],summary);
             };
+        } else if(type==='FIRE_ID'){
+            const options=(state.contacts??[]).filter(c=>c.id.startsWith('unit:')&&!c.recoverable);
+            const destination=select('Видимая машина','ffa-destination',options.map(c=>[c.id,c.id.slice(5)]));
+            const part=select('Конкретная деталь','ffa-part',[]);
+            const visible=()=>{
+                const drone=session.sensorDetails?.get(destination.value.slice(5));
+                return (drone?.installedParts??[]).filter(p=>p.condition>0&&!['ARMOR','HULL'].includes(p.type)
+                    && !(p.type.endsWith('_AMMO')&&drone.payload?.rounds===0)
+                    && (p.type!=='DROP_CHARGE'||session.latest.contacts
+                        .find(c=>c.id===destination.value)?.model?.parts?.includes('drop')));
+            };
+            function update(){
+                const choices=visible();
+                part.replaceChildren(...choices.map(p=>new Option(partLabel(p),p.id)));
+                part.disabled=!choices.length;
+            }
+            destination.onchange=update;update();
+            read=st=>{
+                if(!st.contacts.some(c=>c.id===destination.value)||!visible().some(p=>p.id===part.value))
+                    return issue('Узел не виден. Подведите локатор или выберите другую машину.');
+                const ap=current(st)?.model?.parts?.includes('ammo-ap');
+                return {order:{unitId,type:'FIRE',targetUnitId:destination.value,partIds:[part.value]},
+                    message:ap?'Бронебойный магазин · 20 очков. При целой плите 2 уйдут в броню, до 15 в выбранный узел.':
+                    'Точный модуль · 32 очка. Плиты принимают основной урон до распределения.'};
+            };
+        } else if(type==='REARM_ID'){
+            const family=unit.model?.parts?.find(k=>k.startsWith('ammo-'));
+            const compatible=k=>k===family||(['ammo-medium','ammo-ap'].includes(k)&&['ammo-medium','ammo-ap'].includes(family));
+            const items=stock.filter(x=>compatible(x.kind)&&x.rounds>0&&x.part.condition>=minimum);
+            const part=select('Магазин со склада','ffa-part',items.map(x=>[x.part.id,label(x.kind)+' · '+x.rounds+' · '+x.part.id]));
+            read=st=>needPart(part.value,st)?{order:{unitId,type:'REARM',partIds:[part.value]},
+                message:'У центра. Снятый непустой магазин вернётся на склад с остатком и износом.'}:noSelection;
+        } else if(type==='PATCH_ID'){
+            const details=id=>session.sensorDetails?.get(id);
+            const mounts=id=>(details(id)?.installedParts??[]).filter(repairable);
+            // A disabled ally may still be observed physically. Enemy details have no order book.
+            const patients=st=>{
+                const own=new Map(st.arena.units.map(u=>[u.id,u]));
+                for(const v of session.sensorDetails?.values()??[])if(v.orders&&v.payload?.health>0&&!own.has(v.unitId))
+                    own.set(v.unitId,{id:v.unitId,...v.payload,position:v.position,offline:true});
+                return [...own.values()].filter(x=>x.id!==unit.id);
+            };
+            const distance=u=>Math.hypot(u.position.x-unit.position.x,u.position.y-unit.position.y);
+            const choices=patients(state).filter(u=>u.health<Math.floor(.8*u.maxHealth)||mounts(u.id).length)
+                .sort((a,b)=>distance(a)-distance(b));
+            const dest=select('Машина','ffa-destination',choices.map(u=>[u.id,u.id+' · '+distance(u).toFixed(1)+' м'+(u.offline?' · нет связи':'')]));
+            const mount=select('Восстановить','ffa-mount',[]);
+            const part=select('Деталь-донор','ffa-part',[]);
+            const points=amount('Восстановить очков','ffa-points',1000000);
+            const patient=st=>patients(st).find(u=>u.id===dest.value);
+            const cargo=st=>[current(st),patient(st)].flatMap(u=>(u?.cargo??[]).map(p=>[p,u.id]))
+                .filter(([p])=>p.condition<minimum&&prices[partKey(p)]&&!prices[partKey(p)].unique&&!["press","rotor","regulator","bearing"].includes(partKey(p)));
+            const selected=()=>mounts(dest.value).find(p=>p.id===mount.value);
+            function resources(){
+                const u=patient(state),piece=selected();
+                const options=cargo(state).filter(([p])=>piece?.condition!==0||partKey(p)===partKey(piece)&&p.condition>0);
+                const raw=piece?.condition!==0;
+                part.replaceChildren(...(raw?[new Option('Только сырьё','')]:[]),
+                    ...options.map(([p,id])=>new Option(id+' · '+partLabel(p),p.id)));
+                part.disabled=!options.length;
+                points.max=String(piece?Math.min(20,80-piece.condition):
+                    u?Math.min(Math.floor(u.maxHealth/5),Math.floor(.8*u.maxHealth)-u.health):0);
+                points.parentElement.firstChild.textContent='Очков · до '+points.max;
+                points.value=points.max;points.min='1';
+            }
+            function reload(){
+                const u=patient(state);
+                const options=mounts(dest.value).map(p=>new Option(partLabel(p),p.id));
+                if(u&&u.health<Math.floor(.8*u.maxHealth))options.unshift(new Option('Корпус · '+u.health+' / '+u.maxHealth,''));
+                mount.replaceChildren(...options);mount.disabled=!options.length;
+                resources();
+            }
+            dest.onchange=reload;mount.onchange=resources;reload();
+            read=st=>{
+                const u=patient(st),piece=selected(),donor=cargo(st).find(([p])=>p.id===part.value)?.[0];
+                if(!u||mount.value&&!piece||part.value&&!donor)return issue('Нет подходящей машины или деталь уже недоступна.');
+                if(piece?.condition===0&&(!donor||partKey(donor)!==partKey(piece)||donor.condition<=0))
+                    return issue('Узел отказал. Нужен донор того же вида с остаточной прочностью от 1 до 74%.');
+                const n=points.valueAsNumber;
+                const key=piece?partKey(piece):u.model?.parts?.find(k=>k.startsWith('hull-'))??
+                    partKey(details(u.id)?.installedParts?.find(p=>p.type==='HULL'));
+                const q=patchQuote(key,piece?.condition??u.health,piece?100:u.maxHealth,n,donor);
+                if(!q)return issue('Выберите число очков в пределах полевого ремонта.');
+                const raw=st.arena.systems.units[unitId].raw;
+                const cost=(q.approximate?'Оценка расхода ':'Расход ')+stat(q)+' · '+sec(q.ticks);
+                if(raw.m<q.m||raw.e<q.e)return issue(cost+'\nВ кузове не хватает сырья.');
+                return {order:{unitId,type:'PATCH',targetUnitId:dest.value,points:n,
+                    ...(piece?{targetPartId:piece.id}:{}),...(donor?{partIds:[donor.id]}:{})},
+                    message:cost+(donor?'\nДонор будет израсходован. Излишки теряются.':'')+
+                        '\nОстановите обе машины рядом. Попадание прервёт работу.'};
+            };
         } else if(type==='TAKE_ID'){
             const piles=state.piles.filter(p=>p.contents?.length).sort((a,b)=>Number(b.canInteract)-Number(a.canInteract));
             const pile=select('Осмотренная куча','ffa-pile',piles.map(p=>[p.id,'Куча '+p.id+' · '+p.count+' дет.']));
@@ -175,8 +321,13 @@ export function createProduction({active,send,cancel}) {
                 const source=st.piles.find(p=>p.id===Number(pile.value));
                 if(!source || !part.value)return issue('Осмотрите кучу, чтобы увидеть ID деталей.');
                 if(!source.contents?.some(p=>p.id===part.value))return issue('Деталь перемещена. Осмотрите кучу ещё раз.');
+                const idx=source.contents.findIndex(p=>p.id===part.value);
+                const link=pileAccess(source,current(st).position,idx);
+                const edges=link.edge==null?'':'До детали со стороны А · '+link.fromA+'  /  Б · '+link.fromB+'\n';
+                if(link.edge===0)return issue(edges+'Подъедьте к одному из отмеченных краёв.');
+                if(source.contents[idx].massKg>25&&link.depth>0)return issue(edges+'Тяжёлую деталь можно взять только с края.');
                 return {order:{unitId,type:'TAKE',pileId:source.id,partIds:[part.value]},
-                    message:'Нужны свободный захват и разворот к куче. Громоздкую деталь берут только сверху.'};
+                    message:edges+'Нужны два работающих манипулятора и разворот к куче.'};
             };
         } else {
             const pass=type==='PASS_RAW'||type==='HANDOFF';
@@ -250,12 +401,12 @@ export function createProduction({active,send,cancel}) {
             const {systems,units}=session.latest.arena;
             const unit=units.find(u=>u.id===id);
             if(id&&!unit)return;
-            const choices=unit?[...supplies].filter(k=>unit.orders.includes(k==='TAKE_ID'?'TAKE':k)):
+            const choices=unit?[...supplies].filter(k=>unit.orders.includes(commandOf(k))&&(k!=='FIRE_ID'||unit.model?.parts?.includes('gun-precision'))):
                 systems.shop.recycler?['RECYCLE','FABRICATE','EXTEND']:['INSTALL_RECYCLER','EXTEND','FABRICATE','RECYCLE'];
             if(!choices.length)return;
             action.replaceChildren(...choices.map(k=>new Option(extraOrders[k],k)));
             if(type&&choices.includes(type))action.value=type;
-            put(node('ffa-title'),unit?'Снабжение дрона':'Цех и склад');
+            put(node('ffa-title'),unit?'Действие с деталью':'Цех и склад');
             linesKey=null;node('ffa-lines').replaceChildren();
             dialog.showModal();choose();dialog.scrollTop=0;
         }

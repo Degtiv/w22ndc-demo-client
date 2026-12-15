@@ -15,6 +15,10 @@ function glyph(c,form,x,y,r,color,fill=paper){
             frame('M-10 -7 L0 -11 L10 -7 L9 3 Q7 9 0 12 Q-7 9 -9 3Z');line('M-5 -3H5M-4 2H4');break;
         case 'tool':
             frame('M-10 1 H-3 V-8 H3 V-2 H10 V4 H3 V10 H-3 V6 H-10Z');break;
+        case 'precision':
+            frame('M-9 -5L0 -10L9 -5V5L0 10L-9 5Z');line('M-11 0H-3M3 0H11M0 -12V-3M0 3V12');break;
+        case 'ap':
+            frame('M-9 7L-1 -8L9 -8L1 7Z');line('M-7 11L7 -12');break;
         case 'spider':
             frame('M-5 -6H5V6H-5Z');line('M-5 -4L-10 -7V-11 M-5 0H-11 M-5 4L-10 7V11 M5 -4L10 -7V-11 M5 0H11 M5 4L10 7V11 M-2 0H2');break;
         case 'anti-air':
@@ -44,17 +48,20 @@ function glyph(c,form,x,y,r,color,fill=paper){
     }
     c.restore();
 }
-const actions={SWAP_CPU:['ЗАМЕНА','cpu'],INTRUSION:['ВМЕШАТЕЛЬСТВО','cpu'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
+const actions={SWAP_CPU:['ЗАМЕНА','cpu'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
 function symbol(parts,air){
     const has=k=>parts?.includes(k);
     if(has('hull-xs')&&has('tool')&&!air&&!parts.some(k=>/^(motor-|left-|right-)/.test(k)))return 'spider';
+    if(has('gun-precision'))return 'precision';
+    if(has('ammo-ap'))return 'ap';
     for (const id of ['press','anti-air','art','contact','drop','tool','plate'])if(has(id))return id;
+    if(has('gun-precision')||has('ammo-ap'))return 'mark';
     if(air)return 'flare';
     if(has('manipulator'))return 'hands';
     return '';
 }
 
-// No extrapolation across dropped links. The server supplies marks, contacts and deadlines.
+// Aims only exist in the current sensor image. No guessed owner, impact time or last-known marker.
 export function drawSystems(ctx, scene, view, markers, selection) {
     const data=scene.systems;
     if (!data) return;
@@ -80,13 +87,23 @@ export function drawSystems(ctx, scene, view, markers, selection) {
     };
     ctx.save();ctx.font='600 11px "IBM Plex Mono",monospace';
     const own=new Map(scene.markers.filter(m=>m.unitId).map(m=>[m.unitId,m]));
-    for(const z of data.warnings) {
-        const [X,Y]=at(z.position),r=Math.max(6,z.radius*scale),color=z.our?orange:red;
-        ctx.save();ctx.setLineDash([5,4]);arc(X,Y,r,color,1,1.3);
-        ctx.fillStyle=color+'22';ctx.fill();ctx.restore();
-        arc(X,Y,r,color,(now-z.at)/Math.max(1,z.end-z.at),3);
+    for (const z of scene.aims??[]) {
+        const [X,Y]=at(z.position),r=Math.max(6,z.radiusMeters*scale);
+        const press=z.id.startsWith('aim:PULSE:'), color=press?violet:orange;
+        ctx.save();ctx.setLineDash([6,4]);arc(X,Y,r,color,1,1.8);
+        ctx.fillStyle=color+'20';ctx.fill();ctx.restore();
         glyph(ctx,'mark',X,Y,10,color);
-        caption(X,Y-r-9,timer(z.end-now),color);
+        caption(X,Y-r-9,press?'Скан · пресс':'Скан · артиллерия',color);
+    }
+    for (const m of markers) if (m.kind==='pile' && Number.isFinite(m.frontRadians) && scale>=2.2) {
+        const [X,Y]=at(m), r=Math.max(12,(m.radius??1)*scale+2);
+        for (const sign of [1,-1]) {
+            const angle=m.frontRadians+(sign<0?Math.PI:0);
+            const color=sign>0?cyan:orange;
+            ctx.save();ctx.lineWidth=2.4;ctx.strokeStyle=color;ctx.beginPath();
+            ctx.arc(X,Y,r,angle-1.21,angle+1.21);ctx.stroke();ctx.restore();
+            if(scale>=6)caption(X+Math.cos(angle)*(r+9),Y+Math.sin(angle)*(r+9),sign>0?'А':'Б',color);
+        }
     }
     for(const z of data.radar) {
         const source=own.get(z.defense);
@@ -107,13 +124,16 @@ export function drawSystems(ctx, scene, view, markers, selection) {
         }
         const u=data.units[m.unitId];
         const focused=selection.has(m.unitId);
-        if (!u && (!m.ffaParts || scale<6)) continue;
+        // The chassis and installed tool are observable. The controller does not know the rival's orders.
+        const observed=!u&&m.ffaParts?symbol(m.ffaParts,m.airborne):null;
+        const spider=observed==='spider'&&scale>=1.8;
+        if(!u && !spider && (!m.ffaParts||scale<6))continue;
         const alarm=u && (u.task || u.armed || u.flareUntil>now);
         const changed=u && m.team!==u.paint;
-        if(!focused && !alarm && !changed && scale<5) continue;
+        if(!focused && !alarm && !changed && !spider && scale<5) continue;
         const r=focused?19:12;
         const trait=actions[u?.task]?.[1]??symbol(m.ffaParts,m.airborne);
-        const tint=u?.task==='INTRUSION'||u?.armed?red:alarm?orange:
+        const tint=u?.armed?red:alarm?orange:
             trait==='plate'||trait==='tool'?mint:trait==='spider'||trait==='anti-air'?violet:
             trait==='press'?orange:trait==='flare'&&u&&!u.flare?muted:tints[m.team]??cyan;
         if(changed) {
@@ -128,9 +148,16 @@ export function drawSystems(ctx, scene, view, markers, selection) {
         if(trait && (focused || alarm || !['hands','flare'].includes(trait))) {
             icon(X+r*.8,Y-r*.85,trait,tint,focused?9:7);
         }
+        if(trait==='precision'&&m.ffaParts?.includes('ammo-ap')&&(focused||scale>=7))
+            icon(X-r*.8,Y-r*.85,'ap',orange,focused?9:7);
         if (u?.maxArmor && (focused || scale>=7)) {
             ctx.fillStyle=paper;ctx.fillRect(X-r,Y+r+2,r*2,5);
             ctx.fillStyle=mint;ctx.fillRect(X-r+1,Y+r+3,(r*2-2)*pct(u.armor/u.maxArmor),3);
+        }
+        if(focused && u?.relay && own.has(u.relay))line(m,own.get(u.relay),cyan);
+        if(u?.lastHit && now-u.lastHit.tick<90){
+            arc(X,Y,r+6,red,1-(now-u.lastHit.tick)/90,2);
+            if(focused)caption(X,Y-r-17,'Корпус −'+u.lastHit.hull+' · броня −'+u.lastHit.armor,red);
         }
         if (focused && alarm) {
             const label=u.flareUntil>now?'Ловушка · '+timer(u.flareUntil-now):
