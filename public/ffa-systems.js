@@ -47,11 +47,12 @@ function glyph(c,form,x,y,r,color,fill=paper){
     }
     c.restore();
 }
-const actions={SWAP_CPU:['ЗАМЕНА','cpu'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
+const actions={BOARD_SWAP:['ЗАХВАТ','cpu'],SWAP_CPU:['ЗАМЕНА','cpu'],REFIT:['МОНТАЖ','tool'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
 function symbol(parts,air){
     const has=k=>parts?.includes(k);
     if(has('gun-precision'))return 'precision';
     if(has('ammo-ap'))return 'ap';
+    if(has('plate-light'))return 'plate';
     for (const id of ['press','anti-air','art','contact','drop','tool','plate'])if(has(id))return id;
     if(has('gun-precision')||has('ammo-ap'))return 'mark';
     if(air)return 'flare';
@@ -65,7 +66,7 @@ export function drawSystems(ctx, scene, view, markers, selection) {
     if (!data) return;
     const {xAt:x,yAt:y,scale}=view;
     const now=data.time;
-    const at=p=>[x(p.x),y(p.y)];
+    const at=p=>[x(p.x),y(p.y)+(p.symbolOffsetY??0)];
     const arc=(X,Y,r,color,ratio=1,width=2)=>{
         ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
         ctx.arc(X,Y,r,-Math.PI/2,full*pct(ratio)-Math.PI/2);ctx.stroke();

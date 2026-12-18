@@ -25,17 +25,17 @@ export async function playFfa(game) {
     const home=base.position, outward=angle(middle,home);
     const site=(depth,side,center=home,bearing=outward)=>{
         const point=offset(center,bearing, -depth);
-        return offset(point,bearing+Math.PI/2,side);
+        return offset(point,bearing+Math.PI/2,Math.cos(bearing)*Math.sin(bearing)<0?-side:side);
     };
     const clamps=p=>({x:Math.min(arena().mapWidth-6,Math.max(6,p.x)),y:Math.min(arena().mapHeight-6,Math.max(6,p.y)),...(p.z==null?{}:{z:p.z})});
     const alive=()=>game.state().phase==='RUNNING';
     const useful=(kind)=>workshop().stock.filter(item=>item.kind===kind && item.part.condition>=workshop().requiredPartCondition);
     const nextUpgrade=tier=>workshop().upgrades.find(upgrade=>upgrade.tier===tier);
-    const caches=new Map(ffaRules.caches.map(cache=>[cache.id,{...cache,point:cache.zone==='center'?middle:site(cache.depth,cache.offset)}]));
+    const caches=new Map(ffaRules.caches.filter(cache=>cache.zone==='local'||cache.zone==='center').map(cache=>[cache.id,{...cache,point:cache.zone==='center'?middle:site(cache.depth,cache.offset)}]));
     const knownPiles=new Map();
     const seats=(await game.slots()).filter(slot=>slot.occupied).map(slot=>slot.id);
     const enemySites=seats.map((team,index)=>{
-        const turn=seats.length===4?[0,.5,.25,.75][index]:index/seats.length;
+        const turn=[0,.5,.25,.75][index];
         const bearing=-Math.PI*.75+Math.PI*2*turn;
         return {team,bearing,point:offset(middle,bearing,ffaRules.arena.spawnRadius)};
     }).filter(enemy=>enemy.team!==game.state().competitive.team);
@@ -106,7 +106,7 @@ export async function playFfa(game) {
     async function fly(id,point) {
         const flyer=actor(id);
         if (!flyer) return false;
-        const z=Math.min(16,arena().maxAltitudeMeters);
+        const z=Math.min(23,arena().maxAltitudeMeters);
         if ((flyer.altitudeMeters??0)<z-1 && !await go(id,{...flyer.position,z})) return false;
         return go(id,{...point,z});
     }
@@ -179,7 +179,18 @@ export async function playFfa(game) {
         const [departure]=groundRoute(position,home,obstacles(actor(id),home,[]));
         const direction=angle(position,departure);
         for (const side of [0,.52,-.52,Math.PI/2,-Math.PI/2,Math.PI]) {
-            await command(id,'TURN',{headingRadians:direction+side});
+            const course=direction+side;
+            await command(id,'TURN',{headingRadians:course});
+            // TURN sets the actuator target. The measured chassis bearing can take seconds to settle.
+            let stable=0;
+            for(let i=0;i<130 && stable<4 && alive();i++) {
+                const actual=actor(id)?.headingRadians;
+                if(actual==null)break;
+                const error=Math.abs(Math.atan2(Math.sin(actual-course),Math.cos(actual-course)));
+                stable=error<.035?stable+1:0;
+                await game.pause(100);
+            }
+            if(actor(id)?.headingRadians!=null && stable<4)continue;
             const result=await command(id,'HITCH');
             if (result.outcome==='DONE') return result;
         }

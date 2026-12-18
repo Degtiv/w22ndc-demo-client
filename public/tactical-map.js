@@ -1,5 +1,6 @@
 import {drawSystems} from "./ffa-systems.js";
 import { terrain } from "./ffa-terrain.js";
+import { triangles } from "./terrain-grid.js";
 import {markerKey} from "./tactical-scene.js";
 import { MAP_SYMBOLS, TEAM_COLORS, markerHeading, symbolScreenBounds, symbolSize, unitMarker, unitSymbol, walkingXS, worldFootprint } from "./tactical-symbols.js";
 
@@ -81,54 +82,67 @@ function circle(ctx, x, y, radius, fill = false) {
     ctx.stroke();
 }
 
-function contours(grid) {
-    const { samples, spacing, heights } = grid;
-    // Interpolate contour crossings on a triangulated height grid, including saddle cells.
-    const levels = [1,2,3,4,5].map(level => ({ level, lines:[] }));
-    const hatches = [];
-    for (let j = 0; j < samples - 1; j++) for (let i = 0; i < samples - 1; i++) {
-        const k = j * samples + i;
-        const z = [heights[k], heights[k+1], heights[k+1+samples], heights[k+samples]];
-        const xy = [[i,j],[i+1,j],[i+1,j+1],[i,j+1]];
-        if (Math.max(...z) - Math.min(...z) > spacing * .33) hatches.push([i,j]);
-        for (const {level,lines} of levels) for (const tri of [[0,1,2],[0,2,3]]) {
-            const crossings = [];
-            for (let e = 0; e < 3; e++) {
-                const a = tri[e], b = tri[(e+1)%3];
-                if ((z[a] >= level) === (z[b] >= level)) continue;
-                const t = (level-z[a])/(z[b]-z[a]);
-                crossings.push(xy[a].map((value,axis) => value+t*(xy[b][axis]-value)));
+export function contours(grid) {
+    const {samples,spacing,heights}=grid;
+    const tiles=new Map(), block=12;
+    // Clip by tile before touching individual segments. No new terrain paths on each animation tick.
+    for(let j=0;j<samples-1;j++)for(let i=0;i<samples-1;i++){
+        const k=j*samples+i;
+        const z=[heights[k],heights[k+1],heights[k+1+samples],heights[k+samples]];
+        const lo=Math.min(...z),hi=Math.max(...z);
+        if(lo===hi || hi<1)continue;
+        const x=i-i%block,y=j-j%block,key=y*samples+x;
+        if(!tiles.has(key))tiles.set(key,{x,y,lines:[[],[]],steep:[]});
+        const tile=tiles.get(key);
+        if(i%2===0 && j%2===0) {
+            const slope=Math.hypot(z[1]-z[0],z[3]-z[0])/spacing;
+            if(slope>.16)tile.steep.push(i,j);
+        }
+        const xy=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]];
+        for(let level=Math.floor(lo)+1;level<=hi;level++)for(const tri of triangles(i,j)){
+            const crossings=[];
+            for(let e=0;e<3;e++){
+                const a=tri[e],b=tri[(e+1)%3];
+                if((z[a]>=level)===(z[b]>=level))continue;
+                const t=(level-z[a])/(z[b]-z[a]);
+                crossings.push(xy[a][0]+t*(xy[b][0]-xy[a][0]),xy[a][1]+t*(xy[b][1]-xy[a][1]));
             }
-            if (crossings.length === 2) lines.push(crossings);
+            if(crossings.length===4)tile.lines[level%2].push(...crossings);
         }
     }
-    return { levels, hatches };
+    return {tiles:[...tiles.values()],block};
 }
 
-const relief = contours(terrain);
-
-function drawRelief(ctx, view) {
-    const { xAt,yAt,scale,width,height } = view;
-    const { samples,spacing,centers } = terrain;
-    const span = (samples-1)*spacing*scale;
-    for (const [cx,cy] of centers) {
-        const x = xAt(cx)-span/2, y = yAt(cy)-span/2, step = spacing*scale;
-        if (x > width || x+span < 0 || y > height || y+span < 0) continue;
-        ctx.strokeStyle = "#42666e";
-        ctx.lineWidth = 1;
-        for (const {level,lines} of relief.levels) {
-            if (span < 32 && level % 2 === 0) continue;
+let relief;
+function drawRelief(ctx,view) {
+    relief??=contours(terrain);
+    const {xAt,yAt,scale,width,height}=view;
+    const {samples,spacing,centers}=terrain;
+    const span=(samples-1)*spacing*scale;
+    for(const [cx,cy] of centers) {
+        const x=xAt(cx)-span/2,y=yAt(cy)-span/2,step=spacing*scale;
+        if(x>width || x+span<0 || y>height || y+span<0)continue;
+        const visible=relief.tiles.filter(t=>x+t.x*step<=width && y+t.y*step<=height &&
+            x+(t.x+relief.block)*step>=0 && y+(t.y+relief.block)*step>=0);
+        ctx.lineWidth=1;
+        for(const n of [0,1]) {
+            if(n && step<4)continue;
+            ctx.strokeStyle=n?"#284952":"#406773";
             ctx.beginPath();
-            for (const [[ax,ay],[bx,by]] of lines) {
-                ctx.moveTo(x+ax*step,y+ay*step);
-                ctx.lineTo(x+bx*step,y+by*step);
+            for(const tile of visible){
+                const line=tile.lines[n];
+                for(let i=0;i<line.length;i+=4){
+                    ctx.moveTo(x+line[i]*step,y+line[i+1]*step);
+                    ctx.lineTo(x+line[i+2]*step,y+line[i+3]*step);
+                }
             }
             ctx.stroke();
         }
-        if (step < 4) continue;
-        ctx.strokeStyle = "#39565f";
+        if(step<4)continue;
+        ctx.strokeStyle="#57707b";
         ctx.beginPath();
-        for (const [i,j] of relief.hatches) {
+        for(const tile of visible)for(let k=0;k<tile.steep.length;k+=2){
+            const i=tile.steep[k],j=tile.steep[k+1];
             ctx.moveTo(x+(i+.16)*step,y+(j+.75)*step);
             ctx.lineTo(x+(i+.75)*step,y+(j+.16)*step);
         }
@@ -295,6 +309,12 @@ function drawMarker(ctx, marker, view, selected) {
     const size = symbolSize(marker,view.scale);
     ctx.save();
     ctx.translate(view.xAt(marker.x),view.yAt(marker.y));
+    if(marker.symbolOffsetY) {
+        ctx.strokeStyle="#acbecc";
+        ctx.lineWidth=1;
+        stroke(ctx,[[0,-5],[0,marker.symbolOffsetY+7]]);
+        ctx.translate(0,marker.symbolOffsetY);
+    }
     ctx.strokeStyle = TEAM_COLORS[marker.paint??marker.team] ?? MAP_SYMBOLS[marker.kind]?.[1] ?? "#a9bed6";
     ctx.fillStyle = FILL;
     ctx.lineWidth = 2;
@@ -312,6 +332,11 @@ function drawMarker(ctx, marker, view, selected) {
         ctx.scale(zoom,zoom);
         ctx.lineWidth=1.8/Math.sqrt(zoom);
         drawObject(ctx,marker.kind);
+        // Only a discovered pile can have a zone. The relief never reveals its contents.
+        if (marker.kind==="pile" && ["center","front-gun","front-art"].includes(marker.zone)) {
+            ctx.strokeStyle=marker.zone==="center"?"#d6b3ff":"#ffc66a";
+            stroke(ctx,[[-10,-10],[0,-15],[10,-10]]);
+        }
         ctx.restore();
     }
     ctx.setLineDash([]);
@@ -504,7 +529,7 @@ export function drawTacticalMap(ctx, scene, view, selection, orders, inspected) 
         const {x,y} = displayBounds(m,view);
         return xAt(m.x)>-x-16 && yAt(m.y)>-y-16 && xAt(m.x)<view.width+x+16 && yAt(m.y)<view.height+y+16;
     })
-        .sort((a,b) => Number(unitMarker(a))-Number(unitMarker(b)));
+        .sort((a,b) => Number(unitMarker(a))-Number(unitMarker(b)) || Number(!!a.symbolOffsetY)-Number(!!b.symbolOffsetY));
     for (const marker of markers) drawMarker(ctx,marker,view,selection.has(marker.unitId) || markerKey(marker)===inspected);
     drawSystems(ctx,scene,view,markers,selection);
 }

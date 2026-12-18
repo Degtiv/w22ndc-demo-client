@@ -5,7 +5,7 @@ import {orderFrame} from '../public/speedlink.js';
 import {ffaRules} from '../public/ffa-rules.js';
 import {partNames,partKey} from '../public/world-models.js';
 import {checkAssembly,assemblyAbilities} from '../public/field-panel.js';
-import {systemRows,lostWithout,pileAccess,patchQuote} from '../public/ffa-production.js';
+import {systemRows,lostWithout,pileAccess,patchQuote,pickMagazine} from '../public/ffa-production.js';
 
 test('a compact observation preserves the full inventory when the roster sorts before a partial view',()=>{
     const summary={mode:'ffa',phase:'RUNNING',team:'BLUE',objectives:[{id:'ffa'}]};
@@ -36,7 +36,11 @@ test('same IDs, stock, known module families and units on the wire',()=>{
     order(24,{type:'PATCH',targetUnitId:'b',points:4,partIds:['left-2']},['b',4,'left-2']);
     order(15,{type:'FIRE',targetUnitId:'unit:r',partIds:['R-wave-8']},['unit:r','R-wave-8']);
     order(17,{type:'REARM',partIds:['ammo-ap-8']},['ammo-ap-8']);
+    order(39,{type:'REFIT',targetUnitId:'b',targetPartId:'old',partIds:['spare']},['b','old','spare']);
+    order(39,{type:'REFIT',targetUnitId:'b',partIds:['spare']},['b',null,'spare']);
+    order(39,{type:'REFIT',targetUnitId:'b',targetPartId:'old'},['b','old',null]);
     order(25,{type:'SWAP_CPU',targetUnitId:'unit:r'},['unit:r']);
+    order(40,{type:'BOARD_SWAP',targetUnitId:'unit:r'},['unit:r']);
     order(26,{type:'FLARE'},[]);order(27,{type:'SERVICE'},[]);
     order(27,{type:'SERVICE',partIds:['d1']},['d1']);
     order(28,{type:'TOUCH',targetUnitId:'unit:r'},['unit:r']);
@@ -48,13 +52,50 @@ test('same IDs, stock, known module families and units on the wire',()=>{
         order(33+i,{type,partIds:ids},ids,'workshop');
     });
     order(38,{type:'CANCEL_WORKSHOP',orderId:19},[19],'workshop');
-    assert.equal(Object.keys(ffaRules.economy).length,41);
+    assert.equal(Object.keys(ffaRules.economy).length,42);
     for(const k in ffaRules.economy)assert.ok(partNames[k],k);
     assert.equal(partKey({type:'RING'}),'bearing');
     assert.equal(partKey({type:'AA_AMMO'}),'ammo-aa');
     const data={units:{x:{paint:'BLUE',raw:{m:35,e:3},uses:-1,flare:true,armor:15,maxArmor:20}},time:61};
     const rows=systemRows({arena:{systems:data},competitive:{team:'RED'}},{unitId:'x'});
     assert.deepEqual(rows.slice(0,3),[['Связь','x'],['Прежний цвет','BLUE'],['Броня','15 / 20']]);
+});
+
+test('only installed cells contribute to a vehicle charge summary',()=>{
+    const systems={units:{x:{paint:'BLUE',uses:-1}},batteries:{
+        a:{capacityWh:2200,chargeWh:1100,charging:true},b:{capacityWh:2200,chargeWh:2200,charging:false},
+        cargo:{capacityWh:8800,chargeWh:100,charging:true}}};
+    const details={installedParts:[{type:'POWER_CELL',id:'a'},{type:'POWER_CELL',id:'b'}]};
+    const rows=systemRows({arena:{systems},competitive:{team:'BLUE'}},{unitId:'x'},false,details);
+    assert.deepEqual(rows[1],['Питание · 2','75% · 3300 / 4400 Вт·ч · зарядка']);
+    assert.equal(ffaRules.economy['traction-cell'].kg,12);
+});
+
+test('a mobile S with AA and fourteen rounds fits without a separate map locator',()=>{
+    const state={arena:{workshop:{tier:'SMALL',requiredPartCondition:75,stock:[]},systems:{shop:{press:false}}}};
+    const aa=ffaRules.weapons.AA;
+    assert.equal(aa.rounds,14);
+    assert.equal(aa.damage,34);
+    assert.equal(aa.cycleSeconds,.4);
+    assert.ok(aa.rounds*aa.roundKg<aa.magazineKg);
+    const kit=[
+        ['HULL',1.08,17.5],['GROUND_ENGINE',.18,2.4],['LEFT_TRACK',.13,2.5],['RIGHT_TRACK',.13,2.5],
+        ['POWER_CELL',.1615,3],['PROCESSOR',.0285,.5],['WAVESPEEDLINK_MODULE',.0855,.8],
+        ['AA_GUN',aa.weaponArea,aa.weaponKg],['AA_AMMO',aa.magazineArea,aa.magazineKg]
+    ].map(([type,mountAreaM2,massKg],i)=>({id:'aa-'+i,type,hullClass:i===0?'S':null,condition:100,massKg,mountAreaM2}));
+    assert.equal(kit.reduce((sum,p)=>sum+p.massKg,0).toFixed(2),'36.55');
+    assert.equal(kit.slice(1).reduce((sum,p)=>sum+p.mountAreaM2,0).toFixed(4),'1.0315');
+    assert.equal(checkAssembly(state,kit,{}).order.partIds.length,9);
+    const plate={type:'ARMOR',condition:100,massKg:15,mountAreaM2:.04,id:'plate-light-test'};
+    assert.equal(partKey(plate),'plate-light');
+    assert.equal(checkAssembly(state,[...kit,plate],{}).order.partIds.length,10);
+    assert.ok(!checkAssembly(state,[...kit,{...plate,id:'plate-test'}],{}).order);
+    assert.equal(partKey({id:'cell-1',type:'POWER_CELL'}),'cell');
+    assert.equal(partKey({id:'traction-cell-x',type:'POWER_CELL'}),'traction-cell');
+    assert.ok(assemblyAbilities(kit).includes('ПВО'));
+    assert.ok(assemblyAbilities(kit).includes('Наземный ход'));
+    assert.ok(!assemblyAbilities(kit).includes('Обзор и ретрансляция'));
+    assert.equal(checkAssembly(state,[...kit,{id:'locator',type:'LOCATOR',condition:100,massKg:1,mountAreaM2:.1045}],{}).ok,false);
 });
 
 test('selection validates modules and permits building while the exit is occupied',()=>{
@@ -84,7 +125,7 @@ test('industrial piles have one inventory and two physically accessible ends',()
     assert.equal(pileAccess(p,{x:1,y:-4},9).depth,1);
     assert.equal(pileAccess(p,{x:-3,y:0},9).depth,null);
     assert.equal(pileAccess({...p,frontRadians:null},{x:1,y:-4},9).depth,9);
-    assert.equal(ffaRules.caches.filter(p=>p.twoEnded).length,52);
+    assert.equal(ffaRules.caches.filter(p=>p.twoEnded).length,53);
     assert.ok(ffaRules.economy['ammo-ap'].make>ffaRules.economy['ammo-medium'].make);
     assert.ok(ffaRules.impact.apDamage<ffaRules.weapons.MEDIUM.damage/2);
 });
@@ -102,4 +143,18 @@ test('field quotes match component and donor rounding, repair caps and duration'
     assert.deepEqual(patchQuote('hull-s',18,58,11,
         {type:'POWER_CELL',id:'cell-donor',condition:48,massKg:3,batteryCapacityWh:500}),
         {m:21,e:0,ticks:458,approximate:false});
+});
+
+test('client selects an exact magazine ID by actual mount area, family and rounds',()=>{
+    const unit={id:'a',rounds:1,model:{parts:['hull-s','anti-air','ammo-aa']}};
+    const mag=(id,mountAreaM2,rounds,condition=100,kind='ammo-aa')=>({kind,rounds,part:{id,type:'AA_AMMO',mountAreaM2,condition}});
+    const size=ffaRules.weapons.AA.rounds;
+    const stock=[mag('large',.116,size),mag('partial',.09,2),mag('worn',.1,size,74),mag('wrong',.1,7,100,'ammo-ap'),mag('full',.10,size)];
+    const arena={units:[unit],workshop:{stock,requiredPartCondition:75}};
+    const details={installedParts:[{type:'HULL',mountAreaM2:1.08},{type:'AA_GUN',mountAreaM2:.975},mag('old',.1,1).part]};
+    assert.equal(pickMagazine(arena,'a',details),'full');
+    assert.equal(pickMagazine(arena,'a',null),null);
+    assert.deepEqual(stock.map(x=>x.part.id),['large','partial','worn','wrong','full']);
+    unit.rounds=size;
+    assert.equal(pickMagazine(arena,'a',details),null);
 });

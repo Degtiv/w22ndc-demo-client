@@ -130,7 +130,7 @@ for index in range(3):
     bpy.ops.object.modifier_apply(modifier=low.name)
     export("pile-"+str(index+1)+"-far")
 
-# This exact triangle grid is used both by Blender and Jolt. World axes are X, height, map Y.
+# Legacy hill asset for the model catalogue. Playable terrain is generated in server/tools/ffa-heightmap.mjs.
 samples=17
 step=2.5
 heights=[]
@@ -140,9 +140,6 @@ for row in range(samples):
         y=(row-8)/8
         r=min(1.,math.sqrt((x+.10*math.sin(math.pi*y))**2+(y*1.12)**2))
         heights.append(round(5.2*(.5+.5*math.cos(math.pi*r))*(1+.08*x-.10*y),4))
-layout={"samples":samples,"spacing":step,"heights":heights,"centers":[[52,128],[332,256]]}
-(resources/"ffa-hills.json").write_text(json.dumps(layout,separators=(",",":"))+"\n",encoding="utf-8")
-(public/"ffa-terrain.js").write_text("export const terrain = "+json.dumps(layout,separators=(",",":"))+";\n",encoding="utf-8")
 clean()
 vertices=[((i%samples-8)*step,-(i//samples-8)*step,h) for i,h in enumerate(heights)]
 faces=[]

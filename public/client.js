@@ -1,8 +1,8 @@
-import {createProduction,systemRows,extraOrders,supplies} from "./ffa-production.js";
+import {createProduction,systemRows,extraOrders,supplies,pickMagazine} from "./ffa-production.js";
 import {createMenu} from "./menu.js";
 import { installedParts, partKey, markerModel } from "./world-models.js";
 import { drawTacticalMap,drawOverview,portrait,legendSymbol } from "./tactical-map.js";
-import { MAP_SYMBOLS, TEAM_COLORS, footprintScreenBounds, unitMarker, unitSymbol, walkingXS } from "./tactical-symbols.js";
+import { MAP_SYMBOLS, TEAM_COLORS, footprintScreenBounds, unitMarker, unitSymbol, walkingXS, separateContacts } from "./tactical-symbols.js";
 import { MapMotion,mapOrders, withObservedObjects,markerKey,inSight,locatorCoverage } from "./tactical-scene.js";
 import {createFieldPanel} from "./field-panel.js";
 import { partLoadout,selectionFacts } from "./selection-hud.js";
@@ -424,6 +424,10 @@ function commandRequest(current, order, signal=current.controller.signal) {
     }
     const { unitId = order.type === "FIRE" ? "combat" : "collector", ...body } = order;
     const scenario = current.scenario;
+    if (scenario===FFA && body.type==="REARM" && body.partIds==null) {
+        const magazine=pickMagazine(current.latest?.arena,unitId,current.sensorDetails?.get(unitId));
+        if (magazine) body.partIds=[magazine];
+    }
     const path = ["ASSEMBLE","ASSEMBLE_COLLECTOR","DEPLOY_COLLECTOR","EXTEND","INSTALL_RECYCLER","RECYCLE","FABRICATE"].includes(body.type) ? "/workshop-actions"
         : "/orders/" + unitId;
     const workshop=path==="/workshop-actions";
@@ -503,6 +507,7 @@ function observation(state, scenario) {
     const markers=observed.markers.filter(m=>
         !m.stale && m.kind!=="reported" && (connected.has(m.unitId) ||
         inSight(m,coverage) && (optical.has(markerKey(m)) || (!m.objectId && opticalPositions.has(m.x+","+m.y)) || m.kind==="pad")));
+    if(scenario===FFA)separateContacts(markers);
     const terrain=session.layout;
     const shop=state.arena?.workshop?.position??state.workshopPosition??terrain?.workshop;
     if (shop && (state.arena?.workshop || state.workshop)) {
@@ -554,14 +559,17 @@ function projectScene(state, scenario) {
         }
         for (const pile of state.piles) {
             const revealed = state.artifact?.id === "artifact:pile:" + pile.id;
+            const kind=({"front-gun":"Орудия","front-art":"Артиллерия",center:"Центр"})[pile.zone];
+            const label="Куча "+pile.id+(kind?" · "+kind:"")+
+                (ffa && pile.groundMeters!=null?" · "+(+pile.groundMeters.toFixed(1))+" м":"");
             markers.push({kind:"pile", ...pile.position, radius:pile.radiusMeters, artifact:revealed,
-                label:revealed ? "Артефакт" : "Куча "+pile.id, pileId:pile.id,frontRadians:pile.frontRadians});
+                zone:pile.zone,label:revealed ? "Артефакт" : label, pileId:pile.id,frontRadians:pile.frontRadians});
         }
         const walls = state.objects.filter(item => item.kind === "WALL").map(item => ({
             ...item.position,width:item.widthMeters,height:item.depthMeters,heightMeters:item.heightMeters
         }));
         const aims=ffa && state.phase==="RUNNING"?state.objects.filter(o=>o.kind==="AIM"):[];
-        return { markers,walls,systems:arena.systems,aims,hills:ffa && arena.units.some(u=>Array.isArray(u.model?.parts)),localFocus:ffa,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
+        return { markers,walls,systems:arena.systems,aims,hills:ffa && arena.mapWidth===ffaRules.arena.size,localFocus:ffa,bounds:{left:0,top:0,right:arena.mapWidth,bottom:arena.mapHeight} };
     }
     if (scenario === RECOVERY) {
         const markers = [["center", state.center?.position], ["pad", state.recoveryPad], ["relay", state.relay?.position, "relay"],
@@ -1824,7 +1832,7 @@ const MATCH_OUTCOME = {
     DECOY_ACTIVE:"Цель использовала ловушку",
     FABRICATED:"Новая деталь на складе",
     FIELD_LIMIT:"Достигнут предел полевого ремонта",
-    FLARE_ACTIVE:"Ловушка активна пять секунд",
+    FLARE_ACTIVE:"Ловушка выпущена. На отход до пяти секунд",
     GROUND_ENEMY_ONLY:"Нужен чужой наземный дрон",
     GROUND_ONLY:"Нужно наземное шасси",
     HEAVY_TOP_ONLY:"Тяжёлую деталь можно взять только сверху",
@@ -1836,6 +1844,7 @@ const MATCH_OUTCOME = {
     NO_PAYLOAD:"Сначала установите новый заряд",
     ORIGINAL_REQUIRED:"Для восстановления нужен редкий оригинал",
     PATCHED:"Ремонт завершён",
+    REFITTED:"Состав деталей изменён",
     PRESS_LIMIT:"На сторону разрешён один пресс",
     PRESS_SPENT:"Ресурс пресса исчерпан",
     RAW_MISSING:"Не хватает металла или электроники",
@@ -2296,7 +2305,7 @@ function loadInspections(markers) {
 const ACTION_LABELS={...extraOrders,GO:"Движение",TURN:"Разворот",FACE_PILE:"Повернуться к куче",INSPECT:"Сканировать кучу",
     TAKE:"Взять деталь",PUT_CARGO:"В кузов",PUT_GROUND:"На землю",BESIDE:"Положить рядом",HITCH:"Прицепить",DETACH:"Отцепить",UNLOAD:"Разгрузить",
     DROP_CARGO:"Выложить из кузова",DISASSEMBLE:"Разобрать",FIRE:"Атака",REARM:"Сменить магазин",REPAIR:"Восстановить"};
-const targetActions=new Set(["FACE_PILE","INSPECT","TAKE","REPAIR","FIRE","PATCH","SWAP_CPU","TOUCH","SALVO"]);
+const targetActions=new Set(["FACE_PILE","INSPECT","TAKE","REPAIR","FIRE","PATCH","SWAP_CPU","BOARD_SWAP","TOUCH","SALVO"]);
 function selectedActor(marker) {
     const id=droneId(marker),info=inspectedUnits.get(id);
     if (info) return {...(marker.unitId && session.latest?.arena?.units.find(u=>u.id===id)),...info,...info.payload};
@@ -2436,7 +2445,7 @@ function renderSelectionHud() {
     if (Number.isFinite(detector?.sightRadiusMeters)) rows.push(["Обзор",detector.sightRadiusMeters.toFixed(1)+" м"]);
     const shop=!!(ownBase && single.kind==="workshop" && (state.arena?.workshop || state.workshop));
     const can = mapOrdersAvailable();
-    rows.push(...systemRows(state,single,shop));
+    rows.push(...systemRows(state,single,shop,single?.unitId&&session.sensorDetails?.get(single.unitId)));
     shopControls.hidden=!(can && shop && state.arena?.systems);
     shopControls.disabled=!!session.sending;
     production.update();
@@ -2614,7 +2623,7 @@ function orderFromMap(screen, mode = "order") {
         const orders=markers.filter(m=>commandsFor(m).includes(mode)).map(m=>({type:mode,unitId:m.unitId,target:{x:point.x,y:point.y}}));
         return sendMapOrders(orders,point);
     }
-    if(["PATCH","SWAP_CPU","TOUCH"].includes(mode)){
+    if(["PATCH","SWAP_CPU","BOARD_SWAP","TOUCH"].includes(mode)){
         const targetUnitId=mode==="PATCH"?object?.unitId:object?.targetUnitId;
         if(!targetUnitId || targetUnitId.startsWith("base:")){
             mapFeedback(mode==="PATCH"?"Выберите свой повреждённый дрон рядом.":"Нужен чужой наземный дрон рядом.","error");return;

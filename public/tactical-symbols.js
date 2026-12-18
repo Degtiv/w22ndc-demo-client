@@ -28,6 +28,17 @@ export function walkingXS(marker) {
         !parts.some(k=>/^(jet$|motor-|left-|right-)/.test(k));
 }
 
+// Offset only overlapping contacts actually drawn in this observation. Do not send the
+// display offset to pathfinding, firing, or the simulation.
+export function separateContacts(markers) {
+    const units=markers.filter(m=>unitMarker(m)&&!m.stale);
+    for(const m of units){
+        if(!walkingXS(m))continue;
+        if(units.some(u=>u!==m && !u.airborne && Math.hypot(u.x-m.x,u.y-m.y)<.22 &&
+            (!walkingXS(u) || (m.altitude??0)>(u.altitude??0))))m.symbolOffsetY=-25;
+    }
+}
+
 export function unitSymbol(marker) {
     const parts = marker.parts ?? [];
     const hull = parts.find(part => part.startsWith("hull-"))?.slice(5)

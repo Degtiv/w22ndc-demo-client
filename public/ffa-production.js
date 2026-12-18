@@ -1,21 +1,52 @@
 import {partNames,partKey} from './world-models.js';
 import {ffaRules} from './ffa-rules.js';
 
+// An explicit ID is never replaced. Missing or partial telemetry leaves the physical feed to the depot.
+export function pickMagazine(arena,unitId,details){
+    const unit=arena?.units?.find(u=>u.id===unitId);
+    const kind=unit?.model?.parts?.find(k=>k.startsWith('ammo-'));
+    const kit=details?.installedParts;
+    const hull=kit?.find(p=>p.type==='HULL');
+    const old=kit?.find(p=>p.type?.endsWith('_AMMO'));
+    if(!kind || !hull || !old || !arena?.workshop?.stock || unit.rounds==null)return null;
+    const keep=kit.filter(p=>p!==hull && p!==old);
+    const free=hull.mountAreaM2-keep.reduce((n,p)=>n+p.mountAreaM2,0);
+    const jet=kit.find(p=>p.type==='FLIGHT_ENGINE');
+    const kg=jet?kit.filter(p=>p!==old).reduce((n,p)=>n+p.massKg,0):0;
+    let best;
+    for(const entry of arena.workshop.stock){
+        const part=entry.part;
+        if(entry.kind!==kind || !(entry.rounds>0) || part.condition<(arena.workshop.requiredPartCondition??75)
+                || old.condition>0 && entry.rounds<=unit.rounds || !(part.mountAreaM2<=free+1e-10))continue;
+        if(jet && !((kg+part.massKg)*9.81<jet.engine?.maxThrustNewtons))continue;
+        if(!best || entry.rounds>best.rounds)best=entry;
+    }
+    return best?.part.id??null;
+}
+
 const label=key=>partNames[key]??key;
 const stat=raw=>(raw?.m??0)+' мет. · '+(raw?.e??0)+' эл.';
 const sec=t=>Number((Math.max(0,t)/60).toFixed(2)).toLocaleString('ru-RU')+' с';
 const partLabel=p=>label(partKey(p))+' · '+p.condition+'% · '+p.id;
+const canRefit=p=>['POWER_CELL','PROCESSOR','LOCATOR','WAVESPEEDLINK_MODULE','GROUND_ENGINE','LEFT_TRACK',
+    'RIGHT_TRACK','MANIPULATOR','MULTITOOL','FLIGHT_ENGINE','LIGHT_GUN','MEDIUM_GUN','HEAVY_GUN','AA_GUN','ART_GUN'].includes(p.type);
+export function energyLabel(c){
+    if(!c)return '';
+    const percent=c.capacityWh>0?Math.min(100,Math.round(c.chargeWh/c.capacityWh*100)):0;
+    return percent+'% · '+Math.round(c.chargeWh)+' / '+Math.round(c.capacityWh)+' Вт·ч'+(c.charging?' · зарядка':'');
+}
+const refitLabel=(p,levels)=>partLabel(p)+(levels?.[p.id]?' · заряд '+energyLabel(levels[p.id]):'');
 const tierName={SMALL:'XS / S',MEDIUM:'до M',LARGE:'до L'};
 const tiers=Object.keys(tierName);
 const supply=['motor-light','cell','wave','cpu','manipulator','manipulator'];
 export const extraOrders={
     EXTEND:'Добавить линию',INSTALL_RECYCLER:'Установить секцию утилизации',RECYCLE:'Разобрать деталь',FABRICATE:'Изготовить деталь',
     LOAD_ID:'Взять со склада',LOAD_RAW:'Погрузить сырьё',HANDOFF:'Передать деталь',PASS_RAW:'Передать сырьё',
-    PATCH:'Починить корпус',SWAP_CPU:'Заменить процессор',FLARE:'Ловушка',SERVICE:'Обслужить в цехе',
+    PATCH:'Починить корпус',REFIT:'Снять или поставить деталь',SWAP_CPU:'Заменить рядом',BOARD_SWAP:'Прыгнуть и заменить процессор',FLARE:'Ловушка',SERVICE:'Обслужить в цехе',
     TOUCH:'Контактный заряд',RELEASE:'Сбросить заряд',SALVO:'Указать точку',PULSE:'Запустить пресс',UNLOAD_RAW:'Сдать сырьё',
     TAKE_ID:'Взять по ID',PATCH_ID:'Ремонт по деталям',FIRE_ID:'Выбрать компонент',REARM_ID:'Выбрать магазин'
 };
-export const supplies=new Set(['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID','LOAD_ID','LOAD_RAW','HANDOFF','PASS_RAW','SERVICE']);
+export const supplies=new Set(['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID','REFIT','LOAD_ID','LOAD_RAW','HANDOFF','PASS_RAW','SERVICE']);
 const commandOf=k=>['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID'].includes(k)?k.slice(0,-3):k;
 export function pileAccess(p,position,index){
     const fromA=index,fromB=p.count-index-1;
@@ -40,7 +71,7 @@ export function lostWithout(arena,removed) {
     return [...missing].map(u=>u.id);
 }
 
-export function systemRows(state,marker,shop) {
+export function systemRows(state,marker,shop,details) {
     const data=state.arena?.systems, result=[];
     if(!data)return result;
     if(shop) {
@@ -54,6 +85,9 @@ export function systemRows(state,marker,shop) {
     const u=data.units[marker?.unitId];
     if(!u)return result;
     result.push(['Связь',marker.unitId]);
+    const cells=(details?.installedParts??[]).filter(p=>p.type==='POWER_CELL').map(p=>data.batteries?.[p.id]).filter(Boolean);
+    if(cells.length)result.push(['Питание · '+cells.length,energyLabel({
+        chargeWh:cells.reduce((n,c)=>n+c.chargeWh,0),capacityWh:cells.reduce((n,c)=>n+c.capacityWh,0),charging:cells.some(c=>c.charging)})]);
     if(u.relay)result.push(['Снижение через',u.relay]);
     if(u.linkFloor!=null)result.push(['Высота для связи',u.linkFloor.toFixed(1)+' м']);
     if(marker.locator&&state.arena.base?.position&&state.arena.units){
@@ -66,7 +100,7 @@ export function systemRows(state,marker,shop) {
     }
     if(u.paint!==state.competitive.team)result.push(['Прежний цвет',u.paint]);
     if(u.maxArmor)result.push(['Броня',u.armor+' / '+u.maxArmor]);
-    if(marker.airborne)result.push(['Ловушка',u.flareUntil>data.time?sec(u.flareUntil-data.time):u.flare?'Готова':'Нужен цех']);
+    if(marker.airborne)result.push(['Ловушка',u.flareUntil>data.time?'Горит ещё '+sec(u.flareUntil-data.time):u.flare?'Готова':'Нужен цех']);
     if(u.spentDrop)result.push(['Заряд','Сброшен']);
     if(u.uses>=0)result.push(['Удары пресса',String(u.uses)]);
     if(u.socket)result.push(['Запасной CPU',u.socket+' · '+u.condition+'%']);
@@ -172,6 +206,13 @@ export function createProduction({active,send,cancel}) {
         const stock=w.stock, minimum=w.requiredPartCondition;
         const current=st=>st.arena.units.find(u=>u.id===unitId);
         const unit=current(state);
+        // A disabled ally may still be observed physically. Enemy details have no order book.
+        const patients=st=>{
+            const own=new Map(st.arena.units.map(u=>[u.id,u]));
+            for(const v of session.sensorDetails?.values()??[])if(v.orders&&v.payload?.health>0&&!own.has(v.unitId))
+                own.set(v.unitId,{id:v.unitId,...v.payload,position:v.position,offline:true});
+            return [...own.values()].filter(x=>x.id!==unit.id);
+        };
         const needPart=(id,st)=>st.arena.workshop.stock.find(x=>x.part.id===id);
         put(confirm,extraOrders[type]??'Выполнить');
         if(type==='EXTEND'||type==='INSTALL_RECYCLER'){
@@ -245,19 +286,54 @@ export function createProduction({active,send,cancel}) {
             const family=unit.model?.parts?.find(k=>k.startsWith('ammo-'));
             const compatible=k=>k===family||(['ammo-medium','ammo-ap'].includes(k)&&['ammo-medium','ammo-ap'].includes(family));
             const items=stock.filter(x=>compatible(x.kind)&&x.rounds>0&&x.part.condition>=minimum);
-            const part=select('Магазин со склада','ffa-part',items.map(x=>[x.part.id,label(x.kind)+' · '+x.rounds+' · '+x.part.id]));
-            read=st=>needPart(part.value,st)?{order:{unitId,type:'REARM',partIds:[part.value]},
-                message:'У центра. Снятый непустой магазин вернётся на склад с остатком и износом.'}:noSelection;
+            const carried=unit.rounds===0 && unit.altitudeMeters==null &&
+                unit.model?.parts?.includes('manipulator') ?
+                (unit.cargo??[]).filter(p=>compatible(partKey(p))&&p.condition>=minimum):[];
+            const part=select('Магазин','ffa-part',[
+                ...carried.map(p=>[p.id,'Кузов · '+partLabel(p)]),
+                ...items.map(x=>[x.part.id,'Склад · '+label(x.kind)+' · '+x.rounds+' · '+x.part.id])]);
+            read=st=>{
+                const field=carried.some(p=>p.id===part.value);
+                if(field ? !(current(st)?.cargo??[]).some(p=>p.id===part.value) : !needPart(part.value,st))return noSelection;
+                return {order:{unitId,type:'REARM',partIds:[part.value]},
+                    message:field?'Смена пустого магазина из кузова. Орудие занято 8 с.':
+                        'У центра. Снятый непустой магазин вернётся на склад с остатком и износом.'};
+            };
+        } else if(type==='REFIT'){
+            const details=id=>session.sensorDetails?.get(id);
+            const mounts=id=>(details(id)?.installedParts??[]).filter(canRefit);
+            const distance=u=>Math.hypot(u.position.x-unit.position.x,u.position.y-unit.position.y);
+            const choices=patients(state).sort((a,b)=>distance(a)-distance(b));
+            const dest=select('Свой дрон','ffa-destination',choices.map(u=>[u.id,u.id+' · '+distance(u).toFixed(1)+' м'+(u.offline?' · нет связи':'')]));
+            const old=select('Снять','ffa-mount',[['','Не снимать']]);
+            const spare=select('Установить из груза','ffa-part',[['','Не устанавливать']]);
+            const partName=p=>refitLabel(p,d.batteries);
+            function refill(){
+                const mounted=mounts(dest.value).find(p=>p.id===old.value);
+                const options=unit.cargo.filter(p=>canRefit(p)&&p.condition>0&&(!mounted||mounted.type===p.type));
+                spare.replaceChildren(new Option('Не устанавливать',''),...options.map(p=>new Option(partName(p),p.id)));
+            }
+            function refresh(){
+                old.replaceChildren(new Option('Не снимать',''),...mounts(dest.value).map(p=>new Option(partName(p),p.id)));
+                refill();
+            }
+            dest.onchange=refresh;old.onchange=refill;refresh();
+            read=st=>{
+                if(!patients(st).some(u=>u.id===dest.value))return issue('Подведите мастера к своему дрону в области сканирования.');
+                const removed=mounts(dest.value).find(p=>p.id===old.value);
+                const installed=current(st)?.cargo.find(p=>p.id===spare.value);
+                if((old.value&&!removed)||(spare.value&&!installed))return issue('Состав деталей изменился. Откройте список заново.');
+                if(!removed&&!installed)return issue('Выберите деталь на дроне или запчасть в грузе мастера. Для замены укажите обе.');
+                const seconds=[removed,installed].some(p=>p&&partKey(p)==='traction-cell')?8:4;
+                const verb=removed&&installed?'Замена':removed?'Снятие в лоток мастера':'Установка';
+                return {order:{unitId,type:'REFIT',targetUnitId:dest.value,
+                    ...(removed?{targetPartId:removed.id}:{}),...(installed?{partIds:[installed.id]}:{})},
+                    message:verb+' · '+seconds+' с\nПоставьте обе машины рядом на землю. Движение или попадание прервёт работу.'+
+                        (removed&&!installed&&['POWER_CELL','PROCESSOR','WAVESPEEDLINK_MODULE'].includes(removed.type)?'\nСнятие может отключить дрон.':'')};
+            };
         } else if(type==='PATCH_ID'){
             const details=id=>session.sensorDetails?.get(id);
             const mounts=id=>(details(id)?.installedParts??[]).filter(repairable);
-            // A disabled ally may still be observed physically. Enemy details have no order book.
-            const patients=st=>{
-                const own=new Map(st.arena.units.map(u=>[u.id,u]));
-                for(const v of session.sensorDetails?.values()??[])if(v.orders&&v.payload?.health>0&&!own.has(v.unitId))
-                    own.set(v.unitId,{id:v.unitId,...v.payload,position:v.position,offline:true});
-                return [...own.values()].filter(x=>x.id!==unit.id);
-            };
             const distance=u=>Math.hypot(u.position.x-unit.position.x,u.position.y-unit.position.y);
             const choices=patients(state).filter(u=>u.health<Math.floor(.8*u.maxHealth)||mounts(u.id).length)
                 .sort((a,b)=>distance(a)-distance(b));
@@ -352,7 +428,7 @@ export function createProduction({active,send,cancel}) {
             } else {
                 const service=type==='SERVICE';
                 const parts=pass?unit.cargo:stock.filter(x=>!service || x.kind==='drop' && x.part.condition>=minimum).map(x=>x.part);
-                const choices=parts.map(p=>[p.id,partLabel(p)]);
+                const choices=parts.map(p=>[p.id,refitLabel(p,d.batteries)]);
                 if(service)choices.unshift(['','Только перезарядить ловушку']);
                 const part=select(pass?'Из кузова':'Со склада','ffa-part',choices);
                 read=st=>{

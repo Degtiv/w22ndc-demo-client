@@ -15,10 +15,10 @@ const local={...three,GLTFLoader:LocalLoader};
 
 // FFA modules have measured placeholder envelopes until final art is approved.
 // GLB compression and LOD reduction still apply to all 45 original models.
-const temporary=new Set(["gun-precision","ammo-ap","tool","plate","anti-air","ammo-aa",
+const temporary=new Set(["gun-precision","ammo-ap","tool","plate","plate-light","anti-air","ammo-aa",
     "contact","drop","art","ammo-art","press","rotor","regulator","bearing"]);
-test("All 14 schematic modules have a nonempty stable envelope in both views",async()=>{
-    assert.equal(temporary.size,14);
+test("All 15 schematic modules have a nonempty stable envelope in both views",async()=>{
+    assert.equal(temporary.size,15);
     for(const id of temporary) {
         assert.ok(Object.hasOwn(partNames,id),id);
         let reference;

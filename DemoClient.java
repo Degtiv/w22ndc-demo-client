@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public class DemoClient {
-    public static final String VERSION = "0.0.38-01";
+    public static final String VERSION = "0.0.39-00";
     private static final int DEFAULT_PORT = 18180;
     private static final int MAX_ORDER_BYTES = 8192;
     private static final String JSON = "application/json; charset=utf-8";
@@ -101,6 +101,7 @@ public class DemoClient {
             Map.entry("/world-models.js", asset("world-models.js", "text/javascript; charset=utf-8")),
             Map.entry("/model-layout.js", asset("model-layout.js", "text/javascript; charset=utf-8")),
             Map.entry("/ffa-terrain.js", asset("ffa-terrain.js", "text/javascript; charset=utf-8")),
+            Map.entry("/terrain-grid.js", asset("terrain-grid.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-models.js", asset("drone-models.js", "text/javascript; charset=utf-8")),
             Map.entry("/drone-three.js", asset("drone-three.js", "text/javascript; charset=utf-8")),
             Map.entry("/w22ndc-xs-hull.glb", asset("w22ndc-xs-hull.glb", "model/gltf-binary")),

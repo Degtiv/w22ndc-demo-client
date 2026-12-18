@@ -8,9 +8,9 @@ const report = JSON.parse(source.startsWith('https://')
         return response.text();
     })
     : readFileSync(source, 'utf8'));
-if (report.edition !== 3 || !report.economy || Object.keys(report.economy).length!==41 || !report.impact) throw new Error('Unsupported FFA rules edition');
-const caches = report.piles.map(({id, depth, offset, zone, guaranteed, twoEnded}) => ({id, depth, offset, zone, guaranteed, twoEnded}));
-const rules = {caches, impact:report.impact, economy:report.economy, terrain:report.terrain, weapons:report.weapons, arena:{
+if (report.edition !== 4 || !report.economy || Object.keys(report.economy).length!==42 || !report.impact) throw new Error('Unsupported FFA rules edition');
+const caches = report.piles.map(({id, depth, offset, zone, guaranteed, perSide, twoEnded}) => ({id, depth, offset, zone, guaranteed, perSide, twoEnded}));
+const rules = {caches, relief:report.relief, handling:report.handling, impact:report.impact, economy:report.economy, terrain:report.terrain, weapons:report.weapons, arena:{
     size:report.arena.size, spawnRadius:report.arena.spawnRadius, sight:report.arena.sight
 }};
 writeFileSync(new URL('../public/ffa-rules.js', import.meta.url),

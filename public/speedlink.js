@@ -226,7 +226,7 @@ export function bindSteering(panel, current) {
 const ORDER_CODES={GO:1,TURN:2,FACE_PILE:3,INSPECT:7,TAKE:8,PUT_CARGO:9,PUT_GROUND:10,HITCH:11,DETACH:12,UNLOAD:13,FIRE:15,REPAIR:16,REARM:17,DROP_CARGO:18,DISASSEMBLE:19,
     LOAD_ID:20,LOAD_RAW:21,HANDOFF:22,PASS_RAW:23,PATCH:24,SWAP_CPU:25,FLARE:26,SERVICE:27,
     TOUCH:28,RELEASE:29,SALVO:30,PULSE:31,UNLOAD_RAW:32,EXTEND:33,INSTALL_RECYCLER:34,
-    RECYCLE:35,FABRICATE:36,ASSEMBLE:37,CANCEL_WORKSHOP:38};
+    RECYCLE:35,FABRICATE:36,ASSEMBLE:37,CANCEL_WORKSHOP:38,REFIT:39,BOARD_SWAP:40};
 
 export function orderFrame(id,unit,order) {
     if(!order)return [33,id,unit];
@@ -235,6 +235,7 @@ export function orderFrame(id,unit,order) {
     const args=target?[target.x,target.y,target.z].filter(v=>v!=null).map(v=>Math.round(v*100)):
         headingRadians!=null?[Math.round(headingRadians*1000)]:pileId!=null?[pileId,...(partIds??[])]:
         type==="LOAD_RAW"?[metal,electronics]:type==="PASS_RAW"?[targetUnitId,metal,electronics]:
+        type==="REFIT"?[targetUnitId,order.targetPartId??null,partIds?.[0]??null]:
         type==="PATCH"?[targetUnitId,...(order.targetPartId?[points??null,partIds?.[0]??null,order.targetPartId]:
             partIds?.length?[points??null,...partIds]:points==null?[]:[points])]:type==="CANCEL_WORKSHOP"?[order.orderId]:
         targetUnitId?[targetUnitId,...(partIds??[])]:partIds??[];

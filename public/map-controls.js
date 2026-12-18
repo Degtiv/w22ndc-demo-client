@@ -11,7 +11,7 @@ export function toWorld(point, projection) {
 }
 
 function toScreen(marker, projection) {
-    return { x:(marker.x - projection.minX) * projection.scale, y:(marker.y - projection.minY) * projection.scale };
+    return { x:(marker.x - projection.minX) * projection.scale, y:(marker.y - projection.minY) * projection.scale + (marker.symbolOffsetY??0) };
 }
 
 export function hitMarker(markers, point, projection) {

@@ -8,7 +8,7 @@ export const partNames = {
     manipulator:"Манипулятор","training-gun":"Учебный излучатель","ammo-training":"Учебный магазин",
     "gun-light":"Лёгкий модуль","gun-medium":"Средний модуль","gun-heavy":"Тяжёлый модуль",
     "tool":"Мультитул",
-    "plate":"Бронеплита",
+    "plate":"Бронеплита","plate-light":"Лёгкая броня",
     "anti-air":"Модуль ПВО",
     "ammo-aa":"Магазин ПВО",
     "gun-precision":"Точный модуль","ammo-ap":"Бронебойный магазин",
@@ -82,11 +82,13 @@ const types={
 export function partKey(part) {
     if (!part) return null;
     // Variants retain the same mount and compatibility as their medium counterparts.
+    if (part.type==="ARMOR" && part.id?.startsWith("plate-light-")) return "plate-light";
     if (part.type==="MEDIUM_GUN" && part.id?.startsWith("gun-precision-")) return "gun-precision";
     if (part.type==="MEDIUM_AMMO" && part.id?.startsWith("ammo-ap-")) return "ammo-ap";
     if (part.type==="HULL") return "hull-"+(part.hullClass??"XS").toLowerCase();
     if (part.type==="GROUND_ENGINE") return (part.dimensions?.lengthMeters??0)>.58 ? "motor-heavy":"motor-light";
-    if (part.type==="POWER_CELL") return (part.dimensions?.lengthMeters??0)>.4 ? "traction-cell":"cell";
+    if (part.type==="POWER_CELL") return part.id?.startsWith("traction-cell-") ||
+        (!part.id?.startsWith("cell-") && (part.mountAreaM2??0)>.4) ? "traction-cell":"cell";
     if (part.type==="LEFT_TRACK" || part.type==="RIGHT_TRACK") {
         const length=part.dimensions?.lengthMeters??0;
         return (part.type==="LEFT_TRACK"?"left-":"right-")+(length<1.6?"light":(part.dimensions?.widthMeters??0)>.67?"large":"medium");
@@ -131,7 +133,8 @@ const schematic={
     "ammo-ap":[.7,.47,.362],
     "tool":[0.4583,0.4583,0.3],
     "plate":[1.4142,1.4142,0.3],
-    "anti-air":[0.4837,0.4837,0.3],
+    "plate-light":[0.2,0.2,0.05],
+    "anti-air":[0.4648,0.4648,0.3],
     "ammo-aa":[0.3162,0.3162,0.3],
     "contact":[0.469,0.469,0.3],
     "drop":[0.5,0.5,0.3],
@@ -149,7 +152,7 @@ async function load(three,kind,tier) {
     if (!templates.has(key) && Object.hasOwn(schematic,kind)) {
         const [length,width,height]=schematic[kind];
         const size=new three.Vector3(length,height,width);
-        const material=new three.MeshStandardMaterial({color:kind==="plate"?0x7897ad:0xd9a45b,roughness:.72});
+        const material=new three.MeshStandardMaterial({color:kind==="plate"?0x7897ad:kind==="plate-light"?0x7ac8bf:0xd9a45b,roughness:.72});
         const scene=new three.Mesh(new three.BoxGeometry(length,height,width),material);
         scene.position.y=height/2;
         templates.set(key,{scene,size,variants:new Map()});

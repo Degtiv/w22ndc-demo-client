@@ -1,5 +1,6 @@
 import { cameraModel } from "./world-models.js";
 import { terrain } from "./ffa-terrain.js";
+import { groundGeometry } from "./terrain-grid.js";
 import { lightScene, makeDroneAsset, teamColor } from "./drone-models.js";
 
 const RENDER_RANGE = 140;
@@ -49,18 +50,15 @@ export async function createScene(canvas) {
     const hills=new three.Group();
     hills.visible=false;
     scene.add(hills);
-    let hillLoad;
     function loadHills() {
-        hillLoad ??= makeDroneAsset(three,"hill",null,"native","distant").then(hill=>{
-            for(const [x,y] of terrain.centers){
-                const copy=hill.clone(true);
-                const span=(terrain.samples-1)*terrain.spacing;
-                const d=copy.userData.dimensions,peak=Math.max(...terrain.heights);
-                copy.scale.set(span/d.x,peak/d.y,span/d.z);
-                copy.position.set(x,peak/2,y);
-                hills.add(copy);
-            }
-        }).catch(()=>{hillLoad=null;});
+        if(hills.children.length)return;
+        const surface=groundGeometry(three,terrain);
+        const rock=new three.MeshStandardMaterial({vertexColors:true,roughness:1});
+        for (const [x,y] of terrain.centers) {
+            const mesh=new three.Mesh(surface,rock);
+            mesh.position.set(x,0,y);
+            hills.add(mesh);
+        }
     }
     function appearance(node,item,dist){
         const {shape,model,team}=item;
@@ -120,7 +118,8 @@ export async function createScene(canvas) {
             camera.position.set(position.x,up,position.y);
             camera.lookAt(position.x + Math.cos(yaw) * Math.cos(pitch), up + Math.sin(pitch),
                 position.y + Math.sin(yaw) * Math.cos(pitch));
-            hills.visible ||= frame.objects.some(item=>Array.isArray(item.model?.parts));
+            hills.visible = frame.mapWidth===(terrain.samples-3)*terrain.spacing && frame.mapWidth===frame.mapHeight;
+            grid.visible=floor.visible=!hills.visible;
             if(hills.visible)loadHills();
             const groundSize = RENDER_RANGE * 2;
             floor.scale.set(Math.min(frame.mapWidth,groundSize),.2,Math.min(frame.mapHeight,groundSize));

@@ -38,14 +38,14 @@ for (const seatCount of [2,3,4]) {
     unit('SCOUT'); unit('COLLECTOR');
     let phase='RUNNING';
     const damage={};
-    const caches=ffaRules.caches.map((cache,index)=>{
+    const caches=ffaRules.caches.filter(c=>c.zone==='local'||c.zone==='center').map((cache,index)=>{
         const position=cache.zone==='center'?{x:size/2,y:size/2}:at(at(house,heading,-cache.depth),heading+Math.PI/2,cache.offset);
         const parts=Object.entries(cache.guaranteed).flatMap(([kind,count])=>Array.from({length:count},()=>newPart(kind)));
         const mixed=parts.filter((_,index)=>index%2).concat(parts.filter((_,index)=>index%2===0).reverse());
         return {id:index+1,position,radiusMeters:2.2,parts:[newPart('irrelevant'),...mixed],inspected:false};
     });
     const places=teams.slice(0,seatCount).map((team,index)=>({id:'base:'+team,position:at({x:size/2,y:size/2},
-        heading+Math.PI*2*(seatCount===4?[0,.5,.25,.75][index]:index/seatCount),ffaRules.arena.spawnRadius)})).slice(1);
+        heading+Math.PI*2*([0,.5,.25,.75][index]),ffaRules.arena.spawnRadius)})).slice(1);
     function state() {
         const piles=caches.filter(pile=>pile.parts.length && units.some(u=>distances(u.position,pile.position)<=
             (u.altitudeMeters==null?pileReach(u):ffaRules.arena.sight)));

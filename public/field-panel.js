@@ -289,7 +289,10 @@ export function ffaConflict(state,kit){
     if(air&&(count("AA_GUN")||count("ART_GUN")||count("PRESS_HEAD")))return "Для модуля нужен наземный корпус.";
     if(!air&&count("DROP_CHARGE"))return "Для сброса нужен полётный двигатель.";
     if(count("ART_GUN")&&!["M","L"].includes(hull))return "Для артиллерии нужен корпус M или L.";
-    if(count("ARMOR")>({XS:0,S:0,M:2,L:4})[hull])return "Бронеплиты доступны на M до двух и L до четырёх.";
+    const light=kit.filter(p=>partKey(p)==="plate-light").length;
+    if(light>1 || light && air)return "Разрешена одна лёгкая плита на наземном шасси.";
+    if(count("ARMOR")>({XS:0,S:1,M:2,L:4})[hull] || hull==="S" && count("ARMOR")>light)
+        return "На S доступна одна лёгкая плита, на M до двух плит и на L до четырёх.";
     if(walkingKit(kit)&&modules)return "У шагающего XS нет места для боевого модуля.";
     if(guns.length!==mags.length||guns[0]&&guns[0].type.replace(/_GUN$/,"_AMMO")!==mags[0]?.type)
         return "Выберите модуль и один совместимый магазин.";
@@ -307,7 +310,7 @@ export function assemblyAbilities(chosen) {
     if(has("FLIGHT_ENGINE")) abilities.push("Полёт");
     if(["GROUND_ENGINE","LEFT_TRACK","RIGHT_TRACK"].every(has)) abilities.push("Наземный ход");
     if(has("ARMOR")) abilities.push("Бронеплит · "+active.filter(p=>p.type==="ARMOR").length);
-    if(has("MULTITOOL")) abilities.push("Полевой ремонт");
+    if(has("MULTITOOL")) abilities.push("Полевой ремонт и замена деталей");
     if(walkingKit(active))abilities.push("Шагающее шасси",active.filter(p=>p.type==="PROCESSOR").length===2?"Замена процессора":"Нет запасного процессора");
     if(active.some(p=>partKey(p)==="gun-precision"))abilities.push("Выбор компонента");
     if(active.some(p=>partKey(p)==="ammo-ap"))abilities.push("Бронебойный магазин");
@@ -352,7 +355,7 @@ export function checkAssembly(state,chosen,types) {
     if (ground) {
         const needed=({XS:180,S:180,M:6400,L:25600})[hull.hullClass];
         const drive=chosen.reduce((n,p)=>n+(p.groundEngine?.shaftPowerWatts??0)*p.condition/80,0);
-        const power=chosen.reduce((n,p)=>n+(p.batteryCapacityWh>10000?32000:p.batteryCapacityWh>0?18000:0)*p.condition/100,0);
+        const power=chosen.reduce((n,p)=>n+(p.batteryCapacityWh>=8800?32000:p.batteryCapacityWh>0?18000:0)*p.condition/100,0);
         if(drive<needed)return error(space+"Добавьте двигатель. Для этого корпуса не хватает тяги.");
         if(power<needed)return error(space+"Добавьте аккумулятор. Недостаточно мощности.");
     }

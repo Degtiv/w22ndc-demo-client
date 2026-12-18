@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hitMarker } from "../public/map-controls.js";
-import { worldFootprint,footprintScreenBounds,symbolScreenBounds,symbolSize,unitSymbol,walkingXS } from "../public/tactical-symbols.js";
+import { worldFootprint,footprintScreenBounds,symbolScreenBounds,symbolSize,unitSymbol,walkingXS,separateContacts } from "../public/tactical-symbols.js";
 import { withObservedObjects,mapOrders } from "../public/tactical-scene.js";
 import { objectActions } from "../public/map-actions.js";
 
@@ -102,4 +102,21 @@ test("spider silhouette comes only from the visible XS build and not the control
     const visible={...observed,x:2,y:2,heading:Math.PI/4};
     const view={scale:10,minX:0,minY:0};
     assert.equal(hitMarker([visible],{x:34,y:34},view),visible);
+});
+
+test("a visible spider on a chassis can be selected independently without changing world coordinates",()=>{
+    const ground={kind:"built",unitId:"guard",airborne:false,x:12,y:14};
+    const rider={kind:"evader",targetUnitId:"unit:z",objectId:"unit:z",isDrone:true,x:12,y:14,
+        ffaParts:["hull-xs","cpu","wave","cpu","tool","cell"]};
+    const projection={scale:10,minX:0,minY:0};
+    separateContacts([rider]);
+    assert.equal(rider.symbolOffsetY,undefined);
+    separateContacts([{...ground,stale:true},rider]);
+    assert.equal(rider.symbolOffsetY,undefined);
+    const markers=[ground,rider];
+    separateContacts(markers);
+    assert.equal(hitMarker(markers,{x:120,y:140},projection),ground);
+    assert.equal(hitMarker(markers,{x:120,y:115},projection),rider);
+    assert.equal(rider.x,12);
+    assert.equal(rider.y,14);
 });
