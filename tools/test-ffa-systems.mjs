@@ -5,7 +5,7 @@ import {orderFrame} from '../public/speedlink.js';
 import {ffaRules} from '../public/ffa-rules.js';
 import {partNames,partKey} from '../public/world-models.js';
 import {checkAssembly,assemblyAbilities} from '../public/field-panel.js';
-import {systemRows,lostWithout,pileAccess,patchQuote,pickMagazine} from '../public/ffa-production.js';
+import {systemRows,lostWithout,pileAccess,patchQuote,pickMagazine,partActionAvailable,supplyMagazines} from '../public/ffa-production.js';
 
 test('a compact observation preserves the full inventory when the roster sorts before a partial view',()=>{
     const summary={mode:'ffa',phase:'RUNNING',team:'BLUE',objectives:[{id:'ffa'}]};
@@ -19,6 +19,28 @@ test('a compact observation preserves the full inventory when the roster sorts b
     assert.deepEqual(map.piles,[{id:1},{id:2}]);
     assert.deepEqual(map.opponents.map(m=>m.id),['unit:blue-drone-4']);
     assert.equal(projectLocatorView(summary,[]).arena,null);
+});
+
+test('direct supply selects a carried serial without requiring arms or cargo space on the shooter',()=>{
+    const fresh={type:'MEDIUM_AMMO',id:'ammo-medium-blue-23',condition:95};
+    const ap={...fresh,id:'ammo-ap-blue-1',condition:75};
+    const carrier={orders:['HANDOFF','REARM'],rounds:null,cargo:[fresh,ap,
+        {...fresh,id:'ammo-medium-worn',condition:74},{...fresh,id:'ammo-light-10',type:'LIGHT_AMMO'}]};
+    const ally={rounds:0,model:{parts:['ammo-medium','gun-medium']},orders:['REARM','FIRE']};
+    assert.ok(partActionAvailable(carrier,'REARM_ALLY'));
+    assert.ok(!partActionAvailable(carrier,'REARM_ID'));
+    assert.ok(!partActionAvailable(carrier,'REARM'));
+    assert.ok(!partActionAvailable(ally,'REARM_ALLY'));
+    assert.ok(partActionAvailable(ally,'REARM_ID'));
+    assert.ok(partActionAvailable({orders:{available:['SALVO','REARM']}},'REARM_ID'));
+    assert.deepEqual(supplyMagazines(carrier,ally,75),[fresh,ap]);
+    assert.deepEqual(supplyMagazines(carrier,{rounds:0},75,{installedParts:[ap]}),[fresh,ap]);
+    assert.deepEqual(supplyMagazines(carrier,{...ally,rounds:1},75),[]);
+    assert.deepEqual(supplyMagazines(carrier,{...ally,rounds:5},75,{installedParts:[{...fresh,condition:0}]}),[fresh,ap]);
+    assert.deepEqual(supplyMagazines(carrier,{...ally,rounds:5},75,{installedParts:[{...fresh,condition:1}]}),[]);
+    assert.deepEqual(supplyMagazines(carrier,{rounds:null},75),[]);
+    assert.deepEqual(supplyMagazines({...carrier,cargo:[]},ally,75),[]);
+    assert.throws(()=>orderFrame(1,'loader',{type:'REARM',targetUnitId:'tank'}));
 });
 
 test('same IDs, stock, known module families and units on the wire',()=>{
@@ -35,7 +57,9 @@ test('same IDs, stock, known module families and units on the wire',()=>{
     order(24,{type:'PATCH',targetUnitId:'b',partIds:['arm-6']},['b',null,'arm-6']);
     order(24,{type:'PATCH',targetUnitId:'b',points:4,partIds:['left-2']},['b',4,'left-2']);
     order(15,{type:'FIRE',targetUnitId:'unit:r',partIds:['R-wave-8']},['unit:r','R-wave-8']);
+    order(17,{type:'REARM'},[]);
     order(17,{type:'REARM',partIds:['ammo-ap-8']},['ammo-ap-8']);
+    order(17,{type:'REARM',targetUnitId:'ally',partIds:['mag']},['ally','mag']);
     order(39,{type:'REFIT',targetUnitId:'b',targetPartId:'old',partIds:['spare']},['b','old','spare']);
     order(39,{type:'REFIT',targetUnitId:'b',partIds:['spare']},['b',null,'spare']);
     order(39,{type:'REFIT',targetUnitId:'b',targetPartId:'old'},['b','old',null]);

@@ -44,10 +44,31 @@ export const extraOrders={
     LOAD_ID:'Взять со склада',LOAD_RAW:'Погрузить сырьё',HANDOFF:'Передать деталь',PASS_RAW:'Передать сырьё',
     PATCH:'Починить корпус',REFIT:'Снять или поставить деталь',SWAP_CPU:'Заменить рядом',BOARD_SWAP:'Прыгнуть и заменить процессор',FLARE:'Ловушка',SERVICE:'Обслужить в цехе',
     TOUCH:'Контактный заряд',RELEASE:'Сбросить заряд',SALVO:'Указать точку',PULSE:'Запустить пресс',UNLOAD_RAW:'Сдать сырьё',
-    TAKE_ID:'Взять по ID',PATCH_ID:'Ремонт по деталям',FIRE_ID:'Выбрать компонент',REARM_ID:'Выбрать магазин'
+    TAKE_ID:'Взять по ID',PATCH_ID:'Ремонт по деталям',FIRE_ID:'Выбрать компонент',REARM_ID:'Выбрать свой магазин',REARM_ALLY:'Перезарядить союзника'
 };
-export const supplies=new Set(['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID','REFIT','LOAD_ID','LOAD_RAW','HANDOFF','PASS_RAW','SERVICE']);
-const commandOf=k=>['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID'].includes(k)?k.slice(0,-3):k;
+export const supplies=new Set(['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID','REARM_ALLY','REFIT','LOAD_ID','LOAD_RAW','HANDOFF','PASS_RAW','SERVICE']);
+export const commandOf=k=>k==='REARM_ALLY'?'REARM':['TAKE_ID','PATCH_ID','FIRE_ID','REARM_ID'].includes(k)?k.slice(0,-3):k;
+export function partActionAvailable(unit,key){
+    const orders=unit?.orders?.available??unit?.orders??[];
+    if(!orders.includes(commandOf(key)))return false;
+    if(key==='REARM_ALLY')return orders.includes('HANDOFF');
+    if(key==='REARM_ID'||key==='REARM')return orders.includes('FIRE')||orders.includes('SALVO');
+    return key!=='FIRE_ID'||unit.model?.parts?.includes('gun-precision');
+}
+const magazineType=k=>k==='ammo-ap'?'ammo-medium':k;
+function magazineFamily(u,details){
+    return u?.model?.parts?.find(k=>k.startsWith('ammo-'))??
+        partKey(details?.installedParts?.find(p=>p.type.endsWith('_AMMO')));
+}
+function needsMagazine(unit,details){
+    return unit?.rounds===0 || unit?.rounds>0 &&
+        details?.installedParts?.some(p=>p.type.endsWith('_AMMO')&&p.condition===0);
+}
+export function supplyMagazines(carrier,recipient,minimum,details){
+    const family=magazineFamily(recipient,details);
+    if(!family||!needsMagazine(recipient,details))return [];
+    return (carrier?.cargo??[]).filter(p=>p.condition>=minimum&&magazineType(partKey(p))===magazineType(family));
+}
 export function pileAccess(p,position,index){
     const fromA=index,fromB=p.count-index-1;
     if(!Number.isFinite(p.frontRadians))return {depth:fromA,edge:null};
@@ -282,12 +303,43 @@ export function createProduction({active,send,cancel}) {
                     message:ap?'Бронебойный магазин · 20 очков. При целой плите 2 уйдут в броню, до 15 в выбранный узел.':
                     'Точный модуль · 32 очка. Плиты принимают основной урон до распределения.'};
             };
+        } else if(type==='REARM_ALLY'){
+            const details=id=>session.sensorDetails?.get(id);
+            const distance=u=>Math.hypot(u.position.x-unit.position.x,u.position.y-unit.position.y);
+            const spares=(st,u)=>supplyMagazines(current(st),u,minimum,details(u?.id));
+            const choices=patients(state).filter(u=>needsMagazine(u,details(u.id))&&magazineFamily(u,details(u.id)))
+                .sort((a,b)=>Number(!!spares(state,b).length)-Number(!!spares(state,a).length)||distance(a)-distance(b));
+            const dest=select('Пустой или сломанный магазин','ffa-destination',choices.map(u=>[u.id,
+                u.id+' · '+distance(u).toLocaleString('ru-RU',{maximumFractionDigits:2})+' м'+(u.rounds>0?' · отказ':'')]));
+            const part=select('Магазин из груза снабженца','ffa-part',[]);
+            const patient=st=>patients(st).find(u=>u.id===dest.value);
+            function refill(){
+                const options=spares(state,patient(state));
+                part.replaceChildren(...options.map(p=>new Option(p.id+' · '+p.condition+'%',p.id)));
+                if(!options.length)part.add(new Option('Нет подходящего магазина',''));
+                part.disabled=!options.length;
+            }
+            dest.onchange=refill;refill();
+            read=st=>{
+                const target=patient(st),carrier=current(st);
+                if(!target)return issue('Нужен свой дрон с пустым или сломанным магазином. Для проверки поломки нужен обзор.');
+                if(!needsMagazine(target,details(target.id)))return issue('У цели ещё есть выстрелы.');
+                const gun=details(target.id)?.installedParts?.find(p=>p.type.endsWith('_GUN'));
+                if(gun?.condition===0)return issue('Сначала почините орудие мультитулом или замените его.');
+                if(!partActionAvailable(carrier,type))return issue('Нужен исправный манипулятор снабженца.');
+                if(carrier.heldPart)return issue('Освободите манипулятор. Магазин должен быть в кузове.');
+                const selected=spares(st,target).find(p=>p.id===part.value);
+                if(!selected)return issue('В кузове нужен совместимый магазин от '+minimum+'%. Тип у цели — '+label(magazineFamily(target,details(target.id)))+'.');
+                return {order:{unitId,type:'REARM',targetUnitId:dest.value,partIds:[selected.id]},
+                    message:label(partKey(selected))+' · '+selected.condition+'%\nУстановка за 8 с. Остановите обе машины рядом на земле. Попадание или потеря контакта прервёт работу. '+
+                        (target.rounds>0?'Сломанный магазин вернётся в кузов снабженца.':'Манипулятор у получателя не нужен.')};
+            };
         } else if(type==='REARM_ID'){
-            const family=unit.model?.parts?.find(k=>k.startsWith('ammo-'));
-            const compatible=k=>k===family||(['ammo-medium','ammo-ap'].includes(k)&&['ammo-medium','ammo-ap'].includes(family));
+            const family=magazineFamily(unit,session.sensorDetails?.get(unit.id));
+            const compatible=k=>!!family&&magazineType(k)===magazineType(family);
             const items=stock.filter(x=>compatible(x.kind)&&x.rounds>0&&x.part.condition>=minimum);
-            const carried=unit.rounds===0 && unit.altitudeMeters==null &&
-                unit.model?.parts?.includes('manipulator') ?
+            const carried=needsMagazine(unit,session.sensorDetails?.get(unit.id)) && unit.altitudeMeters==null &&
+                unit.orders.includes('HANDOFF') ?
                 (unit.cargo??[]).filter(p=>compatible(partKey(p))&&p.condition>=minimum):[];
             const part=select('Магазин','ffa-part',[
                 ...carried.map(p=>[p.id,'Кузов · '+partLabel(p)]),
@@ -296,7 +348,7 @@ export function createProduction({active,send,cancel}) {
                 const field=carried.some(p=>p.id===part.value);
                 if(field ? !(current(st)?.cargo??[]).some(p=>p.id===part.value) : !needPart(part.value,st))return noSelection;
                 return {order:{unitId,type:'REARM',partIds:[part.value]},
-                    message:field?'Смена пустого магазина из кузова. Орудие занято 8 с.':
+                    message:field?'Установка из кузова. Орудие занято 8 с. Сломанный магазин с остатком вернётся в кузов.':
                         'У центра. Снятый непустой магазин вернётся на склад с остатком и износом.'};
             };
         } else if(type==='REFIT'){
@@ -370,6 +422,13 @@ export function createProduction({active,send,cancel}) {
                 if(!u||mount.value&&!piece||part.value&&!donor)return issue('Нет подходящей машины или деталь уже недоступна.');
                 if(piece?.condition===0&&(!donor||partKey(donor)!==partKey(piece)||donor.condition<=0))
                     return issue('Узел отказал. Нужен донор того же вида с остаточной прочностью от 1 до 74%.');
+                if(donor){
+                    const holder=cargo(st).find(([p])=>p.id===donor.id)[1];
+                    const owner=holder===unitId?current(st):u;
+                    const arm=details(holder)?.installedParts?.some(p=>p.type==='MANIPULATOR'&&p.condition>0);
+                    if(owner.orders?!owner.orders.includes('HANDOFF'):arm===false)
+                        return issue('Разобрать донора может только машина с исправным манипулятором. Владелец донора — '+holder+'.');
+                }
                 const n=points.valueAsNumber;
                 const key=piece?partKey(piece):u.model?.parts?.find(k=>k.startsWith('hull-'))??
                     partKey(details(u.id)?.installedParts?.find(p=>p.type==='HULL'));
@@ -436,6 +495,12 @@ export function createProduction({active,send,cancel}) {
                     if(dest&&!data.units[dest.value])return noSelection;
                     if(id && !(pass?current(st).cargo.some(p=>p.id===id):needPart(id,st)))return issue('Эта деталь уже перемещена.');
                     if(!id&&!service)return noSelection;
+                    if(pass&&current(st).cargo.find(p=>p.id===id)?.type.endsWith('_AMMO')){
+                        const receiver=st.arena.units.find(u=>u.id===dest.value);
+                        if(!receiver?.orders.includes('HANDOFF'))
+                            return issue('Получатель не может принять магазин в кузов. Для прямой установки выберите «Перезарядить союзника».');
+                        return {order:{...order(),partIds:[id]},message:'Магазин попадёт в кузов. Для установки в оружие выберите «Перезарядить союзника».'};
+                    }
                     if(service && !id && data.units[unit.id].flare)return issue('Ловушка заряжена. Для замены сброшенного заряда выберите его ID.');
                     return {order:{...order(),...(id?{partIds:[id]}:{})},message:service?
                         'У цеха · 4 с. Ловушка не занимает места. Новый сбрасываемый заряд берётся со склада.':
@@ -477,7 +542,7 @@ export function createProduction({active,send,cancel}) {
             const {systems,units}=session.latest.arena;
             const unit=units.find(u=>u.id===id);
             if(id&&!unit)return;
-            const choices=unit?[...supplies].filter(k=>unit.orders.includes(commandOf(k))&&(k!=='FIRE_ID'||unit.model?.parts?.includes('gun-precision'))):
+            const choices=unit?[...supplies].filter(k=>partActionAvailable(unit,k)):
                 systems.shop.recycler?['RECYCLE','FABRICATE','EXTEND']:['INSTALL_RECYCLER','EXTEND','FABRICATE','RECYCLE'];
             if(!choices.length)return;
             action.replaceChildren(...choices.map(k=>new Option(extraOrders[k],k)));

@@ -1,4 +1,4 @@
-import {createProduction,systemRows,extraOrders,supplies,pickMagazine} from "./ffa-production.js";
+import {createProduction,systemRows,extraOrders,supplies,pickMagazine,commandOf,partActionAvailable} from "./ffa-production.js";
 import {createMenu} from "./menu.js";
 import { installedParts, partKey, markerModel } from "./world-models.js";
 import { drawTacticalMap,drawOverview,portrait,legendSymbol } from "./tactical-map.js";
@@ -424,7 +424,7 @@ function commandRequest(current, order, signal=current.controller.signal) {
     }
     const { unitId = order.type === "FIRE" ? "combat" : "collector", ...body } = order;
     const scenario = current.scenario;
-    if (scenario===FFA && body.type==="REARM" && body.partIds==null) {
+    if (scenario===FFA && body.type==="REARM" && body.targetUnitId==null && body.partIds==null) {
         const magazine=pickMagazine(current.latest?.arena,unitId,current.sensorDetails?.get(unitId));
         if (magazine) body.partIds=[magazine];
     }
@@ -1834,7 +1834,7 @@ const MATCH_OUTCOME = {
     FIELD_LIMIT:"Достигнут предел полевого ремонта",
     FLARE_ACTIVE:"Ловушка выпущена. На отход до пяти секунд",
     GROUND_ENEMY_ONLY:"Нужен чужой наземный дрон",
-    GROUND_ONLY:"Нужно наземное шасси",
+    GROUND_ONLY:"Для операции нужно находиться на земле",
     HEAVY_TOP_ONLY:"Тяжёлую деталь можно взять только сверху",
     INTERRUPTED:"Операция прервана",
     INVALID_ORDER:"Проверьте параметры приказа",
@@ -1874,14 +1874,14 @@ const MATCH_OUTCOME = {
     PAD_BLOCKED:"Освободите выезд из цеха и проверьте очередь", ALREADY_ASSEMBLED:"Дрон уже собран",
     INSUFFICIENT_TRACTION:"Не хватает тяги",PILE_UNDISCOVERED:"Сначала выполните обзор локатором",
     PILE_BLOCKED:"Деталь закрыта",HITCH_BLOCKED:"Нет места для сцепки",TOW_REQUIRED:"Возьмите деталь на буксир",
-    PARTS_MISSING:"В цехе нет полного комплекта", ASSEMBLED:"Дрон собран", INCOMPATIBLE_PARTS:"Детали несовместимы",
-    REPAIRED:"Процессор заменён", WEAPON_DISABLED:"Орудие повреждено", UPGRADE_REQUIRED:"Сначала улучшите цех",
+    PARTS_MISSING:"Нужная деталь отсутствует или непригодна", ASSEMBLED:"Дрон собран", INCOMPATIBLE_PARTS:"Детали несовместимы",
+    REPAIRED:"Процессор заменён", WEAPON_DISABLED:"Орудие или магазин не работает", UPGRADE_REQUIRED:"Сначала улучшите цех",
     ARRIVED:"Юнит прибыл", COLLISION:"Движение остановилось у препятствия", CANCELLED:"Приказ отменён",
     DONE:"Действие выполнено", TOO_FAR:"Подойдите ближе", NOT_FACING:"Разверните сборщика к куче",
     PILE_NOT_FOUND:"Куча исчезла", ALREADY_HOLDING:"Захват занят", NOTHING_HELD:"Захват пуст",
-    CARGO_FULL:"Кузов заполнен", EMPTY_CARGO:"Кузов пуст",
+    CARGO_FULL:"Груз не помещается или нет подходящего отсека", EMPTY_CARGO:"Кузов пуст",
     OUT_OF_RANGE:"Цель вне дальности", SHOT_BLOCKED:"Линия огня перекрыта", TARGET_LOST:"Цель недоступна",
-    NO_AMMO:"Боезапас пуст. Вернитесь в круг базы", RELOADING:"Орудие перезаряжается",
+    NO_AMMO:"Магазин пуст", RELOADING:"Орудие перезаряжается",
     HIT:"Попадание", UNIT_DISABLED:"Юнит противника отключён", ARTIFACT_DELIVERED:"Артефакт доставлен"
 };
 
@@ -2317,6 +2317,7 @@ function selectedActor(marker) {
 function personalAction(actor,type) {
     const cargo=actor?.cargo;
     const held=plannedGrip(actor?.heldPart ?? cargo?.heldPart,actor?.orders,session.latest.piles);
+    if (session.scenario===FFA && (type==="REARM"||type==="REARM_ALLY"))return partActionAvailable(actor,type);
     if (type==="TAKE") return !held;
     if (type==="PUT_CARGO") return !!held && !held.towOnly;
     if (type==="PUT_GROUND" || type==="HITCH") return !!held;
@@ -2472,6 +2473,7 @@ function renderSelectionHud() {
     const types=Object.keys(ACTION_LABELS).filter(t=>available.has(t) && !["GO","TURN","FIRE","DROP_CARGO"].includes(t) && (t!=="DISASSEMBLE"||chosen.length===1));
     if (state.arena?.systems && chosen.length===1) {
         for(const t of ["TAKE","PATCH","REARM"])if(available.has(t))types.push(t+"_ID");
+        if(available.has("REARM") && available.has("HANDOFF"))types.push("REARM_ALLY");
         if(available.has("FIRE") && chosen[0].ffaParts?.includes("gun-precision"))types.push("FIRE_ID");
     }
     if(available.has("TURN") && available.has("PUT_GROUND"))types.splice(types.indexOf("PUT_GROUND")+1,0,"BESIDE");
@@ -2485,8 +2487,8 @@ function renderSelectionHud() {
     }
     for (const b of extra.children) {
         const type=b.dataset.command;
-        const action=type==="BESIDE"?"PUT_GROUND":type.endsWith("_ID")&&type!=="LOAD_ID"?type.slice(0,-3):type;
-        b.hidden=!chosen.some(m=>commandsFor(m).includes(action) && personalAction(selectedActor(m),action));
+        const action=type==="BESIDE"?"PUT_GROUND":commandOf(type);
+        b.hidden=!chosen.some(m=>commandsFor(m).includes(action) && personalAction(selectedActor(m),type==="REARM_ALLY"?type:action));
         if(supplies.has(type) && chosen.length!==1)b.hidden=true;
         b.disabled=busy;
         if (targetActions.has(type)) b.setAttribute("aria-pressed",String(mapMode===type));

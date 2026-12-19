@@ -47,7 +47,7 @@ function glyph(c,form,x,y,r,color,fill=paper){
     }
     c.restore();
 }
-const actions={BOARD_SWAP:['ЗАХВАТ','cpu'],SWAP_CPU:['ЗАМЕНА','cpu'],REFIT:['МОНТАЖ','tool'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
+const actions={REARM:['СМЕНА МАГАЗИНА','hands'],BOARD_SWAP:['ЗАХВАТ','cpu'],SWAP_CPU:['ЗАМЕНА','cpu'],REFIT:['МОНТАЖ','tool'],PATCH:['РЕМОНТ','tool'],PULSE:['ПОДГОТОВКА','press'],HANDOFF:['ПЕРЕДАЧА','link'],LOAD_ID:['ПОГРУЗКА','hands'],PASS_RAW:['СНАБЖЕНИЕ','link'],LOAD_RAW:['ПОГРУЗКА','hands'],SERVICE:['ЗАРЯДКА','flare']};
 function symbol(parts,air){
     const has=k=>parts?.includes(k);
     if(has('gun-precision'))return 'precision';

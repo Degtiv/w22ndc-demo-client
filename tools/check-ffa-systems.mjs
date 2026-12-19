@@ -63,6 +63,12 @@ try {
             assert(await page.evaluate(()=>{const body=document.querySelector('#orders-body');return body.scrollWidth<=body.clientWidth+1;}));
             await snap('flight');
             await page.evaluate(()=>window.ffaTest.unit('blue-collector'));
+            await page.locator('[data-command=REARM_ALLY]').click();
+            assert.equal(await page.inputValue('#ffa-action'),'REARM_ALLY');
+            assert.equal(await page.locator('#ffa-action option[value=REARM_ID]').count(),0);
+            assert(await page.locator('#ffa-confirm').isDisabled());
+            assert(!await page.locator('[data-command=REARM]').isVisible());
+            await page.locator('#ffa-close').click();
             await page.locator('[data-command=LOAD_RAW]').click();
             await page.selectOption('#ffa-action','TAKE_ID');
             assert(await page.locator('#ffa-confirm').isDisabled());

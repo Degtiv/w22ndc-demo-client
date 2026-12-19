@@ -232,6 +232,8 @@ export function orderFrame(id,unit,order) {
     if(!order)return [33,id,unit];
     if(order.type==="SCAN")return [67,id,unit];
     const {type,target,pileId,headingRadians,targetUnitId,partIds,metal,electronics,points}=order;
+    if(type==="REARM"&&targetUnitId!=null&&(!targetUnitId.trim()||partIds?.length!==1||!partIds[0]?.trim()))
+        throw Error("Укажите получателя и один магазин снабженца");
     const args=target?[target.x,target.y,target.z].filter(v=>v!=null).map(v=>Math.round(v*100)):
         headingRadians!=null?[Math.round(headingRadians*1000)]:pileId!=null?[pileId,...(partIds??[])]:
         type==="LOAD_RAW"?[metal,electronics]:type==="PASS_RAW"?[targetUnitId,metal,electronics]:
